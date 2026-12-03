@@ -10,39 +10,32 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Cancel superseded pull request runs, but let every push to main finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Actions are pinned to full commit hashes; the comment names the release.
 jobs:
   build:
-    name: Build (JDK 21, Java 8 bytecode)
+    name: Build and checks (JDK 21)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Clean-room check
-        run: scripts/clean-room-check.sh
-      - name: Build, test and coverage gate
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      # Compiles for Java 8 and runs the tests, the coverage gate, the Javadoc check,
+      # the bytecode version check and the clean-room check.
+      - name: Build
         run: ./gradlew build
-      - name: Check bytecode targets Java 8
-        run: |
-          rm -rf /tmp/bytecode && mkdir -p /tmp/bytecode
-          for jar in $(find . -path '*/build/libs/*.jar' -not -path './build-logic/*' -not -name '*-sources.jar' -not -name '*-javadoc.jar'); do
-            unzip -qq -o "$jar" -d /tmp/bytecode
-          done
-          bad=$(find /tmp/bytecode -name '*.class' -not -name 'module-info.class' -not -path '*/META-INF/versions/*' \
-                -exec sh -c 'v=$(od -An -j6 -N2 -tu1 "$1" | awk "{print \$1*256+\$2}"); [ "$v" -gt 52 ] && echo "$1 ($v)"' _ {} \;)
-          if [ -n "$bad" ]; then echo "Classes newer than Java 8:"; echo "$bad"; exit 1; fi
-          echo "All classes are Java 8 bytecode."
       - name: Reproducible build check
         run: scripts/reproducibility-check.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: test-and-coverage-reports
+          name: reports
           path: |
             **/build/reports/
             **/build/test-results/
@@ -50,22 +43,31 @@ jobs:
   test-on-jdk:
     name: Tests on JDK ${{ matrix.jdk }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         jdk: ['8', '11', '17', '25']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          # The last entry becomes JAVA_HOME and runs Gradle; the test JDK is picked as a toolchain.
+          # The last entry becomes JAVA_HOME and runs Gradle; the test JDK is used as a toolchain.
           java-version: |
             ${{ matrix.jdk }}
             21
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      # TestRuntimeTest fails if the tests do not actually run on the requested JDK.
       - name: Run tests on JDK ${{ matrix.jdk }}
         run: >
           ./gradlew test
           -PtestJavaVersion=${{ matrix.jdk }}
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_${{ matrix.jdk }}_X64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: test-reports-jdk-${{ matrix.jdk }}
+          path: |
+            **/build/reports/tests/
+            **/build/test-results/

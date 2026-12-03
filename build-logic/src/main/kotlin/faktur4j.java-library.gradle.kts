@@ -1,5 +1,7 @@
 // Convention plugin for every faktur4j library module.
 
+import eu.snaketech.faktur4j.buildlogic.VerifyBytecodeVersion
+
 plugins {
     `java-library`
     jacoco
@@ -7,23 +9,28 @@ plugins {
 
 val libs = versionCatalogs.named("libs")
 
+// The oldest Java version the libraries run on.
+val javaBaseline = 8
+
 java {
     withSourcesJar()
     withJavadocJar()
 }
 
-// Java 8 baseline: compiled with release 8 on the build JDK (17+), so no newer API can slip in.
+// Compiled with --release on the build JDK (17+), so no API newer than the baseline can slip in.
 tasks.withType<JavaCompile>().configureEach {
-    options.release = 8
+    options.release = javaBaseline
     options.encoding = "UTF-8"
     // "-options" silences the "release 8 is obsolete" notice from newer JDKs.
     options.compilerArgs.addAll(listOf("-Xlint:all,-options,-processing", "-Werror"))
 }
 
+// Every public and protected member needs complete Javadoc; warnings fail the build.
 tasks.withType<Javadoc>().configureEach {
     (options as StandardJavadocDocletOptions).apply {
         encoding = "UTF-8"
-        addStringOption("Xdoclint:all,-missing", "-quiet")
+        addBooleanOption("Xdoclint:all", true)
+        addBooleanOption("Werror", true)
     }
 }
 
@@ -35,19 +42,23 @@ tasks.withType<AbstractArchiveTask>().configureEach {
 
 tasks.named<Jar>("jar") {
     manifest {
-        attributes("Automatic-Module-Name" to project.name.replace('-', '.').replace("faktur4j.", "eu.snaketech.faktur4j."))
+        // faktur4j-core becomes eu.snaketech.faktur4j.core
+        attributes("Automatic-Module-Name" to "eu.snaketech." + project.name.replace('-', '.'))
     }
 }
 
+// Fail instead of silently picking a version when two dependencies disagree.
+listOf("compileClasspath", "runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath").forEach {
+    configurations.named(it) {
+        resolutionStrategy.failOnVersionConflict()
+    }
+}
+
+// Clean-room rule: no code from mustangproject, not even as a transitive or test dependency.
 configurations.configureEach {
-    resolutionStrategy {
-        // Fail instead of silently picking a version when two dependencies disagree.
-        failOnVersionConflict()
-        // Clean-room rule: no code from mustangproject, not even as a test dependency.
-        eachDependency {
-            if (requested.group == "org.mustangproject") {
-                throw GradleException("Clean-room rule: ${requested.group}:${requested.name} must not be used.")
-            }
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.mustangproject") {
+            throw GradleException("Clean-room rule: ${requested.group}:${requested.name} must not be used.")
         }
     }
 }
@@ -77,6 +88,8 @@ tasks.named<Test>("test") {
         javaLauncher = javaToolchains.launcherFor {
             languageVersion = JavaLanguageVersion.of(testJavaVersion.get())
         }
+        // Lets TestRuntimeTest prove that the tests really run on the requested version.
+        systemProperty("faktur4j.test.javaVersion", testJavaVersion.get())
         // Coverage is measured once, on the build JDK.
         extensions.configure<JacocoTaskExtension> { isEnabled = false }
     } else {
@@ -98,11 +111,24 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
                 counter = "LINE"
                 minimum = "0.85".toBigDecimal()
             }
+            limit {
+                counter = "BRANCH"
+                minimum = "0.80".toBigDecimal()
+            }
         }
     }
 }
 
+val verifyBytecodeVersion = tasks.register<VerifyBytecodeVersion>("verifyBytecodeVersion") {
+    group = "verification"
+    description = "Fails if a compiled class needs a newer JVM than Java $javaBaseline."
+    classes.from(sourceSets.main.map { it.output.classesDirs })
+    maxJavaVersion = javaBaseline
+    report = layout.buildDirectory.file("reports/bytecode-version/report.txt")
+}
+
 tasks.named("check") {
+    dependsOn(verifyBytecodeVersion)
     if (!testJavaVersion.isPresent) {
         dependsOn(tasks.named("jacocoTestCoverageVerification"))
     }

@@ -1,1 +1,3 @@
-// Shared configuration lives in the convention plugins under build-logic/.
+plugins {
+    id("faktur4j.root")
+}

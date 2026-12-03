@@ -1,0 +1,8 @@
+# Normalise line endings in the repository; check out LF everywhere so shell scripts
+# and reproducible builds behave the same on Windows, macOS and Linux.
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.jar binary

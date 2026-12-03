@@ -1,82 +1,91 @@
 package eu.snaketech.faktur4j.core.types;
 
-import java.io.Serializable;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
 /**
- * An item net or gross price (BT-146, BT-148).
+ * An item net price (BT-146) or item gross price (BT-148).
  *
  * <p>Prices may have more than two fraction digits, but they must not be negative
- * (rules BR-27 and BR-28). Equality is numeric.
+ * (rules BR-27 and BR-28). Equality is numeric: {@code 3.1} and {@code 3.10} are the same price.
  *
- * <p>Instances are immutable and thread-safe.
+ * <p>A price has at most 38 digits before and 38 digits after the decimal point. Instances are
+ * immutable and thread-safe.
  */
-public final class UnitPrice implements Comparable<UnitPrice>, Serializable {
+public final class UnitPrice extends DecimalValue<UnitPrice> {
 
     private static final long serialVersionUID = 1L;
 
-    private final BigDecimal value;
+    private static final String WHAT = "Unit price";
 
-    private UnitPrice(BigDecimal value) {
-        if (value.signum() < 0) {
-            throw new IllegalArgumentException(
-                    "Item price must not be negative (BR-27, BR-28): " + value.toPlainString());
-        }
-        this.value = Decimals.normalise(value);
-    }
-
-    public static UnitPrice of(String text) {
-        return new UnitPrice(Decimals.parse(text, "Unit price"));
-    }
-
-    public static UnitPrice of(BigDecimal value) {
-        return new UnitPrice(Decimals.requireNonNull(value, "Unit price"));
+    private UnitPrice(BigDecimal normalised) {
+        super(normalised);
     }
 
     /**
-     * The line net amount for a quantity: quantity times price divided by the base quantity,
-     * rounded half-up to two fraction digits (BT-131 = BT-129 * BT-146 / BT-149).
+     * Creates a price from plain decimal text such as {@code "9.99"} or {@code "0.12345"}.
+     *
+     * @param text the price in {@code xs:decimal} notation; surrounding XML whitespace is ignored
+     * @return the price
+     * @throws IllegalArgumentException if the text is not a plain decimal, is negative or exceeds
+     *     the digit limits
      */
-    public Amount times(Quantity quantity, Quantity baseQuantity) {
-        if (baseQuantity.isZero() || baseQuantity.isNegative()) {
-            throw new IllegalArgumentException("Base quantity must be positive: " + baseQuantity);
-        }
-        BigDecimal gross = quantity.toBigDecimal().multiply(value);
-        BigDecimal perBase = gross.divide(baseQuantity.toBigDecimal(), gross.scale() + 10, RoundingMode.HALF_UP);
-        return Amount.rounded(perBase);
+    public static UnitPrice of(String text) {
+        return of(Decimals.parse(text, WHAT));
     }
 
-    /** The line net amount for a quantity with base quantity 1. */
+    /**
+     * Creates a price from a {@link BigDecimal}.
+     *
+     * @param value the price
+     * @return the price
+     * @throws IllegalArgumentException if the value is negative or exceeds the digit limits
+     */
+    public static UnitPrice of(BigDecimal value) {
+        BigDecimal normalised = Decimals.normalise(value, WHAT);
+        if (normalised.signum() < 0) {
+            throw new IllegalArgumentException(
+                    "Item price must not be negative (BR-27, BR-28): " + normalised.toPlainString());
+        }
+        return new UnitPrice(normalised);
+    }
+
+    /**
+     * Returns the price of a quantity: quantity × price ÷ base quantity, rounded half-up to two
+     * fraction digits. With the item net price this is the invoice line net amount (BT-131)
+     * before line allowances and charges.
+     *
+     * <p>The exact result is rounded once. Intermediate values are not rounded.
+     *
+     * @param quantity the invoiced quantity (BT-129); may be negative
+     * @param baseQuantity the number of units the price applies to (BT-149)
+     * @return the rounded amount
+     * @throws IllegalArgumentException if the base quantity is zero or negative
+     * @throws ArithmeticException if the result has more than 38 integer digits
+     */
+    public Amount times(Quantity quantity, Quantity baseQuantity) {
+        if (baseQuantity.signum() <= 0) {
+            throw new IllegalArgumentException("Base quantity must be positive: " + baseQuantity);
+        }
+        BigDecimal product = quantity.toBigDecimal().multiply(toBigDecimal());
+        return Amount.of(Decimals.checkResult(
+                product.divide(baseQuantity.toBigDecimal(), Amount.SCALE, RoundingMode.HALF_UP), "Amount"));
+    }
+
+    /**
+     * Returns the price of a quantity for a base quantity of 1: quantity × price, rounded half-up
+     * to two fraction digits.
+     *
+     * @param quantity the invoiced quantity (BT-129); may be negative
+     * @return the rounded amount
+     * @throws ArithmeticException if the result has more than 38 integer digits
+     */
     public Amount times(Quantity quantity) {
         return times(quantity, Quantity.ONE);
     }
 
-    public BigDecimal toBigDecimal() {
-        return value;
-    }
-
-    public String toPlainString() {
-        return value.toPlainString();
-    }
-
     @Override
-    public int compareTo(UnitPrice other) {
-        return value.compareTo(other.value);
-    }
-
-    @Override
-    public boolean equals(Object obj) {
-        return obj instanceof UnitPrice && value.equals(((UnitPrice) obj).value);
-    }
-
-    @Override
-    public int hashCode() {
-        return value.hashCode();
-    }
-
-    @Override
-    public String toString() {
-        return value.toPlainString();
+    byte serialType() {
+        return SerializedValue.UNIT_PRICE;
     }
 }
