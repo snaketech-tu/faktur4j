@@ -8,13 +8,16 @@ plugins {
 
 val cleanRoomCheck = tasks.register<CleanRoomCheck>("cleanRoomCheck") {
     group = "verification"
-    description = "Fails if any file refers to the mustangproject code base (clean-room rule)."
+    description = "Fails if any file of the library refers to the mustangproject code base (clean-room rule)."
     rootDirectory = layout.projectDirectory
     files.from(fileTree(layout.projectDirectory) {
         exclude(
             ".git/**", "**/.gradle/**", "**/build/**", "**/.kotlin/**",
             ".idea/**", ".vscode/**", "**/*.jar",
         )
+        // The benchmarks are a build of their own that measures that code base through its
+        // released jars. No library module can depend on them.
+        exclude("benchmarks/**")
     })
     forbiddenPatterns = listOf("org[./]mustangproject")
     // The files that state or enforce the rule have to name what is forbidden.

@@ -30,6 +30,7 @@ For a hybrid invoice the visible PDF comes from the library, which renders it fr
 - **Java 8 and newer.** Compiled for Java 8 and tested on JDK 8, 11, 17, 21 and 25.
 - **Verified output.** CI checks the generated invoices with independent, official tools: the XML with the KoSIT validator and its XRechnung configuration, the hybrid PDFs with veraPDF.
 - **Clean room.** Implemented from the specifications only. See [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Fast and light.** Measured against Mustang with JMH: reading an invoice takes microseconds instead of milliseconds. See [Performance](#performance).
 
 ## Modules
 
@@ -151,6 +152,25 @@ curl --data-binary @docs/examples/invoice.json http://localhost:8080/v1/invoice/
 
 The Docker image contains Ghostscript, so it can also convert an ordinary PDF to PDF/A before embedding (`--convert-pdf`). Every converted file is checked with veraPDF, and the tool fails if it is not valid PDF/A-3.
 
+## Performance
+
+The [benchmarks](benchmarks/README.md) measure faktur4j against Mustang 2.26.0 with JMH, on the same invoices and files. For an invoice with 10 lines, after warm-up:
+
+| Task | faktur4j | Mustang |
+|---|---:|---:|
+| Write CII XML, with totals | 65 µs | 474 µs |
+| Read CII XML | 144 µs | 18.9 ms |
+| Write a hybrid PDF | 1.4 ms | 15.8 ms |
+| Read a hybrid PDF | 0.35 ms | 20.5 ms |
+
+faktur4j also allocates between 2 and 190 times less memory in these tasks. The numbers for more lines, for validation, rendering and the first call in a new JVM are in [benchmarks/RESULTS.md](benchmarks/RESULTS.md), with what they do and do not say: validation and rendering, for example, are not the same work in the two libraries.
+
+The benchmarks are a build of their own and no part of the library:
+
+```shell
+./gradlew -p benchmarks jmh -Pmode=quick
+```
+
 ## Building
 
 The build uses Gradle (wrapper included) and needs JDK 17 or newer to run. The produced bytecode targets Java 8.
@@ -164,7 +184,7 @@ The build uses Gradle (wrapper included) and needs JDK 17 or newer to run. The p
 - coverage gate: 85 % of lines, 80 % of branches
 - compiler and Javadoc warnings are errors
 - every class is Java 8 bytecode (`verifyBytecodeVersion`)
-- no reference to the mustangproject code base (`cleanRoomCheck`)
+- no reference to the mustangproject code base in the library (`cleanRoomCheck`)
 
 Reports are in the `build/reports/` directory of each module. The tests that convert a PDF with Ghostscript are skipped where Ghostscript is not installed.
 

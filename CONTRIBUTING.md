@@ -12,7 +12,9 @@ Build everything from primary sources:
 - The CEF / Connecting Europe code lists
 - ISO 19005-3 (PDF/A-3)
 
-The build enforces this: `./gradlew check` scans every file in the repository for references to it (`cleanRoomCheck`), and dependency resolution fails on any `org.mustangproject` artifact, including transitive and test dependencies.
+The build enforces this: `./gradlew check` scans every file of the library for references to it (`cleanRoomCheck`), and dependency resolution fails on any `org.mustangproject` artifact, including transitive and test dependencies.
+
+There is one exception, and it is not part of the library: the [benchmarks](benchmarks/README.md) measure faktur4j against the released Mustang jars. They are a Gradle build of their own in `benchmarks/`, which the library build does not include and no module can depend on. The benchmarks call Mustang through its public API only; the rule against copying its code holds there as everywhere.
 
 ## Developer Certificate of Origin
 
