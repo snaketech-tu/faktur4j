@@ -1,0 +1,274 @@
+{
+  "formatVersion": "1.0",
+  "number": "2026-1002",
+  "issueDate": "2026-12-04",
+  "typeCode": "380",
+  "currency": "EUR",
+  "paymentDueDate": "2027-01-03",
+  "buyerReference": "04011000-12345-03",
+  "projectReference": "PRJ-7",
+  "contractReference": "V-2026-15",
+  "purchaseOrderReference": "PO-4711",
+  "salesOrderReference": "SO-815",
+  "receivingAdviceReference": "RA-22",
+  "despatchAdviceReference": "DA-23",
+  "tenderOrLotReference": "LOT-3",
+  "invoicedObjectIdentifier": {
+    "value": "DE-METER-0815",
+    "schemeId": "AAK"
+  },
+  "buyerAccountingReference": "KST-4000",
+  "paymentTerms": "Zahlbar innerhalb von 30 Tagen ohne Abzug.",
+  "notes": [
+    {
+      "text": "Es gelten unsere allgemeinen Geschäftsbedingungen.",
+      "subjectCode": "AAI"
+    },
+    {
+      "text": "Vielen Dank für Ihren Auftrag & bis bald <Team Vertrieb>"
+    }
+  ],
+  "processControl": {
+    "specificationIdentifier": "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0",
+    "businessProcessType": "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"
+  },
+  "seller": {
+    "name": "Muster Büromöbel GmbH",
+    "legalRegistrationIdentifier": {
+      "value": "HRB 12345",
+      "schemeId": "0204"
+    },
+    "vatIdentifier": "DE123456789",
+    "electronicAddress": {
+      "value": "rechnung@seller.example",
+      "schemeId": "EM"
+    },
+    "postalAddress": {
+      "addressLine1": "Musterstraße 1",
+      "city": "Berlin",
+      "postCode": "10115",
+      "countryCode": "DE"
+    },
+    "contact": {
+      "contactPoint": "Vertrieb",
+      "telephone": "+49 30 1234567",
+      "email": "vertrieb@seller.example"
+    }
+  },
+  "buyer": {
+    "name": "Stadtverwaltung Beispielstadt",
+    "vatIdentifier": "DE987654321",
+    "electronicAddress": {
+      "value": "04011000-12345-03",
+      "schemeId": "0204"
+    },
+    "postalAddress": {
+      "addressLine1": "Rathausplatz 1",
+      "city": "Köln",
+      "postCode": "50667",
+      "countryCode": "DE"
+    }
+  },
+  "payee": {
+    "name": "Factoring AG",
+    "identifier": {
+      "value": "4000001123469",
+      "schemeId": "0088"
+    },
+    "legalRegistrationIdentifier": {
+      "value": "HRB 99999",
+      "schemeId": "0204"
+    }
+  },
+  "delivery": {
+    "deliverToPartyName": "Lager Süd",
+    "deliverToLocationIdentifier": {
+      "value": "4000001987658",
+      "schemeId": "0088"
+    },
+    "actualDeliveryDate": "2026-11-28",
+    "invoicingPeriod": {
+      "startDate": "2026-11-01",
+      "endDate": "2026-11-30"
+    },
+    "deliverToAddress": {
+      "addressLine1": "Rampe 4",
+      "city": "München",
+      "postCode": "80331",
+      "countryCode": "DE"
+    }
+  },
+  "paymentInstructions": {
+    "paymentMeansTypeCode": "58",
+    "remittanceInformation": "2026-1002",
+    "creditTransfers": [
+      {
+        "accountIdentifier": "DE02120300000000202051",
+        "accountName": "Muster Büromöbel GmbH",
+        "serviceProviderIdentifier": "BYLADEM1001"
+      }
+    ]
+  },
+  "allowances": [
+    {
+      "amount": 10.00,
+      "baseAmount": 500.00,
+      "percentage": 2,
+      "vatCategory": "S",
+      "vatRate": 19,
+      "reason": "Treuerabatt",
+      "reasonCode": "95"
+    }
+  ],
+  "charges": [
+    {
+      "amount": 15.50,
+      "vatCategory": "S",
+      "vatRate": 19,
+      "reason": "Fracht",
+      "reasonCode": "FC"
+    }
+  ],
+  "totals": {
+    "sumOfLineNetAmounts": 528.21,
+    "sumOfAllowances": 10.00,
+    "sumOfCharges": 15.50,
+    "totalWithoutVat": 533.71,
+    "totalVat": 96.22,
+    "totalWithVat": 629.93,
+    "amountDueForPayment": 629.93
+  },
+  "vatBreakdowns": [
+    {
+      "taxableAmount": 490.50,
+      "taxAmount": 93.20,
+      "category": "S",
+      "rate": 19
+    },
+    {
+      "taxableAmount": 43.21,
+      "taxAmount": 3.02,
+      "category": "S",
+      "rate": 7
+    }
+  ],
+  "additionalDocuments": [
+    {
+      "reference": "Stundenzettel-11",
+      "description": "Leistungsnachweis",
+      "attachment": {
+        "content": "RGF0dW07U3R1bmRlbgoyMDI2LTExLTAzOzgK",
+        "mimeCode": "text/csv",
+        "filename": "stundenzettel.csv"
+      }
+    },
+    {
+      "reference": "Lieferschein-23",
+      "externalLocation": "https://seller.example/docs/da-23.pdf"
+    }
+  ],
+  "lines": [
+    {
+      "identifier": "1",
+      "note": "Lieferung frei Haus",
+      "objectIdentifier": {
+        "value": "OBJ-1",
+        "schemeId": "AAK"
+      },
+      "quantity": 10,
+      "unitCode": "H87",
+      "netAmount": 485.00,
+      "orderLineReference": "10",
+      "buyerAccountingReference": "KST-4001",
+      "period": {
+        "startDate": "2026-11-01",
+        "endDate": "2026-11-15"
+      },
+      "allowances": [
+        {
+          "amount": 20.00,
+          "reason": "Mengenrabatt",
+          "reasonCode": "95"
+        }
+      ],
+      "charges": [
+        {
+          "amount": 5.00,
+          "reason": "Verpackung",
+          "reasonCode": "ABL"
+        }
+      ],
+      "price": {
+        "netPrice": 50,
+        "discount": 5,
+        "grossPrice": 55,
+        "baseQuantity": 1,
+        "baseQuantityUnitCode": "H87"
+      },
+      "vat": {
+        "category": "S",
+        "rate": 19
+      },
+      "item": {
+        "name": "Bürostuhl Modell »Ergo«",
+        "description": "Drehstuhl, höhenverstellbar",
+        "sellersIdentifier": "ERGO-1",
+        "buyersIdentifier": "B-7788",
+        "standardIdentifier": {
+          "value": "4012345678901",
+          "schemeId": "0160"
+        },
+        "classifications": [
+          {
+            "code": "39111500",
+            "listId": "TST",
+            "listVersionId": "19.05"
+          }
+        ],
+        "originCountry": "DE",
+        "attributes": [
+          {
+            "name": "Farbe",
+            "value": "Schwarz"
+          },
+          {
+            "name": "Material",
+            "value": "Stoff"
+          }
+        ]
+      }
+    },
+    {
+      "identifier": "2",
+      "quantity": 3.5,
+      "unitCode": "KGM",
+      "netAmount": 43.21,
+      "price": {
+        "netPrice": 12.345
+      },
+      "vat": {
+        "category": "S",
+        "rate": 7
+      },
+      "item": {
+        "name": "Artikel 2"
+      }
+    },
+    {
+      "identifier": "3",
+      "quantity": 1,
+      "unitCode": "H87",
+      "netAmount": 0.00,
+      "price": {
+        "netPrice": 0
+      },
+      "vat": {
+        "category": "S",
+        "rate": 7
+      },
+      "item": {
+        "name": "Artikel 3"
+      }
+    }
+  ]
+}

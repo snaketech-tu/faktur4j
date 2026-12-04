@@ -1,0 +1,276 @@
+package eu.snaketech.faktur4j.core.rules;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import eu.snaketech.faktur4j.core.calc.CalculationMode;
+import eu.snaketech.faktur4j.core.model.AdditionalDocument;
+import eu.snaketech.faktur4j.core.model.Attachment;
+import eu.snaketech.faktur4j.core.model.Contact;
+import eu.snaketech.faktur4j.core.model.CreditTransfer;
+import eu.snaketech.faktur4j.core.model.DeliveryInformation;
+import eu.snaketech.faktur4j.core.model.DirectDebit;
+import eu.snaketech.faktur4j.core.model.DocumentAllowanceCharge;
+import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.core.model.InvoiceLine;
+import eu.snaketech.faktur4j.core.model.MimeCode;
+import eu.snaketech.faktur4j.core.model.PaymentCard;
+import eu.snaketech.faktur4j.core.model.PaymentInstructions;
+import eu.snaketech.faktur4j.core.model.Period;
+import eu.snaketech.faktur4j.core.model.PostalAddress;
+import eu.snaketech.faktur4j.core.model.ProcessControl;
+import eu.snaketech.faktur4j.core.model.Seller;
+import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
+import eu.snaketech.faktur4j.core.model.Specification;
+import eu.snaketech.faktur4j.core.model.VatBreakdown;
+import eu.snaketech.faktur4j.core.model.VatCategory;
+import eu.snaketech.faktur4j.core.samples.SampleInvoices;
+import eu.snaketech.faktur4j.core.types.Amount;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class XRechnungRulesTest {
+
+    private static final Invoice VALID = SampleInvoices.standard();
+
+    /** The identifiers of the XRechnung rules that an invoice breaks; warnings end with "?". */
+    private static List<String> broken(Invoice invoice) {
+        Findings findings = new Findings();
+        XRechnungRules.check(invoice, findings);
+        List<String> result = new ArrayList<>();
+        for (Issue issue : findings.result().issues()) {
+            result.add(issue.ruleId() + (issue.severity() == Severity.WARNING ? "?" : ""));
+        }
+        return result;
+    }
+
+    private static PaymentInstructions.Builder payment(String code) {
+        return PaymentInstructions.builder().paymentMeansTypeCode(code);
+    }
+
+    private static CreditTransfer transfer(String account) {
+        return CreditTransfer.builder().accountIdentifier(account).build();
+    }
+
+    @Test
+    void theSamplesAreValid() {
+        for (Map.Entry<String, Invoice> sample : SampleInvoices.valid().entrySet()) {
+            assertThat(BusinessRules.xrechnung().check(sample.getValue()).issues()).as(sample.getKey()).isEmpty();
+        }
+    }
+
+    @Test
+    void theDeliveryDateShouldBeTold() {
+        InvoiceLine line = VALID.lines().get(0);
+        Period november = Period.of(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30));
+        Invoice silent = VALID.toBuilder().delivery(null).build();
+        assertThat(broken(silent)).containsExactly("BR-DE-TMP-32?");
+        assertThat(BusinessRules.xrechnung().check(silent).isValid()).isTrue();
+        assertThat(broken(VALID.toBuilder().delivery(DeliveryInformation.builder().deliverToPartyName("Lager")
+                .build()).build())).containsExactly("BR-DE-TMP-32?");
+        assertThat(broken(VALID.toBuilder().delivery(DeliveryInformation.builder().invoicingPeriod(november)
+                .build()).build())).isEmpty();
+        assertThat(broken(silent.toBuilder().lines(Arrays.asList(line.toBuilder().period(november).build()))
+                .build())).isEmpty();
+        assertThat(broken(silent.toBuilder().lines(Arrays.asList(line.toBuilder().period(november).build(), line))
+                .build())).containsExactly("BR-DE-TMP-32?");
+        assertThat(broken(silent.toBuilder().lines(Collections.<InvoiceLine>emptyList()).build()))
+                .containsExactly("BR-DE-TMP-32?");
+    }
+
+    @Test
+    void theHeaderMustFollowXRechnung() {
+        assertThat(broken(VALID.toBuilder().processControl(ProcessControl.of(Specification.EN16931)).build()))
+                .containsExactly("BR-DE-21");
+        assertThat(broken(VALID.toBuilder().processControl(null).build())).containsExactly("BR-DE-21");
+        assertThat(broken(VALID.toBuilder()
+                .processControl(ProcessControl.of(Specification.XRECHNUNG_3_0_EXTENSION)).build())).isEmpty();
+        assertThat(broken(VALID.toBuilder().buyerReference(" ").build())).containsExactly("BR-DE-15");
+        assertThat(broken(VALID.toBuilder().typeCode("386").build())).containsExactly("BR-DE-17");
+        assertThat(broken(VALID.toBuilder().typeCode(null).build())).isEmpty();
+        assertThat(broken(VALID.toBuilder().typeCode("384").build())).containsExactly("BR-DE-26?");
+    }
+
+    @Test
+    void theSellerNeedsContactAndAddress() {
+        Seller seller = VALID.seller();
+
+        assertThat(broken(VALID.toBuilder().seller(seller.toBuilder().contact(null).build()).build()))
+                .containsExactly("BR-DE-2");
+        assertThat(broken(VALID.toBuilder().seller(seller.toBuilder().contact(Contact.builder().build()).build())
+                .build())).containsExactly("BR-DE-5", "BR-DE-6", "BR-DE-7");
+        assertThat(broken(VALID.toBuilder().seller(seller.toBuilder()
+                .postalAddress(PostalAddress.builder().countryCode("DE").build()).build()).build()))
+                .containsExactly("BR-DE-3", "BR-DE-4");
+        assertThat(broken(VALID.toBuilder().seller(seller.toBuilder().postalAddress(null).build()).build()))
+                .isEmpty();
+        assertThat(broken(VALID.toBuilder().seller(null).build())).containsExactly("BR-DE-2", "BR-DE-16");
+    }
+
+    @Test
+    void theSellerMustBeIdentifiedForTax() {
+        Seller anonymous = VALID.seller().toBuilder().vatIdentifier(null).build();
+
+        assertThat(broken(VALID.toBuilder().seller(anonymous).build())).containsExactly("BR-DE-16");
+        assertThat(broken(VALID.toBuilder().seller(anonymous.toBuilder().taxRegistrationIdentifier("12/345").build())
+                .build())).isEmpty();
+        assertThat(broken(VALID.toBuilder().seller(anonymous)
+                .sellerTaxRepresentative(SellerTaxRepresentative.builder().name("Rep").build()).build())).isEmpty();
+        // Each place that can carry a VAT category counts.
+        Invoice.Builder bare = VALID.toBuilder().seller(anonymous)
+                .lines(java.util.Collections.<eu.snaketech.faktur4j.core.model.InvoiceLine>emptyList())
+                .vatBreakdowns(java.util.Collections.<VatBreakdown>emptyList());
+        DocumentAllowanceCharge taxed = DocumentAllowanceCharge.builder().amount(Amount.of("1"))
+                .vatCategory(VatCategory.EXEMPT).build();
+        DocumentAllowanceCharge untaxed = DocumentAllowanceCharge.builder().amount(Amount.of("1"))
+                .vatCategory(VatCategory.NOT_SUBJECT_TO_VAT).build();
+        assertThat(broken(bare.build())).isEmpty();
+        assertThat(broken(bare.build().toBuilder().addAllowance(untaxed).addAllowance(taxed).build()))
+                .containsExactly("BR-DE-16");
+        assertThat(broken(bare.build().toBuilder().addCharge(untaxed).addCharge(taxed).build()))
+                .containsExactly("BR-DE-16");
+        assertThat(broken(bare.build().toBuilder().addLine(VALID.lines().get(0)).build()))
+                .containsExactly("BR-DE-16");
+        assertThat(broken(bare.build().toBuilder().addLine(VALID.lines().get(0).toBuilder().vat(null).build())
+                .addAllowance(DocumentAllowanceCharge.builder().build()).build())).isEmpty();
+        assertThat(broken(SampleInvoices.notSubjectToVat())).isEmpty();
+    }
+
+    @Test
+    void buyerAndDeliveryAddressesNeedCityAndPostCode() {
+        PostalAddress bare = PostalAddress.builder().countryCode("DE").build();
+
+        assertThat(broken(VALID.toBuilder().buyer(VALID.buyer().toBuilder().postalAddress(bare).build()).build()))
+                .containsExactly("BR-DE-8", "BR-DE-9");
+        assertThat(broken(VALID.toBuilder().buyer(null).build())).isEmpty();
+        assertThat(broken(VALID.toBuilder().buyer(VALID.buyer().toBuilder().postalAddress(null).build()).build()))
+                .isEmpty();
+        assertThat(broken(VALID.toBuilder().delivery(VALID.delivery().toBuilder().deliverToAddress(bare).build())
+                .build())).containsExactly("BR-DE-10", "BR-DE-11");
+        assertThat(broken(VALID.toBuilder().delivery(VALID.delivery().toBuilder().deliverToAddress(null).build())
+                .build())).isEmpty();
+    }
+
+    @Test
+    void thePaymentGroupMustMatchThePaymentMeansCode() {
+        DirectDebit debit = DirectDebit.builder().mandateReference("M").creditorIdentifier("DE98ZZZ09999999999")
+                .debitedAccountIdentifier("DE75512108001245126199").build();
+        PaymentCard card = PaymentCard.of("5299004242");
+
+        assertThat(broken(VALID.toBuilder().paymentInstructions(null).build())).containsExactly("BR-DE-1");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("30").build()).build()))
+                .containsExactly("BR-DE-23-a");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("58")
+                .addCreditTransfer(transfer("DE02120300000000202051")).paymentCard(card).build()).build()))
+                .containsExactly("BR-DE-23-b");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("30")
+                .addCreditTransfer(transfer("12345")).directDebit(debit).build()).build()))
+                .containsExactly("BR-DE-23-b");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("48").build()).build()))
+                .containsExactly("BR-DE-24-a");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("54").paymentCard(card)
+                .addCreditTransfer(transfer("12345")).build()).build())).containsExactly("BR-DE-24-b");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("55").paymentCard(card)
+                .directDebit(debit).build()).build())).containsExactly("BR-DE-24-b");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("59").build()).build()))
+                .containsExactly("BR-DE-25-a");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("59").directDebit(debit)
+                .addCreditTransfer(transfer("12345")).build()).build())).containsExactly("BR-DE-25-b");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("59").directDebit(debit).paymentCard(card)
+                .build()).build())).containsExactly("BR-DE-25-b");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("10").build()).build())).isEmpty();
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment(null).build()).build())).isEmpty();
+    }
+
+    @Test
+    void directDebitNeedsCreditorAndAccount() {
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("59")
+                .directDebit(DirectDebit.builder().mandateReference("M").build()).build()).build()))
+                .containsExactly("BR-DE-30", "BR-DE-31");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("59")
+                .directDebit(DirectDebit.builder().creditorIdentifier("C").debitedAccountIdentifier("12345").build())
+                .build()).build())).containsExactly("BR-DE-20?");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("49")
+                .directDebit(DirectDebit.builder().creditorIdentifier("C").debitedAccountIdentifier("12345").build())
+                .build()).build())).isEmpty();
+    }
+
+    @Test
+    void sepaCreditTransfersShouldUseAnIban() {
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("58")
+                .addCreditTransfer(transfer("DE02 1203 0000 0000 2020 51"))
+                .addCreditTransfer(transfer("DE02120300000000202052"))
+                .addCreditTransfer(CreditTransfer.builder().accountName("no account").build())
+                .build()).build())).containsExactly("BR-DE-19?");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("30")
+                .addCreditTransfer(transfer("12345")).build()).build())).isEmpty();
+    }
+
+    @Test
+    void recognisesIbans() {
+        assertThat(XRechnungRules.isIban("DE02120300000000202051")).isTrue();
+        assertThat(XRechnungRules.isIban("de02 1203 0000 0000 2020 51")).isTrue();
+        assertThat(XRechnungRules.isIban("GB82WEST12345698765432")).isTrue();
+        assertThat(XRechnungRules.isIban("DE02120300000000202052")).isFalse();
+        assertThat(XRechnungRules.isIban("DE0212030000")).isFalse();
+        assertThat(XRechnungRules.isIban("1234567890123456")).isFalse();
+        assertThat(XRechnungRules.isIban("DE02-1203-0000-0000-2020-51")).isFalse();
+    }
+
+    @Test
+    void breakdownsNeedARateAndAttachmentsTheirOwnNames() {
+        assertThat(broken(VALID.toBuilder().addVatBreakdown(VatBreakdown.builder()
+                .category(VatCategory.NOT_SUBJECT_TO_VAT).build()).build())).containsExactly("BR-DE-14");
+        Attachment first = Attachment.of(new byte[1], MimeCode.PDF, "Anlage.pdf");
+        Attachment second = Attachment.of(new byte[2], MimeCode.PDF, "anlage.PDF");
+        Attachment unnamed = Attachment.of(new byte[3], MimeCode.PDF, null);
+        assertThat(broken(VALID.toBuilder()
+                .addAdditionalDocument(AdditionalDocument.builder().reference("1").attachment(first).build())
+                .addAdditionalDocument(AdditionalDocument.builder().reference("2").build())
+                .addAdditionalDocument(AdditionalDocument.builder().reference("3").attachment(unnamed).build())
+                .addAdditionalDocument(AdditionalDocument.builder().reference("4").attachment(unnamed).build())
+                .addAdditionalDocument(AdditionalDocument.builder().reference("5").attachment(second).build())
+                .build())).containsExactly("BR-DE-22");
+    }
+
+    @Test
+    void theRuleSetsDifferAsDocumented() {
+        Invoice en16931 = VALID.toBuilder().processControl(ProcessControl.of(Specification.EN16931)).build();
+
+        assertThat(BusinessRules.xrechnung().checksXRechnung()).isTrue();
+        assertThat(BusinessRules.en16931().checksXRechnung()).isFalse();
+        assertThat(BusinessRules.matching(VALID)).isSameAs(BusinessRules.xrechnung());
+        assertThat(BusinessRules.matching(en16931)).isSameAs(BusinessRules.en16931());
+        assertThat(BusinessRules.matching(Invoice.builder().build())).isSameAs(BusinessRules.en16931());
+        assertThatThrownBy(() -> BusinessRules.matching(null)).isInstanceOf(NullPointerException.class);
+        assertThat(BusinessRules.en16931().check(en16931).issues()).isEmpty();
+        assertThat(BusinessRules.xrechnung().check(en16931).issuesOf("BR-DE-21")).hasSize(1);
+        assertThat(BusinessRules.xrechnung().check(en16931).isValid()).isFalse();
+
+        BusinessRules trusting = BusinessRules.xrechnung().withoutCalculationRules();
+        assertThat(trusting.checksXRechnung()).isTrue();
+        assertThat(trusting.checksCalculation()).isFalse();
+        assertThat(trusting.withoutCalculationRules()).isSameAs(trusting);
+        assertThat(BusinessRules.en16931().withoutCalculationRules())
+                .isSameAs(BusinessRules.forMode(CalculationMode.TRUST));
+        assertThat(BusinessRules.xrechnung()).hasToString("BusinessRules[XRechnung]");
+        assertThat(trusting).hasToString("BusinessRules[XRechnung without calculation rules]");
+        assertThat(BusinessRules.en16931()).hasToString("BusinessRules[EN16931]");
+    }
+
+    @Test
+    void recognisesXRechnungSpecifications() {
+        assertThat(Specification.isXRechnung(Specification.XRECHNUNG_3_0)).isTrue();
+        assertThat(Specification.isXRechnung(Specification.XRECHNUNG_3_0_EXTENSION)).isTrue();
+        assertThat(Specification.isXRechnung("urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_4.0"))
+                .isTrue();
+        assertThat(Specification.isXRechnung(Specification.EN16931)).isFalse();
+        assertThat(Specification.isXRechnung(Specification.PEPPOL_BIS_BILLING_3)).isFalse();
+        assertThat(Specification.isXRechnung(null)).isFalse();
+    }
+}

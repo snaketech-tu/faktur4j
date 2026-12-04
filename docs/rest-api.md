@@ -1,0 +1,110 @@
+# The REST server
+
+`faktur4j serve` offers the functions of the [command line tool](cli.md) over HTTP, for programs in any language. It keeps no state and stores nothing.
+
+```shell
+faktur4j serve --port 8080
+# or
+docker run --rm -p 8080:8080 faktur4j
+```
+
+| Option | Meaning |
+|---|---|
+| `--host <address>` | The address to listen on. Default: `127.0.0.1`, which only accepts requests from the same machine. The Docker image uses `0.0.0.0`. |
+| `--port <number>` | The port. Default: 8080. |
+| `--max-body-mb <n>` | The largest request body in MB. Default: 32. |
+| `--threads <n>` | The number of requests handled at once. Default: 8. |
+
+The server has no authentication and no TLS. Run it next to the program that uses it, or put it behind a gateway; do not expose it to the internet.
+
+## Endpoints
+
+Invoices are in the [JSON invoice format](json-format.md).
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /health` | | `{"status": "ok", "version": "..."}` |
+| `GET /v1/schema` | | The JSON Schema of the invoice format |
+| `POST /v1/invoice/xml` | An invoice as JSON | The invoice as XML |
+| `POST /v1/invoice/pdf` | A JSON object with the PDF and the invoice, see below | The hybrid PDF |
+| `POST /v1/invoice/validate` | An invoice as JSON, CII XML or hybrid PDF | The validation result as JSON |
+| `POST /v1/invoice/json` | An invoice as CII XML or hybrid PDF | The invoice as JSON |
+| `POST /v1/pdf/verify` | A PDF | The result of the PDF/A check as JSON |
+
+The server tells JSON, XML and PDF apart by the content of the body; the `Content-Type` of the request does not matter.
+
+### POST /v1/invoice/xml
+
+```shell
+curl --data-binary @invoice.json "http://localhost:8080/v1/invoice/xml?syntax=ubl&calculate=true"
+```
+
+| Query parameter | Meaning |
+|---|---|
+| `syntax` | `cii` (default) or `ubl`. |
+| `calculate` | `true` to calculate line amounts, VAT breakdown and totals first. Default: `false`. |
+| `validate` | `false` to get the XML even if the invoice breaks business rules. Default: `true`. |
+| `rules` | `auto` (default), `en16931` or `xrechnung`. |
+
+An invoice that breaks rules is answered with status 422 and the validation result:
+
+```json
+{
+  "error": { "code": "invalid-invoice", "message": "The invoice breaks 1 business rule(s)." },
+  "validation": { "valid": false, "errors": 1, "warnings": 0, "issues": [ ... ] }
+}
+```
+
+### POST /v1/invoice/pdf
+
+The body is a JSON object:
+
+| Property | Meaning |
+|---|---|
+| `pdf` | The PDF/A file, in Base64. Required. |
+| `invoice` | The invoice in the JSON invoice format. Give this or `xml`. |
+| `xml` | Finished CII XML, in Base64. It is embedded as it is; the business rules are not checked, only that it is a Cross Industry Invoice. |
+| `profile` | The profile, as for the command line tool. Default: found from the invoice. |
+| `calculate`, `validate`, `rules` | As for `/v1/invoice/xml`; they apply to `invoice`. |
+| `convert` | `true` to convert a PDF that is not PDF/A with Ghostscript first. Default: `false`. |
+| `verify` | `true` to check the result with veraPDF. Default: `false`; a converted PDF is always checked. |
+
+```shell
+jq -n --arg pdf "$(base64 -w0 visual.pdf)" --slurpfile invoice invoice.json \
+  '{pdf: $pdf, invoice: $invoice[0], calculate: true}' \
+  | curl --data-binary @- http://localhost:8080/v1/invoice/pdf -o invoice.pdf
+```
+
+### POST /v1/invoice/validate
+
+Answers with status 200 and the validation result, whether the invoice is valid or not; `valid` in the result tells. Takes the query parameters `rules` and `calculate`.
+
+### POST /v1/invoice/json
+
+Reads an invoice from CII XML or from a hybrid PDF and answers with the JSON invoice format. Takes the query parameter `calculate`.
+
+### POST /v1/pdf/verify
+
+```json
+{ "compliant": true, "flavour": "3b", "failures": [] }
+```
+
+## Errors
+
+Every error is a JSON object with a code and a message:
+
+```json
+{ "error": { "code": "not-pdfa", "message": "The PDF is not PDF/A: it has no XMP metadata. Convert it to PDF/A first; only PDF/A can carry an invoice." } }
+```
+
+| Status | Code | Meaning |
+|---|---|---|
+| 400 | `bad-request` | A wrong query parameter or property, or a missing body. |
+| 400 | `unreadable` | The body cannot be read: broken JSON or XML, an unknown property of the invoice, a file that is not a PDF. |
+| 404 | `not-found` | No such endpoint. |
+| 405 | `method-not-allowed` | The wrong HTTP method. |
+| 413 | `too-large` | The body is larger than the limit. |
+| 422 | `invalid-invoice` | The invoice breaks business rules; `validation` has the result. |
+| 422 | `not-pdfa` | The PDF is not PDF/A and `convert` is not set. |
+| 422 | `invalid-pdf` | The checked hybrid PDF is not valid PDF/A; `failures` lists the broken rules. |
+| 500 | `internal-error` | An unexpected failure; the log of the server has the details. |

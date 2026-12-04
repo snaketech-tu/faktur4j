@@ -1,0 +1,18 @@
+plugins {
+    id("faktur4j.java-library")
+    `java-test-fixtures`
+}
+
+description = "Embeds invoice XML in PDF/A files and reads it back: the hybrid invoices of ZUGFeRD " +
+    "and Factur-X. Built on Apache PDFBox."
+
+dependencies {
+    api(project(":faktur4j-core"))
+    implementation(libs.pdfbox)
+
+    testFixturesImplementation(libs.pdfbox)
+    testImplementation(libs.pdfbox)
+    testImplementation(project(":faktur4j-cii"))
+    testImplementation(project(":faktur4j-verapdf"))
+    testImplementation(testFixtures(project(":faktur4j-core")))
+}

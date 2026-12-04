@@ -34,7 +34,8 @@ import java.util.Objects;
  *       lines, document allowances and document charges, in the order in which they first appear.
  *       The taxable amount (BT-116) is the sum of the line net amounts plus charges minus
  *       allowances; the tax amount (BT-117) is the taxable amount × rate ÷ 100, rounded half-up to
- *       two decimals, and zero for the categories Z, E, AE, K, G and O. The exemption reason and
+ *       two decimals, and zero for the categories Z, E, AE, K, G and O. The breakdown of the
+ *       category O gets the rate 0, although its lines have no rate. The exemption reason and
  *       code (BT-120, BT-121) are taken from the breakdown that the invoice had for the same
  *       category and rate, or else for the same category; the categories S, Z, L and M get none,
  *       since they must not have one.
@@ -167,7 +168,7 @@ public final class En16931Calculator implements InvoiceCalculator {
             Amount taxableAmount = entry.getValue();
             VatBreakdown.Builder builder = VatBreakdown.builder()
                     .category(key.category)
-                    .rate(key.rate)
+                    .rate(breakdownRate(key))
                     .taxableAmount(taxableAmount)
                     .taxAmount(taxAmount(key, taxableAmount));
             VatBreakdown previous = mayHaveExemptionReason(key.category) ? previous(given, key) : null;
@@ -178,6 +179,14 @@ public final class En16931Calculator implements InvoiceCalculator {
             result.add(builder.build());
         }
         return result;
+    }
+
+    /**
+     * Lines and allowances that are not subject to VAT must not have a rate (BR-O-05 to BR-O-07);
+     * their breakdown gets the rate 0, which EN16931 allows and XRechnung requires (BR-DE-14).
+     */
+    private static Percentage breakdownRate(VatKey key) {
+        return key.rate == null && key.category.equals(VatCategory.NOT_SUBJECT_TO_VAT) ? Percentage.ZERO : key.rate;
     }
 
     private static void add(Map<VatKey, Amount> taxable, VatKey key, Amount amount) {

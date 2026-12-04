@@ -1,0 +1,3 @@
+# Only the installed tool goes into the image.
+*
+!faktur4j-cli/build/install/faktur4j

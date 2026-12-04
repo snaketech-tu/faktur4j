@@ -10,12 +10,16 @@ import java.math.BigDecimal;
  * form chosen by the subclass, so that {@code equals}, {@code hashCode} and {@code compareTo}
  * agree with each other.
  *
+ * <p>The class is public so that code can treat the value types alike; it cannot be subclassed
+ * outside this package.
+ *
  * @param <T> the concrete value type
  */
-abstract class DecimalValue<T extends DecimalValue<T>> implements Comparable<T>, Serializable {
+public abstract class DecimalValue<T extends DecimalValue<T>> implements Comparable<T>, Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    /** The value in the canonical form of the subclass. Never serialized, see {@link #writeReplace()}. */
     private final BigDecimal value;
 
     /** @param value the value, already validated and in the canonical form of the subclass */
@@ -103,15 +107,30 @@ abstract class DecimalValue<T extends DecimalValue<T>> implements Comparable<T>,
         return value.toPlainString();
     }
 
-    /** Serializes the plain text form instead of the fields, so reading re-validates the value. */
+    /**
+     * Serializes the plain text form instead of the fields, so reading re-validates the value.
+     *
+     * @return the serialization proxy
+     */
     final Object writeReplace() {
         return new SerializedValue(serialType(), toPlainString());
     }
 
+    /**
+     * Refuses a stream that holds the fields of this class instead of the serialization proxy.
+     *
+     * @param in the stream
+     * @throws InvalidObjectException always
+     */
     private void readObject(ObjectInputStream in) throws InvalidObjectException {
         throw new InvalidObjectException("Deserialization requires the serialization proxy");
     }
 
+    /**
+     * Refuses a stream without data for this class.
+     *
+     * @throws InvalidObjectException always
+     */
     private void readObjectNoData() throws InvalidObjectException {
         throw new InvalidObjectException("Deserialization requires the serialization proxy");
     }

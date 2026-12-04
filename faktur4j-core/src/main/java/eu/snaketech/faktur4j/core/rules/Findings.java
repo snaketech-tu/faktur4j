@@ -12,6 +12,10 @@ final class Findings {
         issues.add(Issue.of(ruleId, Severity.ERROR, path, message));
     }
 
+    void warning(String ruleId, String path, String message) {
+        issues.add(Issue.of(ruleId, Severity.WARNING, path, message));
+    }
+
     ValidationResult result() {
         return ValidationResult.of(issues);
     }
