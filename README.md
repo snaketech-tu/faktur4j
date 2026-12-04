@@ -2,7 +2,7 @@
 
 A Java library to read, write and validate EN16931 e-invoices: ZUGFeRD, Factur-X and XRechnung, in CII and UBL syntax, including PDF/A-3 hybrid invoices.
 
-> Status: early development. So far there is the build, the value types, the EN16931 code lists and the invoice model. The API will change.
+> Status: early development. So far there is the build, the value types, the EN16931 code lists, the invoice model, the totals calculation and the EN16931 business rules. The API will change.
 
 ## Goals
 
@@ -19,7 +19,7 @@ What the library is being built towards:
 | Module | Contents | Runtime dependencies |
 |---|---|---|
 | `faktur4j-bom` | Version alignment for all modules | none |
-| `faktur4j-core` | Value types (amounts, prices, quantities, percentages, codes), the EN16931 code lists and the invoice model; calculation and business rules to follow | none |
+| `faktur4j-core` | Value types (amounts, prices, quantities, percentages, codes), the EN16931 code lists, the invoice model, the totals calculation and the EN16931 business rules | none |
 
 CII, UBL, PDF/A-3, validation and rendering modules follow, as described in the project plan.
 
@@ -43,7 +43,23 @@ Invoice invoice = Invoice.builder()
         .build();
 ```
 
-Building does not check cardinalities or business rules, so an incomplete invoice (for example one read from a damaged file) can still be held in the model. Single values are still well-formed: a negative price, for example, is refused by its value type. The business rules will be checked separately and report all problems at once.
+Building does not check cardinalities or business rules, so an incomplete invoice (for example one read from a damaged file) can still be held in the model. Single values are still well-formed: a negative price, for example, is refused by its value type. The business rules are checked separately and report all problems at once.
+
+## Calculation and business rules
+
+`InvoiceCalculator.en16931()` fills in what can be derived: missing line net amounts, allowance and charge amounts given as a percentage, the VAT breakdown (one entry per VAT category and rate) and the document totals. Paid amount, rounding amount and exemption reasons are kept.
+
+`BusinessRules.en16931()` checks an invoice against the EN16931 rules BR-01 to BR-65, BR-CO-03 to BR-CO-26 and the rules of the nine VAT categories. Each issue names the rule and the place, for example `[BR-CO-15] BG-22/BT-112`.
+
+```java
+Invoice complete = InvoiceCalculator.en16931().calculate(invoice);
+ValidationResult result = BusinessRules.en16931().check(complete);
+if (!result.isValid()) {
+    result.errors().forEach(System.out::println);
+}
+```
+
+`CalculationMode` chooses between calculating the totals (`CALCULATE`), checking the totals as given (`VERIFY`) and taking them as they are (`TRUST`, which skips only the calculation rules). Where the official CEN artefacts accept a rounding difference below 1 (BR-CO-17 and the taxable and tax amounts of the categories S, L and M), so do these rules.
 
 ## Building
 
