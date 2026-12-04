@@ -36,7 +36,8 @@ import java.util.Objects;
  *       allowances; the tax amount (BT-117) is the taxable amount × rate ÷ 100, rounded half-up to
  *       two decimals, and zero for the categories Z, E, AE, K, G and O. The exemption reason and
  *       code (BT-120, BT-121) are taken from the breakdown that the invoice had for the same
- *       category and rate, or else for the same category.
+ *       category and rate, or else for the same category; the categories S, Z, L and M get none,
+ *       since they must not have one.
  *   <li>The document totals (BG-22): BT-106 to BT-110, BT-112 and BT-115 are calculated. BT-107 and
  *       BT-108 are only set if the invoice has document allowances or charges. The paid amount
  *       (BT-113), the rounding amount (BT-114) and the VAT total in accounting currency (BT-111)
@@ -44,7 +45,8 @@ import java.util.Objects;
  * </ol>
  *
  * <p>Values that are missing and cannot be calculated stay missing, so that the business rules
- * report them; the calculator never throws because an invoice is incomplete. A line or an
+ * report them; the calculator never throws because an invoice is incomplete. It throws
+ * {@link ArithmeticException} only if a sum has more than 38 integer digits. A line or an
  * allowance without a VAT category is left out of the VAT breakdown for the same reason.
  *
  * <p>This class is stateless and thread-safe. Use {@link InvoiceCalculator#en16931()} to get it.
@@ -168,7 +170,7 @@ public final class En16931Calculator implements InvoiceCalculator {
                     .rate(key.rate)
                     .taxableAmount(taxableAmount)
                     .taxAmount(taxAmount(key, taxableAmount));
-            VatBreakdown previous = previous(given, key);
+            VatBreakdown previous = mayHaveExemptionReason(key.category) ? previous(given, key) : null;
             if (previous != null) {
                 builder.exemptionReason(previous.exemptionReason())
                         .exemptionReasonCode(previous.exemptionReasonCode());
@@ -199,6 +201,14 @@ public final class En16931Calculator implements InvoiceCalculator {
                 || category.equals(VatCategory.INTRA_COMMUNITY_SUPPLY)
                 || category.equals(VatCategory.EXPORT)
                 || category.equals(VatCategory.NOT_SUBJECT_TO_VAT);
+    }
+
+    /** S, Z, L and M must not have an exemption reason (rules BR-x-10), so none is carried over to them. */
+    private static boolean mayHaveExemptionReason(VatCategory category) {
+        return !category.equals(VatCategory.STANDARD_RATE)
+                && !category.equals(VatCategory.ZERO_RATED)
+                && !category.equals(VatCategory.CANARY_ISLANDS)
+                && !category.equals(VatCategory.CEUTA_MELILLA);
     }
 
     /** The given breakdown for the same category and rate, else the first for the same category. */

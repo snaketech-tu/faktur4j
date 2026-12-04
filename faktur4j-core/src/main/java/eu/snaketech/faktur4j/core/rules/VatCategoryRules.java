@@ -111,9 +111,11 @@ final class VatCategoryRules {
                 Rate.ZERO, Rate.ZERO, false, true),
         new Spec(VatCategory.NOT_SUBJECT_TO_VAT, "O", "not subject to VAT", Parties.NONE,
                 Rate.ABSENT, Rate.ABSENT, false, true),
-        new Spec(VatCategory.CANARY_ISLANDS, "IG", "IGIC (Canary Islands)", Parties.SELLER_TAX_ID,
-                Rate.PRESENT, Rate.PRESENT, true, false),
-        new Spec(VatCategory.CEUTA_MELILLA, "IP", "IPSI (Ceuta and Melilla)", Parties.SELLER_TAX_ID,
+        // The rule texts of the CEN artefacts and their CII binding name the IGIC rules BR-IP and the
+        // IPSI rules BR-IG; the UBL binding has the two swapped. This follows the rule texts.
+        new Spec(VatCategory.CANARY_ISLANDS, "IP", "IGIC (Canary Islands)", Parties.SELLER_TAX_ID,
+                Rate.POSITIVE, Rate.PRESENT, true, false),
+        new Spec(VatCategory.CEUTA_MELILLA, "IG", "IPSI (Ceuta and Melilla)", Parties.SELLER_TAX_ID,
                 Rate.PRESENT, Rate.PRESENT, true, false),
     };
 
@@ -154,16 +156,17 @@ final class VatCategoryRules {
                     + spec.category + "), so the VAT breakdown must contain it exactly once, not "
                     + breakdowns + " times.");
         }
-        if (inLines && !partiesOk(invoice, spec.parties)) {
-            findings.error(spec.rule("02"), partiesPath(spec.parties), partiesMessage(spec, "an invoice line"));
-        }
-        if (inAllowances && !partiesOk(invoice, spec.parties)) {
-            findings.error(spec.rule("03"), partiesPath(spec.parties),
-                    partiesMessage(spec, "a document level allowance"));
-        }
-        if (inCharges && !partiesOk(invoice, spec.parties)) {
-            findings.error(spec.rule("04"), partiesPath(spec.parties),
-                    partiesMessage(spec, "a document level charge"));
+        String partiesPath = partiesProblem(invoice, spec.parties);
+        if (partiesPath != null) {
+            if (inLines) {
+                findings.error(spec.rule("02"), partiesPath, partiesMessage(spec, "an invoice line"));
+            }
+            if (inAllowances) {
+                findings.error(spec.rule("03"), partiesPath, partiesMessage(spec, "a document level allowance"));
+            }
+            if (inCharges) {
+                findings.error(spec.rule("04"), partiesPath, partiesMessage(spec, "a document level charge"));
+            }
         }
         rates(invoice, spec, findings);
         List<VatBreakdown> all = invoice.vatBreakdowns();
@@ -220,21 +223,24 @@ final class VatCategoryRules {
             return;
         }
         Percentage rate = spec.perRate ? breakdown.rate() : null;
-        boolean[] found = new boolean[1];
         BigDecimal expected = BigDecimal.ZERO;
+        boolean found = false;
         for (InvoiceLine line : invoice.lines()) {
-            if (line.vat() != null && matches(spec, rate, line.vat().category(), line.vat().rate(), found)) {
+            if (line.vat() != null && matches(spec, rate, line.vat().category(), line.vat().rate())) {
                 expected = expected.add(value(line.netAmount()));
+                found = true;
             }
         }
         for (DocumentAllowanceCharge charge : invoice.charges()) {
-            if (matches(spec, rate, charge.vatCategory(), charge.vatRate(), found)) {
+            if (matches(spec, rate, charge.vatCategory(), charge.vatRate())) {
                 expected = expected.add(value(charge.amount()));
+                found = true;
             }
         }
         for (DocumentAllowanceCharge allowance : invoice.allowances()) {
-            if (matches(spec, rate, allowance.vatCategory(), allowance.vatRate(), found)) {
+            if (matches(spec, rate, allowance.vatCategory(), allowance.vatRate())) {
                 expected = expected.subtract(value(allowance.amount()));
+                found = true;
             }
         }
         BigDecimal stated = breakdown.taxableAmount().toBigDecimal();
@@ -242,7 +248,7 @@ final class VatCategoryRules {
         if (spec.perRate) {
             ok = stated.subtract(expected).abs().compareTo(ONE) < 0;
             // The official rule for S also requires a line, allowance or charge with this rate.
-            ok = ok && (found[0] || !spec.category.equals(VatCategory.STANDARD_RATE));
+            ok = ok && (found || !spec.category.equals(VatCategory.STANDARD_RATE));
         } else {
             ok = stated.compareTo(expected) == 0;
         }
@@ -254,13 +260,9 @@ final class VatCategoryRules {
         }
     }
 
-    private static boolean matches(Spec spec, Percentage rate, VatCategory category, Percentage itemRate,
-            boolean[] found) {
-        if (!spec.category.equals(category) || (spec.perRate && !Objects.equals(rate, itemRate))) {
-            return false;
-        }
-        found[0] = true;
-        return true;
+    /** Tells whether an entry counts towards a breakdown: same category, and for S, L and M the same rate. */
+    private static boolean matches(Spec spec, Percentage rate, VatCategory category, Percentage itemRate) {
+        return spec.category.equals(category) && (!spec.perRate || Objects.equals(rate, itemRate));
     }
 
     /** Rule 09: the tax amount is zero, or for S, L and M the taxable amount times the rate. */
@@ -305,12 +307,12 @@ final class VatCategoryRules {
         Period period = delivery == null ? null : delivery.invoicingPeriod();
         boolean hasPeriod = period != null && (period.startDate() != null || period.endDate() != null);
         if ((delivery == null || delivery.actualDeliveryDate() == null) && !hasPeriod) {
-            findings.error("BR-IC-11", "BT-72", "An intra-community supply needs the actual delivery date or "
+            findings.error("BR-IC-11", "BG-13/BT-72", "An intra-community supply needs the actual delivery date or "
                     + "the invoicing period.");
         }
         if (delivery == null || delivery.deliverToAddress() == null
                 || blank(delivery.deliverToAddress().countryCode())) {
-            findings.error("BR-IC-12", "BG-15/BT-80", "An intra-community supply needs the deliver to country code.");
+            findings.error("BR-IC-12", "BG-13/BG-15/BT-80", "An intra-community supply needs the deliver to country code.");
         }
     }
 
@@ -376,7 +378,12 @@ final class VatCategoryRules {
         return false;
     }
 
-    private static boolean partiesOk(Invoice invoice, Parties parties) {
+    /**
+     * Returns the path of the party term that breaks the requirement, or {@code null} if it is met:
+     * the seller VAT identifier when the seller side is missing (or, for O, present), else the buyer
+     * VAT identifier.
+     */
+    private static String partiesProblem(Invoice invoice, Parties parties) {
         Seller seller = invoice.seller();
         Buyer buyer = invoice.buyer();
         SellerTaxRepresentative representative = invoice.sellerTaxRepresentative();
@@ -385,22 +392,34 @@ final class VatCategoryRules {
         boolean representativeVat = representative != null && !blank(representative.vatIdentifier());
         boolean buyerVat = buyer != null && !blank(buyer.vatIdentifier());
         boolean buyerLegal = buyer != null && buyer.legalRegistrationIdentifier() != null;
+        boolean sellerOk;
+        boolean buyerOk;
         switch (parties) {
             case SELLER_TAX_ID:
-                return sellerVat || sellerTaxRegistration || representativeVat;
+                sellerOk = sellerVat || sellerTaxRegistration || representativeVat;
+                buyerOk = true;
+                break;
             case SELLER_AND_BUYER:
-                return (sellerVat || sellerTaxRegistration || representativeVat) && (buyerVat || buyerLegal);
+                sellerOk = sellerVat || sellerTaxRegistration || representativeVat;
+                buyerOk = buyerVat || buyerLegal;
+                break;
             case SELLER_AND_BUYER_VAT:
-                return (sellerVat || representativeVat) && buyerVat;
+                sellerOk = sellerVat || representativeVat;
+                buyerOk = buyerVat;
+                break;
             case SELLER_VAT:
-                return sellerVat || representativeVat;
+                sellerOk = sellerVat || representativeVat;
+                buyerOk = true;
+                break;
             default:
-                return !sellerVat && !representativeVat && !buyerVat;
+                sellerOk = !sellerVat && !representativeVat;
+                buyerOk = !buyerVat;
+                break;
         }
-    }
-
-    private static String partiesPath(Parties parties) {
-        return parties == Parties.NONE ? "BT-31" : "BG-4/BT-31";
+        if (!sellerOk) {
+            return representativeVat ? "BG-11/BT-63" : "BG-4/BT-31";
+        }
+        return buyerOk ? null : "BG-7/BT-48";
     }
 
     private static String partiesMessage(Spec spec, String what) {

@@ -15,9 +15,10 @@ import java.util.List;
 /**
  * The calculation rules BR-CO-10 to BR-CO-17 on the document totals and the VAT breakdown.
  *
- * <p>A total that is missing is reported by BR-12 to BR-15 and not checked here. A missing VAT
- * total (BT-110), paid amount (BT-113) or rounding amount (BT-114) counts as zero, and a missing sum
- * of allowances or charges (BT-107, BT-108) as zero in BR-CO-13.
+ * <p>A total that is missing is reported by BR-12 to BR-15 and not checked here. The VAT total
+ * (BT-110) is required by BR-CO-15, as in both official syntax bindings, so an invoice without VAT
+ * states it as zero. A missing paid amount (BT-113) or rounding amount (BT-114) counts as zero, and
+ * a missing sum of allowances or charges (BT-107, BT-108) as zero in BR-CO-13.
  */
 final class CalculationRules {
 
@@ -54,17 +55,20 @@ final class CalculationRules {
             equal("BR-CO-13", "BG-22/BT-109", totals.totalWithoutVat(), expected,
                     "BT-106 minus BT-107 plus BT-108", findings);
         }
-        if (!invoice.vatBreakdowns().isEmpty()) {
+        if (totals.totalVat() != null && !invoice.vatBreakdowns().isEmpty()) {
             Amount taxSum = Amount.ZERO;
             for (VatBreakdown breakdown : invoice.vatBreakdowns()) {
                 taxSum = taxSum.plus(orZero(breakdown.taxAmount()));
             }
-            equal("BR-CO-14", "BG-22/BT-110", orZero(totals.totalVat()), taxSum,
+            equal("BR-CO-14", "BG-22/BT-110", totals.totalVat(), taxSum,
                     "the sum of the VAT category tax amounts (BT-117)", findings);
         }
-        if (totals.totalWithVat() != null && totals.totalWithoutVat() != null) {
-            equal("BR-CO-15", "BG-22/BT-112", totals.totalWithVat(),
-                    totals.totalWithoutVat().plus(orZero(totals.totalVat())), "BT-109 plus BT-110", findings);
+        if (totals.totalVat() == null) {
+            findings.error("BR-CO-15", "BG-22/BT-110", "The invoice total VAT amount must be given, as 0.00 if "
+                    + "there is no VAT, so that BT-112 = BT-109 + BT-110 can be checked.");
+        } else if (totals.totalWithVat() != null && totals.totalWithoutVat() != null) {
+            equal("BR-CO-15", "BG-22/BT-112", totals.totalWithVat(), totals.totalWithoutVat().plus(totals.totalVat()),
+                    "BT-109 plus BT-110", findings);
         }
         if (totals.amountDueForPayment() != null && totals.totalWithVat() != null) {
             Amount expected = totals.totalWithVat().minus(orZero(totals.paidAmount()))
@@ -109,10 +113,9 @@ final class CalculationRules {
             return;
         }
         BigDecimal tax = breakdown.taxAmount().toBigDecimal();
-        boolean noRate = breakdown.rate() == null
-                || breakdown.rate().toBigDecimal().setScale(0, RoundingMode.HALF_UP).signum() == 0;
+        boolean noRate = breakdown.rate() == null || xpathRound(breakdown.rate().toBigDecimal()).signum() == 0;
         if (noRate) {
-            if (tax.setScale(0, RoundingMode.HALF_UP).signum() != 0) {
+            if (xpathRound(tax).signum() != 0) {
                 findings.error("BR-CO-17", path + "/BT-117", "The tax amount " + tax.toPlainString()
                         + " must be zero, because the VAT rate is zero or not given.");
             }
@@ -124,6 +127,11 @@ final class CalculationRules {
                     + " must equal the taxable amount times the rate, rounded to two decimals: "
                     + expected.toPlainString() + ".");
         }
+    }
+
+    /** Rounds to a whole number as XPath {@code round} does: halves go towards positive infinity. */
+    private static BigDecimal xpathRound(BigDecimal value) {
+        return value.add(new BigDecimal("0.5")).setScale(0, RoundingMode.FLOOR);
     }
 
     private static Amount orZero(Amount amount) {

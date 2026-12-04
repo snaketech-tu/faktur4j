@@ -77,7 +77,7 @@ class VatCategoryRulesTest {
     void everyCategoryCanBeValid() {
         String[][] cases = {
             {"S", "19"}, {"Z", "0"}, {"E", "0"}, {"AE", "0"}, {"K", "0"}, {"G", "0"}, {"O", null},
-            {"L", "7"}, {"L", "0"}, {"M", "4"},
+            {"L", "7"}, {"M", "4"}, {"M", "0"},
         };
         for (String[] c : cases) {
             Invoice invoice = of(VatCategory.of(c[0]), c[1]).build();
@@ -94,7 +94,7 @@ class VatCategoryRulesTest {
         Invoice unusedBreakdown = standard.toBuilder().addVatBreakdown(VatBreakdown.builder()
                 .category(VatCategory.CANARY_ISLANDS).rate(Percentage.of("7"))
                 .taxableAmount(Amount.ZERO).taxAmount(Amount.ZERO).build()).build();
-        assertThat(ruleIds(unusedBreakdown)).containsExactly("BR-IG-01");
+        assertThat(ruleIds(unusedBreakdown)).containsExactly("BR-IP-01");
 
         Invoice zero = of(VatCategory.ZERO_RATED, "0").build();
         Invoice twice = zero.toBuilder().addVatBreakdown(zero.vatBreakdowns().get(0)).build();
@@ -150,7 +150,9 @@ class VatCategoryRulesTest {
         assertThat(ruleIds(of(VatCategory.ZERO_RATED, null).build())).contains("BR-Z-05", "BR-Z-06", "BR-Z-07");
         assertThat(ruleIds(of(VatCategory.NOT_SUBJECT_TO_VAT, "0").build()))
                 .contains("BR-O-05", "BR-O-06", "BR-O-07");
-        assertThat(ruleIds(of(VatCategory.CEUTA_MELILLA, null).build())).contains("BR-IP-05", "BR-IP-06", "BR-IP-07");
+        assertThat(ruleIds(of(VatCategory.CEUTA_MELILLA, null).build())).contains("BR-IG-05", "BR-IG-06", "BR-IG-07");
+        Invoice igicAtZero = of(VatCategory.CANARY_ISLANDS, "0").build();
+        assertThat(ruleIds(igicAtZero)).containsExactly("BR-IP-05");
         assertThat(ruleIds(of(VatCategory.STANDARD_RATE, null).build())).contains("BR-S-05", "BR-48");
     }
 
@@ -248,7 +250,10 @@ class VatCategoryRulesTest {
     @Test
     void calculatedInvoicesPassEveryRule() {
         Random random = new Random(20261204L);
-        String[][] categories = {{"S", "19"}, {"S", "7"}, {"S", "5.5"}, {"Z", "0"}, {"E", "0"}, {"AE", "0"}};
+        String[][] categories = {
+            {"S", "19"}, {"S", "7"}, {"S", "5.5"}, {"Z", "0"}, {"E", "0"}, {"AE", "0"}, {"K", "0"}, {"G", "0"},
+            {"L", "7"}, {"L", "15"}, {"M", "4"}, {"M", "0"},
+        };
         for (int run = 0; run < 300; run++) {
             Invoice.Builder builder = header().delivery(DELIVERY);
             List<VatCategory> used = new ArrayList<>();

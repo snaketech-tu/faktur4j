@@ -17,6 +17,7 @@ import eu.snaketech.faktur4j.core.model.ItemAttribute;
 import eu.snaketech.faktur4j.core.model.ItemClassification;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
+import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentInstructions;
 import eu.snaketech.faktur4j.core.model.Period;
 import eu.snaketech.faktur4j.core.model.PostalAddress;
@@ -30,8 +31,11 @@ import java.util.List;
 /** The rules BR-01 to BR-65 and the BR-CO rules that are not calculations. */
 final class InvoiceRules {
 
-    /** The card security standards allow at most the first six and the last four digits. */
-    private static final int MAX_CARD_DIGITS = 10;
+    /**
+     * The card security standards allow at most the first six and the last four digits; like the
+     * official artefacts, the rule counts characters, so only the digits that may be shown are given.
+     */
+    private static final int MAX_CARD_NUMBER_LENGTH = 10;
 
     private InvoiceRules() {
     }
@@ -55,7 +59,7 @@ final class InvoiceRules {
 
     private static void header(Invoice invoice, Findings findings) {
         if (invoice.processControl() == null || blank(invoice.processControl().specificationIdentifier())) {
-            findings.error("BR-01", "BT-24", "An invoice must have a specification identifier.");
+            findings.error("BR-01", "BG-2/BT-24", "An invoice must have a specification identifier.");
         }
         if (blank(invoice.number())) {
             findings.error("BR-02", "BT-1", "An invoice must have an invoice number.");
@@ -84,32 +88,32 @@ final class InvoiceRules {
                     "The VAT point date and the VAT point date code must not both be given.");
         }
         if (invoice.delivery() != null) {
-            period(invoice.delivery().invoicingPeriod(), "BG-14", "BT-73", "BT-74", "BR-29", "BR-CO-19",
+            period(invoice.delivery().invoicingPeriod(), "BG-13/BG-14", "BT-73", "BT-74", "BR-29", "BR-CO-19",
                     findings);
         }
     }
 
     private static void seller(Seller seller, Findings findings) {
         if (seller == null || blank(seller.name())) {
-            findings.error("BR-06", "BT-27", "An invoice must contain the seller name.");
+            findings.error("BR-06", "BG-4/BT-27", "An invoice must contain the seller name.");
         }
         PostalAddress address = seller == null ? null : seller.postalAddress();
         if (address == null) {
-            findings.error("BR-08", "BG-5", "An invoice must contain the seller postal address.");
+            findings.error("BR-08", "BG-4/BG-5", "An invoice must contain the seller postal address.");
         } else if (blank(address.countryCode())) {
-            findings.error("BR-09", "BG-5/BT-40", "The seller postal address must contain a country code.");
+            findings.error("BR-09", "BG-4/BG-5/BT-40", "The seller postal address must contain a country code.");
         }
         if (seller == null) {
             return;
         }
         if (seller.electronicAddress() != null && blank(seller.electronicAddress().schemeId())) {
-            findings.error("BR-62", "BT-34-1", "The seller electronic address must have a scheme identifier.");
+            findings.error("BR-62", "BG-4/BT-34-1", "The seller electronic address must have a scheme identifier.");
         }
         if (!identifiesSeller(seller)) {
-            findings.error("BR-CO-26", "BT-31", "The seller must be identified by a seller identifier, a legal "
+            findings.error("BR-CO-26", "BG-4/BT-31", "The seller must be identified by a seller identifier, a legal "
                     + "registration identifier or a VAT identifier, so that the buyer can recognise them.");
         }
-        vatIdentifierPrefix(seller.vatIdentifier(), "BT-31", "seller VAT identifier", findings);
+        vatIdentifierPrefix(seller.vatIdentifier(), "BG-4/BT-31", "seller VAT identifier", findings);
     }
 
     /** Seller identifiers with the scheme SEPA (a creditor identifier) do not count, as in the official artefacts. */
@@ -127,26 +131,29 @@ final class InvoiceRules {
 
     private static void buyer(Buyer buyer, Findings findings) {
         if (buyer == null || blank(buyer.name())) {
-            findings.error("BR-07", "BT-44", "An invoice must contain the buyer name.");
+            findings.error("BR-07", "BG-7/BT-44", "An invoice must contain the buyer name.");
         }
         PostalAddress address = buyer == null ? null : buyer.postalAddress();
         if (address == null) {
-            findings.error("BR-10", "BG-8", "An invoice must contain the buyer postal address.");
+            findings.error("BR-10", "BG-7/BG-8", "An invoice must contain the buyer postal address.");
         } else if (blank(address.countryCode())) {
-            findings.error("BR-11", "BG-8/BT-55", "The buyer postal address must contain a country code.");
+            findings.error("BR-11", "BG-7/BG-8/BT-55", "The buyer postal address must contain a country code.");
         }
         if (buyer == null) {
             return;
         }
         if (buyer.electronicAddress() != null && blank(buyer.electronicAddress().schemeId())) {
-            findings.error("BR-63", "BT-49-1", "The buyer electronic address must have a scheme identifier.");
+            findings.error("BR-63", "BG-7/BT-49-1", "The buyer electronic address must have a scheme identifier.");
         }
-        vatIdentifierPrefix(buyer.vatIdentifier(), "BT-48", "buyer VAT identifier", findings);
+        vatIdentifierPrefix(buyer.vatIdentifier(), "BG-7/BT-48", "buyer VAT identifier", findings);
     }
 
     private static void payeeAndTaxRepresentative(Invoice invoice, Findings findings) {
-        if (invoice.payee() != null && blank(invoice.payee().name())) {
-            findings.error("BR-17", "BG-10/BT-59", "A payee other than the seller must have a name.");
+        Payee payee = invoice.payee();
+        if (payee != null && (blank(payee.name()) || sameAsSeller(payee, invoice.seller()))) {
+            findings.error("BR-17", "BG-10/BT-59", "A payee is only given when it is not the seller: it must "
+                    + "have a name, and its name, identifier and legal registration identifier must differ from "
+                    + "the seller's.");
         }
         SellerTaxRepresentative representative = invoice.sellerTaxRepresentative();
         if (representative == null) {
@@ -156,9 +163,9 @@ final class InvoiceRules {
             findings.error("BR-18", "BG-11/BT-62", "A seller tax representative must have a name.");
         }
         if (representative.postalAddress() == null) {
-            findings.error("BR-19", "BG-12", "A seller tax representative must have a postal address.");
+            findings.error("BR-19", "BG-11/BG-12", "A seller tax representative must have a postal address.");
         } else if (blank(representative.postalAddress().countryCode())) {
-            findings.error("BR-20", "BG-12/BT-69",
+            findings.error("BR-20", "BG-11/BG-12/BT-69",
                     "The seller tax representative postal address must contain a country code.");
         }
         if (blank(representative.vatIdentifier())) {
@@ -188,7 +195,7 @@ final class InvoiceRules {
     private static void delivery(DeliveryInformation delivery, Findings findings) {
         if (delivery != null && delivery.deliverToAddress() != null
                 && blank(delivery.deliverToAddress().countryCode())) {
-            findings.error("BR-57", "BG-15/BT-80", "The deliver to address must contain a country code.");
+            findings.error("BR-57", "BG-13/BG-15/BT-80", "The deliver to address must contain a country code.");
         }
     }
 
@@ -204,7 +211,7 @@ final class InvoiceRules {
         boolean hasAccount = false;
         for (int i = 0; i < transfers.size(); i++) {
             if (blank(transfers.get(i).accountIdentifier())) {
-                findings.error("BR-50", at("BG-17", i) + "/BT-84",
+                findings.error("BR-50", "BG-16/" + at("BG-17", i) + "/BT-84",
                         "A credit transfer must have a payment account identifier.");
             } else {
                 hasAccount = true;
@@ -212,24 +219,42 @@ final class InvoiceRules {
         }
         // 30 is a credit transfer and 58 a SEPA credit transfer (UNTDID 4461).
         if (typeCode != null && (typeCode.trim().equals("30") || typeCode.trim().equals("58")) && !hasAccount) {
-            findings.error("BR-61", "BG-17/BT-84",
+            findings.error("BR-61", "BG-16/BG-17/BT-84",
                     "Payment by credit transfer needs the payment account identifier.");
         }
-        if (payment.paymentCard() != null && digits(payment.paymentCard().primaryAccountNumber()) > MAX_CARD_DIGITS) {
-            findings.error("BR-51", "BG-18/BT-87", "The payment card number must not be given in full: at most "
-                    + "the first six and the last four digits may be shown.");
+        if (payment.paymentCard() != null
+                && normaliseSpace(payment.paymentCard().primaryAccountNumber()).length() > MAX_CARD_NUMBER_LENGTH) {
+            findings.error("BR-51", "BG-16/BG-18/BT-87", "The payment card number must not be given in full: at "
+                    + "most the first six and the last four digits may be shown, so it has at most "
+                    + MAX_CARD_NUMBER_LENGTH + " characters.");
         }
     }
 
-    private static int digits(String text) {
-        int count = 0;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c >= '0' && c <= '9') {
-                count++;
+    /** Trims the text and collapses each run of whitespace into one space, as XPath normalize-space does. */
+    private static String normaliseSpace(String text) {
+        return text.trim().replaceAll("\\s+", " ");
+    }
+
+    /**
+     * The official artefacts treat a payee as the seller when its name, identifier or legal
+     * registration identifier equals the seller's.
+     */
+    private static boolean sameAsSeller(Payee payee, Seller seller) {
+        if (seller == null) {
+            return false;
+        }
+        if (payee.name() != null && payee.name().equals(seller.name())) {
+            return true;
+        }
+        if (payee.identifier() != null) {
+            for (Identifier identifier : seller.identifiers()) {
+                if (identifier.value().equals(payee.identifier().value())) {
+                    return true;
+                }
             }
         }
-        return count;
+        return payee.legalRegistrationIdentifier() != null && seller.legalRegistrationIdentifier() != null
+                && payee.legalRegistrationIdentifier().value().equals(seller.legalRegistrationIdentifier().value());
     }
 
     private static void documentLevel(List<DocumentAllowanceCharge> entries, String group, String amountTerm,

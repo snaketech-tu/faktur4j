@@ -171,6 +171,20 @@ class En16931CalculatorTest {
     }
 
     @Test
+    void categoriesThatMustNotHaveAnExemptionReasonGetNone() {
+        Invoice given = header()
+                .addLine(line("1", "1", "100", VatCategory.STANDARD_RATE, "19"))
+                .addVatBreakdown(VatBreakdown.builder().category(VatCategory.STANDARD_RATE).rate(Percentage.of("19"))
+                        .exemptionReason("Wrong").exemptionReasonCode("VATEX-EU-79-C").build())
+                .build();
+
+        VatBreakdown breakdown = CALCULATOR.calculate(given).vatBreakdowns().get(0);
+
+        assertThat(breakdown.exemptionReason()).isNull();
+        assertThat(breakdown.exemptionReasonCode()).isNull();
+    }
+
+    @Test
     void notSubjectToVatHasNoRate() {
         Invoice invoice = CALCULATOR.calculate(header()
                 .addLine(line("1", "1", "100", VatCategory.NOT_SUBJECT_TO_VAT, null))

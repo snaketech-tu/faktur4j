@@ -128,7 +128,7 @@ class BusinessRulesTest {
 
         ValidationResult result = RULES.check(invoice);
 
-        assertThat(result.issuesOf("BR-CO-09")).extracting(Issue::path).containsExactly("BT-31", "BT-48");
+        assertThat(result.issuesOf("BR-CO-09")).extracting(Issue::path).containsExactly("BG-4/BT-31", "BG-7/BT-48");
         assertThat(result.issuesOf("BR-CO-09").get(1).message()).contains("not 'Q'");
         for (String valid : new String[] {"EL123456789", "XI123456789", "1A123456789", " FR12345678901"}) {
             assertRules(validBuilder().buyer(TestInvoices.valid().buyer().toBuilder().vatIdentifier(valid).build())
@@ -153,8 +153,29 @@ class BusinessRulesTest {
                 .build();
 
         assertRules(incomplete, "BR-17", "BR-18", "BR-19", "BR-56");
+        assertThat(RULES.check(incomplete).issuesOf("BR-19").get(0).path()).isEqualTo("BG-11/BG-12");
         assertRules(noCountry, "BR-20", "BR-CO-09");
         assertRules(complete);
+    }
+
+    @Test
+    void aPayeeMustNotBeTheSeller() {
+        Seller seller = TestInvoices.valid().seller().toBuilder()
+                .addIdentifier(Identifier.of("4000001123452", "0088"))
+                .legalRegistrationIdentifier(Identifier.of("HRB 12345")).build();
+        Invoice.Builder builder = validBuilder().seller(seller);
+
+        assertRules(builder.payee(Payee.builder().name("Seller GmbH").build()).build(), "BR-17");
+        assertRules(builder.payee(Payee.builder().name("Factor")
+                .identifier(Identifier.of("4000001123452", "0088")).build()).build(), "BR-17");
+        assertRules(builder.payee(Payee.builder().name("Factor")
+                .legalRegistrationIdentifier(Identifier.of("HRB 12345")).build()).build(), "BR-17");
+        assertRules(builder.payee(Payee.builder().name("Factor").identifier(Identifier.of("P-1"))
+                .legalRegistrationIdentifier(Identifier.of("HRB 999")).build()).build());
+        assertRules(validBuilder().payee(Payee.builder().name("Factor").identifier(Identifier.of("P-1"))
+                .legalRegistrationIdentifier(Identifier.of("HRB 999")).build()).build());
+        assertRules(validBuilder().seller(null).payee(Payee.builder().name("Factor").build()).build(),
+                "BR-06", "BR-08", "BR-S-02");
     }
 
     @Test
@@ -214,13 +235,18 @@ class BusinessRulesTest {
                 .paymentMeansTypeCode("30")
                 .addCreditTransfer(CreditTransfer.builder().accountIdentifier("DE02120300000000202051").build())
                 .build()).build();
+        Invoice shownDigits = validBuilder().paymentInstructions(PaymentInstructions.builder()
+                .paymentMeansTypeCode("48").paymentCard(PaymentCard.of(" 4111  1111 ")).build()).build();
         Invoice maskedCard = validBuilder().paymentInstructions(PaymentInstructions.builder()
                 .paymentMeansTypeCode("48").paymentCard(PaymentCard.of("411111******1111")).build()).build();
 
         assertRules(noTypeCode, "BR-49", "BR-50", "BR-51");
         assertRules(creditTransferWithoutAccount, "BR-61");
         assertRules(creditTransfer);
-        assertRules(maskedCard);
+        assertRules(shownDigits);
+        // As in the official artefacts, the rule counts characters, so a masked full-length number fails.
+        assertRules(maskedCard, "BR-51");
+        assertThat(RULES.check(maskedCard).issuesOf("BR-51").get(0).path()).isEqualTo("BG-16/BG-18/BT-87");
     }
 
     @Test
@@ -353,8 +379,9 @@ class BusinessRulesTest {
         Invoice valid = TestInvoices.valid();
         Invoice noTotals = valid.toBuilder().totals(DocumentTotals.builder().build()).build();
 
-        // Only BR-CO-14 compares a missing BT-110 (as zero) with the breakdown.
-        assertRules(noTotals, "BR-12", "BR-13", "BR-14", "BR-15", "BR-CO-14");
+        // BR-CO-15 requires BT-110; the other calculation rules skip the missing totals.
+        assertRules(noTotals, "BR-12", "BR-13", "BR-14", "BR-15", "BR-CO-15");
+        assertThat(RULES.check(noTotals).issuesOf("BR-CO-15").get(0).path()).isEqualTo("BG-22/BT-110");
         Invoice onlyWithVat = valid.toBuilder().totals(DocumentTotals.builder().totalWithVat(Amount.of("119"))
                 .totalVat(Amount.of("19")).build()).build();
         assertRules(onlyWithVat, "BR-12", "BR-13", "BR-15");
@@ -378,6 +405,9 @@ class BusinessRulesTest {
 
         assertRules(withBreakdownTax(invoice, breakdown, "0.49"), "BR-CO-14", "BR-Z-09");
         assertThat(ruleIds(withBreakdownTax(invoice, breakdown, "0.50"))).contains("BR-CO-17");
+        // XPath rounds halves towards positive infinity, so -0.50 rounds to 0.
+        assertThat(ruleIds(withBreakdownTax(invoice, breakdown, "-0.50"))).doesNotContain("BR-CO-17");
+        assertThat(ruleIds(withBreakdownTax(invoice, breakdown, "-0.51"))).contains("BR-CO-17");
         Invoice noRate = invoice.toBuilder().vatBreakdowns(Collections.singletonList(
                 breakdown.toBuilder().rate(null).taxAmount(Amount.of("1")).build())).build();
         assertThat(ruleIds(noRate)).contains("BR-CO-17", "BR-48");

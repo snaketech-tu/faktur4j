@@ -13,8 +13,9 @@ import java.util.Objects;
  * <ul>
  *   <li>BR-01 to BR-65: required terms and groups, and conditions between them.
  *   <li>BR-CO-03 to BR-CO-26: conditions and calculations across terms.
- *   <li>The VAT category rules BR-S, BR-Z, BR-E, BR-AE, BR-IC, BR-G, BR-O, BR-IG (IGIC, code L)
- *       and BR-IP (IPSI, code M), numbered 01 to 14.
+ *   <li>The VAT category rules BR-S, BR-Z, BR-E, BR-AE, BR-IC, BR-G, BR-O, BR-IP (IGIC, code L)
+ *       and BR-IG (IPSI, code M), numbered 01 to 14. The identifiers and the rates follow the rule
+ *       texts of the CEN artefacts and their CII binding; the UBL binding swaps BR-IP and BR-IG.
  * </ul>
  *
  * <p>Rules that the model types already guarantee are not checked again: an item price is never
@@ -22,8 +23,10 @@ import java.util.Objects;
  * compare a reason code with a reason text (BR-CO-05 to BR-CO-08) cannot be checked by a machine
  * and are left out, as in the official artefacts. Where the official artefacts allow a rounding
  * difference below 1 between a stated and a calculated amount (BR-CO-17 and the taxable and tax
- * amounts of the categories S, L and M), so does this class, so that it agrees with them. Codes
- * are not checked against their code lists here (BR-CL).
+ * amounts of the categories S, L and M), so does this class, so that it agrees with them; for
+ * BR-CO-17 the CII binding also accepts a difference of exactly 1, the UBL binding and this class do
+ * not. Codes are not checked against their code lists here (BR-CL), and the split payment rules
+ * (BR-B, category B, used only in Italy) are not part of this set.
  *
  * <p>Every rule is checked and every issue is reported; a check never throws because the invoice is
  * incomplete. Instances are immutable and thread-safe.
