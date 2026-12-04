@@ -65,6 +65,9 @@ public final class DeliveryInformation extends ModelObject {
     /**
      * Returns the deliver to location identifier (BT-71, 0..1).
      *
+     * <p>Its scheme identifier (BT-71-1) is a code from
+     * {@link eu.snaketech.faktur4j.core.codes.CodeLists#ICD}.
+     *
      * @return the deliver to location identifier, or {@code null} if it is not set
      */
     public Identifier deliverToLocationIdentifier() {
@@ -141,6 +144,9 @@ public final class DeliveryInformation extends ModelObject {
 
         /**
          * Sets the deliver to location identifier (BT-71, 0..1).
+         *
+         * <p>Its scheme identifier (BT-71-1) is a code from
+         * {@link eu.snaketech.faktur4j.core.codes.CodeLists#ICD}.
          *
          * @param deliverToLocationIdentifier the deliver to location identifier, or {@code null} to
          *     remove it

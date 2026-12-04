@@ -1,5 +1,6 @@
 package eu.snaketech.faktur4j.core.model;
 
+import eu.snaketech.faktur4j.core.codes.CodeLists;
 import java.util.Objects;
 
 /**
@@ -15,35 +16,31 @@ import java.util.Objects;
 public final class VatCategory {
 
     /** S: standard rate. */
-    public static final VatCategory STANDARD_RATE = new VatCategory("S", "Standard rate");
+    public static final VatCategory STANDARD_RATE = new VatCategory("S", true);
 
     /** Z: zero rated goods. */
-    public static final VatCategory ZERO_RATED = new VatCategory("Z", "Zero rated goods");
+    public static final VatCategory ZERO_RATED = new VatCategory("Z", true);
 
     /** E: exempt from VAT. */
-    public static final VatCategory EXEMPT = new VatCategory("E", "Exempt from tax");
+    public static final VatCategory EXEMPT = new VatCategory("E", true);
 
     /** AE: VAT reverse charge. */
-    public static final VatCategory REVERSE_CHARGE = new VatCategory("AE", "VAT Reverse Charge");
+    public static final VatCategory REVERSE_CHARGE = new VatCategory("AE", true);
 
     /** K: VAT exempt for an intra-community supply of goods and services. */
-    public static final VatCategory INTRA_COMMUNITY_SUPPLY = new VatCategory("K",
-            "VAT exempt for EEA intra-community supply of goods and services");
+    public static final VatCategory INTRA_COMMUNITY_SUPPLY = new VatCategory("K", true);
 
     /** G: free export item, VAT not charged. */
-    public static final VatCategory EXPORT = new VatCategory("G", "Free export item, tax not charged");
+    public static final VatCategory EXPORT = new VatCategory("G", true);
 
     /** O: services outside the scope of VAT. */
-    public static final VatCategory NOT_SUBJECT_TO_VAT = new VatCategory("O",
-            "Services outside scope of tax");
+    public static final VatCategory NOT_SUBJECT_TO_VAT = new VatCategory("O", true);
 
     /** L: Canary Islands general indirect tax (IGIC). */
-    public static final VatCategory CANARY_ISLANDS = new VatCategory("L",
-            "Canary Islands general indirect tax");
+    public static final VatCategory CANARY_ISLANDS = new VatCategory("L", true);
 
     /** M: tax for production, services and importation in Ceuta and Melilla (IPSI). */
-    public static final VatCategory CEUTA_MELILLA = new VatCategory("M",
-            "Tax for production, services and importation in Ceuta and Melilla");
+    public static final VatCategory CEUTA_MELILLA = new VatCategory("M", true);
 
     private static final VatCategory[] KNOWN = {
         STANDARD_RATE, ZERO_RATED, EXEMPT, REVERSE_CHARGE, INTRA_COMMUNITY_SUPPLY, EXPORT,
@@ -51,12 +48,11 @@ public final class VatCategory {
     };
 
     private final String code;
-    /** The name of a known category, {@code null} for any other code. */
-    private final String name;
+    private final boolean known;
 
-    private VatCategory(String code, String name) {
+    private VatCategory(String code, boolean known) {
         this.code = code;
-        this.name = name;
+        this.known = known;
     }
 
     /**
@@ -77,7 +73,7 @@ public final class VatCategory {
         if (code.isEmpty()) {
             throw new IllegalArgumentException("VAT category code must not be empty");
         }
-        return new VatCategory(code, null);
+        return new VatCategory(code, false);
     }
 
     /**
@@ -95,16 +91,16 @@ public final class VatCategory {
      * @return {@code true} for the constants of this class
      */
     public boolean isKnown() {
-        return name != null;
+        return known;
     }
 
     /**
-     * Returns the name of a known category, as UNTDID 5305 gives it.
+     * Returns the name of a known category, as {@link CodeLists#UNTDID_5305} gives it.
      *
      * @return the name, for example {@code "Standard rate"}, or {@code null} for an unknown code
      */
     public String name() {
-        return name;
+        return known ? CodeLists.UNTDID_5305.nameOf(code) : null;
     }
 
     @Override

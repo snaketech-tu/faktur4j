@@ -242,7 +242,6 @@ class ModelTest {
         assertThatThrownBy(() -> PaymentCard.of(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> LineVatInformation.of(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> ItemClassification.of(null)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> ItemAttribute.of("name", null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> ItemAttribute.of(null, "value")).isInstanceOf(NullPointerException.class);
     }
 
@@ -254,6 +253,8 @@ class ModelTest {
         assertThat(PrecedingInvoiceReference.of("1").issueDate()).isNull();
         assertThat(PaymentCard.of("1234").holderName()).isNull();
         assertThat(LineVatInformation.of(VatCategory.EXEMPT).rate()).isNull();
+        assertThat(ItemAttribute.of("Colour").value()).isNull();
+        assertThat(ItemClassification.of("43211500", "TST")).isEqualTo(ItemClassification.of("43211500", "TST", null));
         assertThat(Period.of(null, null)).hasToString("Period{}");
     }
 }

@@ -26,16 +26,17 @@ public final class Attachment extends ModelObject {
     /**
      * Creates an attachment.
      *
+     * <p>EN16931 requires the MIME code and the file name, but they may be {@code null} here so that
+     * an invoice without them can be read.
+     *
      * @param content the content of the document; the array is copied
-     * @param mimeCode the MIME code
-     * @param filename the file name
+     * @param mimeCode the MIME code, or {@code null}
+     * @param filename the file name, or {@code null}
      * @return the attachment
-     * @throws NullPointerException if an argument is {@code null}
+     * @throws NullPointerException if the content is {@code null}
      */
     public static Attachment of(byte[] content, MimeCode mimeCode, String filename) {
         Objects.requireNonNull(content, "Attachment content must not be null");
-        Objects.requireNonNull(mimeCode, "Attachment MIME code must not be null");
-        Objects.requireNonNull(filename, "Attachment file name must not be null");
         return new Attachment(content.clone(), mimeCode, filename);
     }
 
@@ -60,7 +61,7 @@ public final class Attachment extends ModelObject {
     /**
      * Returns the MIME code of the document (BT-125-1, 1..1).
      *
-     * @return the MIME code, never {@code null}
+     * @return the MIME code, or {@code null} if it is not set
      */
     public MimeCode mimeCode() {
         return mimeCode;
@@ -69,7 +70,7 @@ public final class Attachment extends ModelObject {
     /**
      * Returns the file name of the document (BT-125-2, 1..1).
      *
-     * @return the file name, never {@code null}
+     * @return the file name, or {@code null} if it is not set
      */
     public String filename() {
         return filename;

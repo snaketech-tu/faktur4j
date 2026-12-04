@@ -22,17 +22,26 @@ public final class ItemAttribute extends ModelObject {
     }
 
     /**
+     * Creates an item attribute without an item attribute value.
+     *
+     * @param name the item attribute name
+     * @return the item attribute
+     * @throws NullPointerException if the item attribute name is {@code null}
+     */
+    public static ItemAttribute of(String name) {
+        return of(name, null);
+    }
+
+    /**
      * Creates an item attribute.
      *
      * @param name the item attribute name
-     * @param value the item attribute value
+     * @param value the item attribute value, or {@code null}
      * @return the item attribute
-     * @throws NullPointerException if the item attribute name or the item attribute value is
-     *     {@code null}
+     * @throws NullPointerException if the item attribute name is {@code null}
      */
     public static ItemAttribute of(String name, String value) {
         Objects.requireNonNull(name, "Item attribute name must not be null");
-        Objects.requireNonNull(value, "Item attribute value must not be null");
         return new ItemAttribute(name, value);
     }
 
@@ -48,7 +57,9 @@ public final class ItemAttribute extends ModelObject {
     /**
      * Returns the item attribute value (BT-161, 1..1).
      *
-     * @return the item attribute value, never {@code null}
+     * <p>EN16931 requires it, but it is optional here so that an invoice without it can be read.
+     *
+     * @return the item attribute value, or {@code null} if it is not set
      */
     public String value() {
         return value;

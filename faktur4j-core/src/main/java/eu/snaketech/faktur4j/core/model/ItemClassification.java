@@ -35,6 +35,18 @@ public final class ItemClassification extends ModelObject {
     }
 
     /**
+     * Creates an item classification without a scheme version identifier.
+     *
+     * @param code the item classification identifier
+     * @param listId the scheme identifier, or {@code null}
+     * @return the item classification
+     * @throws NullPointerException if the item classification identifier is {@code null}
+     */
+    public static ItemClassification of(String code, String listId) {
+        return of(code, listId, null);
+    }
+
+    /**
      * Creates an item classification.
      *
      * @param code the item classification identifier

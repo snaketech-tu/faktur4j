@@ -25,6 +25,7 @@ class CodeTypesTest {
             assertThat(category).hasToString(category.code());
         }
         assertThat(VatCategory.REVERSE_CHARGE.code()).isEqualTo("AE");
+        assertThat(VatCategory.STANDARD_RATE.name()).isEqualTo("Standard rate");
     }
 
     @Test
@@ -96,8 +97,9 @@ class CodeTypesTest {
                 .isNotEqualTo(Attachment.of(new byte[3], MimeCode.CSV, "data.csv"))
                 .hasToString("Attachment{content=3 bytes, mimeCode=text/csv, filename=data.csv}");
         assertThatThrownBy(() -> Attachment.of(null, MimeCode.CSV, "a")).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> Attachment.of(new byte[0], null, "a")).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> Attachment.of(new byte[0], MimeCode.CSV, null))
-                .isInstanceOf(NullPointerException.class);
+        Attachment bare = Attachment.of(new byte[0], null, null);
+        assertThat(bare.mimeCode()).isNull();
+        assertThat(bare.filename()).isNull();
+        assertThat(bare).hasToString("Attachment{content=0 bytes}");
     }
 }

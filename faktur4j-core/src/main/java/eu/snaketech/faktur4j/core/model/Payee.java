@@ -56,6 +56,9 @@ public final class Payee extends ModelObject {
     /**
      * Returns the payee identifier (BT-60, 0..1).
      *
+     * <p>Its scheme identifier (BT-60-1) is a code from
+     * {@link eu.snaketech.faktur4j.core.codes.CodeLists#ICD}.
+     *
      * @return the payee identifier, or {@code null} if it is not set
      */
     public Identifier identifier() {
@@ -64,6 +67,9 @@ public final class Payee extends ModelObject {
 
     /**
      * Returns the payee legal registration identifier (BT-61, 0..1).
+     *
+     * <p>Its scheme identifier (BT-61-1) is a code from
+     * {@link eu.snaketech.faktur4j.core.codes.CodeLists#ICD}.
      *
      * @return the payee legal registration identifier, or {@code null} if it is not set
      */
@@ -110,6 +116,9 @@ public final class Payee extends ModelObject {
         /**
          * Sets the payee identifier (BT-60, 0..1).
          *
+         * <p>Its scheme identifier (BT-60-1) is a code from
+         * {@link eu.snaketech.faktur4j.core.codes.CodeLists#ICD}.
+         *
          * @param identifier the payee identifier, or {@code null} to remove it
          * @return this builder
          */
@@ -120,6 +129,9 @@ public final class Payee extends ModelObject {
 
         /**
          * Sets the payee legal registration identifier (BT-61, 0..1).
+         *
+         * <p>Its scheme identifier (BT-61-1) is a code from
+         * {@link eu.snaketech.faktur4j.core.codes.CodeLists#ICD}.
          *
          * @param legalRegistrationIdentifier the payee legal registration identifier, or
          *     {@code null} to remove it
