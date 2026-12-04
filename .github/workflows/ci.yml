@@ -26,6 +26,9 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # The open-source cache. The default provider is proprietary and has its own terms of use.
+          cache-provider: basic
       # Compiles for Java 8 and runs the tests, the coverage gate, the Javadoc check,
       # the bytecode version check and the clean-room check.
       - name: Build
@@ -58,6 +61,9 @@ jobs:
             ${{ matrix.jdk }}
             21
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # The open-source cache. The default provider is proprietary and has its own terms of use.
+          cache-provider: basic
       # TestRuntimeTest fails if the tests do not actually run on the requested JDK.
       - name: Run tests on JDK ${{ matrix.jdk }}
         run: >
