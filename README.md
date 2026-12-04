@@ -2,7 +2,7 @@
 
 A Java library to read, write and validate EN16931 e-invoices: ZUGFeRD, Factur-X and XRechnung, in CII and UBL syntax, including PDF/A-3 hybrid invoices.
 
-> Status: early development. So far there is the build, the first value types and the EN16931 code lists. The API will change.
+> Status: early development. So far there is the build, the value types, the EN16931 code lists and the invoice model. The API will change.
 
 ## Goals
 
@@ -19,9 +19,31 @@ What the library is being built towards:
 | Module | Contents | Runtime dependencies |
 |---|---|---|
 | `faktur4j-bom` | Version alignment for all modules | none |
-| `faktur4j-core` | Value types (amounts, prices, quantities, percentages, codes), the EN16931 code lists; model and rules to follow | none |
+| `faktur4j-core` | Value types (amounts, prices, quantities, percentages, codes), the EN16931 code lists and the invoice model; calculation and business rules to follow | none |
 
 CII, UBL, PDF/A-3, validation and rendering modules follow, as described in the project plan.
+
+## The invoice model
+
+`eu.snaketech.faktur4j.core.model` holds the EN16931 semantic model as immutable classes. `Invoice` is the root, and each class stands for a business group (BG-1 to BG-32). The Javadoc of every accessor names its business term and cardinality, so searching for "BT-31" finds the seller VAT identifier.
+
+```java
+Invoice invoice = Invoice.builder()
+        .number("2026-0001")
+        .issueDate(LocalDate.of(2026, 12, 4))
+        .typeCode("380")
+        .currency(CurrencyCode.EUR)
+        .processControl(ProcessControl.of("urn:cen.eu:en16931:2017"))
+        .seller(Seller.builder()
+                .name("Seller GmbH")
+                .vatIdentifier("DE123456789")
+                .postalAddress(PostalAddress.builder().city("Berlin").countryCode("DE").build())
+                .build())
+        // buyer, totals, VAT breakdown and lines in the same way
+        .build();
+```
+
+Building does not check cardinalities or business rules, so an incomplete invoice (for example one read from a damaged file) can still be held in the model. The business rules will be checked separately and report all problems at once.
 
 ## Building
 
