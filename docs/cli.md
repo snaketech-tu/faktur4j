@@ -4,16 +4,29 @@
 
 ## Getting it
 
+Download `faktur4j-<version>.zip` (or `.tar`) from the [releases](https://github.com/snaketech-tu/faktur4j/releases) and unpack it. The directory is self-contained and needs Java 8 or newer; `bin/faktur4j` (`bin\faktur4j.bat` on Windows) is the tool. `SHA256SUMS` next to the downloads has their checksums.
+
+```shell
+unzip faktur4j-1.0.0.zip
+faktur4j-1.0.0/bin/faktur4j help
+```
+
+With Docker there is nothing to install. The image `ghcr.io/snaketech-tu/faktur4j` holds the tool, Java and Ghostscript:
+
+```shell
+docker run --rm -i ghcr.io/snaketech-tu/faktur4j create - < invoice.json > invoice.xml
+docker run --rm -v "$PWD:/work" ghcr.io/snaketech-tu/faktur4j validate /work/invoice.xml
+```
+
+The container runs as an unprivileged user. It can read the files of a mounted directory that everyone may read; to let it write there, hand over the result through standard output as above, or make the directory writable for others.
+
+To build the tool from the sources instead:
+
 ```shell
 ./gradlew :faktur4j-cli:installDist
 faktur4j-cli/build/install/faktur4j/bin/faktur4j help
-```
 
-The directory `faktur4j-cli/build/install/faktur4j` is self-contained and needs Java 8 or newer. `./gradlew :faktur4j-cli:distZip` packs it as a zip file. With Docker there is nothing to install:
-
-```shell
 ./gradlew :faktur4j-cli:installDist && docker build -t faktur4j .
-docker run --rm -v "$PWD:/work" faktur4j create /work/invoice.json -o /work/invoice.xml
 ```
 
 ## Commands
