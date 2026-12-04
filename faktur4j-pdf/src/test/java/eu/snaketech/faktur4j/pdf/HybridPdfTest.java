@@ -217,6 +217,11 @@ class HybridPdfTest {
 
     @Test
     void argumentsAreChecked() {
+        assertThatThrownBy(() -> writer.embed(SamplePdfs.pdfA(3), "<Invoice/>".getBytes(StandardCharsets.UTF_8),
+                HybridProfile.EN16931))
+                .isInstanceOf(InvoiceFormatException.class).hasMessageContaining("Cross Industry Invoice");
+        assertThatThrownBy(() -> writer.embed(SamplePdfs.pdfA(3), "no xml".getBytes(StandardCharsets.UTF_8),
+                HybridProfile.EN16931)).isInstanceOf(InvoiceFormatException.class);
         assertThatThrownBy(() -> writer.embed(null, XML, HybridProfile.BASIC))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> writer.embed(SamplePdfs.pdfA(3), XML, null))

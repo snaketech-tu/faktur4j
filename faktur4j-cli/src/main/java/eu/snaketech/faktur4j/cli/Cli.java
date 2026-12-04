@@ -144,7 +144,8 @@ final class Cli {
             case "verify-pdf":
                 return verifyPdf(rest);
             case "schema":
-                write(arguments(rest, 0, set("--output"), set()), InvoiceJsonSchema.toJson().getBytes(StandardCharsets.UTF_8));
+                write(arguments(rest, 0, set("--output"), set()),
+                        InvoiceJsonSchema.toJson().getBytes(StandardCharsets.UTF_8));
                 return OK;
             case "serve":
                 return serve(rest);

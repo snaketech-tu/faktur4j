@@ -38,5 +38,6 @@ class PdfAValidatorTest {
         assertThatThrownBy(() -> validator.validate("no pdf".getBytes(StandardCharsets.UTF_8)))
                 .isInstanceOf(InvoiceFormatException.class)
                 .hasMessageStartingWith("The PDF cannot be checked against PDF/A");
+        assertThatThrownBy(() -> validator.validate(null)).isInstanceOf(IllegalArgumentException.class);
     }
 }

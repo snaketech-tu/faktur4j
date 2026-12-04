@@ -64,8 +64,8 @@ public final class BusinessRules {
      *
      * <p>Of the BR-DE rules, three are not checked: the format of cash discount terms (BR-DE-18)
      * and the form of the telephone number and the email address of the seller contact (BR-DE-27,
-     * BR-DE-28). The rules on IBANs (BR-DE-19, BR-DE-20) and on corrected invoices (BR-DE-26) give
-     * warnings, as in the official artefacts.
+     * BR-DE-28). The rules on IBANs (BR-DE-19, BR-DE-20), on corrected invoices (BR-DE-26) and
+     * on the delivery date (BR-DE-TMP-32) give warnings, as in the official artefacts.
      *
      * @return the shared instance
      */

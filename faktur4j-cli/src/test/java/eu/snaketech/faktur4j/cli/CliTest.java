@@ -124,6 +124,20 @@ class CliTest {
     }
 
     @Test
+    void amountsTooLargeToCalculateAreAnErrorOfTheInput() throws IOException {
+        String huge = "99999999999999999999999999999999999999";
+        Invoice overflowing = INVOICE.toBuilder().totals(null)
+                .vatBreakdowns(java.util.Collections.emptyList())
+                .lines(java.util.Collections.singletonList(SampleInvoices.line("1", huge, huge, "H87",
+                        eu.snaketech.faktur4j.core.model.VatCategory.STANDARD_RATE, "19")))
+                .build();
+        String json = file("huge.json", InvoiceJsonWriter.create().toBytes(overflowing));
+
+        assertThat(run("create", json, "--calculate")).isEqualTo(Cli.FAILED);
+        assertThat(errors()).contains("The invoice cannot be calculated").doesNotContain("unexpected");
+    }
+
+    @Test
     void createChecksTheRulesThatAreAskedFor() throws IOException {
         Invoice withoutBuyerReference = INVOICE.toBuilder().buyerReference(null).build();
         String file = file("no-reference.json", InvoiceJsonWriter.create().toBytes(withoutBuyerReference));

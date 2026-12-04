@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * Reads a Cross Industry Invoice (CII D16B) into the invoice model, following CEN/TS 16931-3-3.
@@ -68,6 +69,7 @@ public final class CiiReader {
 
     private static final CiiReader INSTANCE = new CiiReader();
     private static final DateTimeFormatter BASIC_DATE = DateTimeFormatter.BASIC_ISO_DATE;
+    private static final Pattern WHITE_SPACE = Pattern.compile("\\s+");
 
     private CiiReader() {
     }
@@ -336,7 +338,8 @@ public final class CiiReader {
         }
         byte[] content;
         try {
-            content = Base64.getMimeDecoder().decode(binary.text());
+            // XML allows white space inside Base64; anything else is an error, not something to skip.
+            content = Base64.getDecoder().decode(WHITE_SPACE.matcher(binary.text()).replaceAll(""));
         } catch (IllegalArgumentException e) {
             throw new InvoiceFormatException("The attached document in " + binary + " is not valid Base64.", e);
         }

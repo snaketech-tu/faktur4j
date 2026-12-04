@@ -12,9 +12,11 @@ import eu.snaketech.faktur4j.core.model.DeliveryInformation;
 import eu.snaketech.faktur4j.core.model.DirectDebit;
 import eu.snaketech.faktur4j.core.model.DocumentAllowanceCharge;
 import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.core.model.InvoiceLine;
 import eu.snaketech.faktur4j.core.model.MimeCode;
 import eu.snaketech.faktur4j.core.model.PaymentCard;
 import eu.snaketech.faktur4j.core.model.PaymentInstructions;
+import eu.snaketech.faktur4j.core.model.Period;
 import eu.snaketech.faktur4j.core.model.PostalAddress;
 import eu.snaketech.faktur4j.core.model.ProcessControl;
 import eu.snaketech.faktur4j.core.model.Seller;
@@ -24,7 +26,10 @@ import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.samples.SampleInvoices;
 import eu.snaketech.faktur4j.core.types.Amount;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -57,6 +62,25 @@ class XRechnungRulesTest {
         for (Map.Entry<String, Invoice> sample : SampleInvoices.valid().entrySet()) {
             assertThat(BusinessRules.xrechnung().check(sample.getValue()).issues()).as(sample.getKey()).isEmpty();
         }
+    }
+
+    @Test
+    void theDeliveryDateShouldBeTold() {
+        InvoiceLine line = VALID.lines().get(0);
+        Period november = Period.of(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30));
+        Invoice silent = VALID.toBuilder().delivery(null).build();
+        assertThat(broken(silent)).containsExactly("BR-DE-TMP-32?");
+        assertThat(BusinessRules.xrechnung().check(silent).isValid()).isTrue();
+        assertThat(broken(VALID.toBuilder().delivery(DeliveryInformation.builder().deliverToPartyName("Lager")
+                .build()).build())).containsExactly("BR-DE-TMP-32?");
+        assertThat(broken(VALID.toBuilder().delivery(DeliveryInformation.builder().invoicingPeriod(november)
+                .build()).build())).isEmpty();
+        assertThat(broken(silent.toBuilder().lines(Arrays.asList(line.toBuilder().period(november).build()))
+                .build())).isEmpty();
+        assertThat(broken(silent.toBuilder().lines(Arrays.asList(line.toBuilder().period(november).build(), line))
+                .build())).containsExactly("BR-DE-TMP-32?");
+        assertThat(broken(silent.toBuilder().lines(Collections.<InvoiceLine>emptyList()).build()))
+                .containsExactly("BR-DE-TMP-32?");
     }
 
     @Test
@@ -126,9 +150,10 @@ class XRechnungRulesTest {
         assertThat(broken(VALID.toBuilder().buyer(null).build())).isEmpty();
         assertThat(broken(VALID.toBuilder().buyer(VALID.buyer().toBuilder().postalAddress(null).build()).build()))
                 .isEmpty();
-        assertThat(broken(VALID.toBuilder().delivery(DeliveryInformation.builder().deliverToAddress(bare).build())
+        assertThat(broken(VALID.toBuilder().delivery(VALID.delivery().toBuilder().deliverToAddress(bare).build())
                 .build())).containsExactly("BR-DE-10", "BR-DE-11");
-        assertThat(broken(VALID.toBuilder().delivery(DeliveryInformation.builder().build()).build())).isEmpty();
+        assertThat(broken(VALID.toBuilder().delivery(VALID.delivery().toBuilder().deliverToAddress(null).build())
+                .build())).isEmpty();
     }
 
     @Test

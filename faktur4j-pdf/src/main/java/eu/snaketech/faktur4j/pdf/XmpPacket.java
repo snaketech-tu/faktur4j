@@ -169,7 +169,7 @@ final class XmpPacket {
         }
         if (!begins) {
             document.insertBefore(document.createProcessingInstruction("xpacket",
-                    "begin=\"﻿\" id=\"W5M0MpCehiHzreSzNTczkc9d\""), document.getFirstChild());
+                    "begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\""), document.getFirstChild());
         }
         if (!ends) {
             document.appendChild(document.createProcessingInstruction("xpacket", "end=\"w\""));

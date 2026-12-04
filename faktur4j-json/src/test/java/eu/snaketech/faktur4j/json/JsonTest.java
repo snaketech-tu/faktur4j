@@ -51,7 +51,12 @@ class JsonTest {
         }
         assertThatThrownBy(() -> Json.parse("{\n  \"a\": 1,\n  \"a\": 2\n}"))
                 .hasMessage("Invalid JSON at line 3, column 8: The property \"a\" is given twice.");
-        assertThatThrownBy(() -> Json.parse(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Json.parse((String) null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Json.parse((byte[]) null)).isInstanceOf(NullPointerException.class);
+        byte[] withMark = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, '[', '1', ']'};
+        assertThat(Json.parse(withMark)).isEqualTo(Json.parse("[1]"));
+        assertThatThrownBy(() -> Json.parse(new byte[] {'"', (byte) 0xFF, '"'}))
+                .isInstanceOf(InvoiceFormatException.class).hasMessageContaining("UTF-8");
     }
 
     @Test

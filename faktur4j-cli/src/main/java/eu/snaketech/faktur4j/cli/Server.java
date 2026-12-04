@@ -194,7 +194,7 @@ final class Server {
      * invoice as {@code invoice} or finished CII XML in Base64 as {@code xml}.
      */
     private static byte[] hybrid(byte[] body) {
-        Object parsed = Json.parse(new String(body, StandardCharsets.UTF_8));
+        Object parsed = Json.parse(body);
         if (!(parsed instanceof Map)) {
             throw new InvoiceFormatException("The body has to be a JSON object.");
         }

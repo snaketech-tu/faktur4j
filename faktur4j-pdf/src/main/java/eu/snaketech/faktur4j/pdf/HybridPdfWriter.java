@@ -99,7 +99,8 @@ public final class HybridPdfWriter {
      * @param profile the profile of the invoice
      * @return the hybrid PDF
      * @throws NotPdfAException if the PDF does not claim to be PDF/A
-     * @throws InvoiceFormatException if the PDF is unreadable, encrypted, signed or PDF/A-4
+     * @throws InvoiceFormatException if the XML is not a Cross Industry Invoice, or the PDF is
+     *         unreadable, encrypted, signed or PDF/A-4
      */
     public byte[] embed(byte[] pdf, byte[] xml, HybridProfile profile) {
         ByteArrayOutputStream out = new ByteArrayOutputStream(8192);
@@ -115,13 +116,14 @@ public final class HybridPdfWriter {
      * @param profile the profile of the invoice
      * @param out receives the hybrid PDF; it is not closed
      * @throws NotPdfAException if the PDF does not claim to be PDF/A
-     * @throws InvoiceFormatException if the PDF is unreadable, encrypted, signed or PDF/A-4, or the
-     *         stream cannot be written
+     * @throws InvoiceFormatException if the XML is not a Cross Industry Invoice, the PDF is
+     *         unreadable, encrypted, signed or PDF/A-4, or the stream cannot be written
      */
     public void embed(byte[] pdf, byte[] xml, HybridProfile profile, OutputStream out) {
         if (pdf == null || xml == null || profile == null || out == null) {
             throw new IllegalArgumentException("The PDF, the XML, the profile and the output must not be null.");
         }
+        HybridProfile.crossIndustryInvoice(xml);
         Instant time = modificationTime == null ? Instant.now() : modificationTime;
         try (PDDocument document = HybridPdfReader.load(pdf)) {
             if (document.isEncrypted()) {

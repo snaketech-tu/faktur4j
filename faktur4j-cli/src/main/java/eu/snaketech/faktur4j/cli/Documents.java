@@ -84,7 +84,12 @@ final class Documents {
 
     /** Calculates the totals if asked to, and checks the business rules if asked to. */
     static Invoice prepare(Invoice invoice, boolean calculate, boolean validate, String rules) {
-        Invoice prepared = calculate ? InvoiceCalculator.en16931().calculate(invoice) : invoice;
+        Invoice prepared;
+        try {
+            prepared = calculate ? InvoiceCalculator.en16931().calculate(invoice) : invoice;
+        } catch (ArithmeticException e) {
+            throw new InvoiceFormatException("The invoice cannot be calculated: " + e.getMessage() + ".", e);
+        }
         if (validate) {
             ValidationResult result = check(prepared, rules);
             if (!result.isValid()) {

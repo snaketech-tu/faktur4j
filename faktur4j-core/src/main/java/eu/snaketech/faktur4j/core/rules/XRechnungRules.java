@@ -7,6 +7,7 @@ import eu.snaketech.faktur4j.core.model.AdditionalDocument;
 import eu.snaketech.faktur4j.core.model.Buyer;
 import eu.snaketech.faktur4j.core.model.Contact;
 import eu.snaketech.faktur4j.core.model.CreditTransfer;
+import eu.snaketech.faktur4j.core.model.DeliveryInformation;
 import eu.snaketech.faktur4j.core.model.DirectDebit;
 import eu.snaketech.faktur4j.core.model.DocumentAllowanceCharge;
 import eu.snaketech.faktur4j.core.model.Invoice;
@@ -25,7 +26,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** The rules that XRechnung 3.0 adds to EN16931 (BR-DE). */
+/** The rules that XRechnung 3.0 adds to EN16931 (BR-DE and the recommendation BR-DE-TMP-32). */
 final class XRechnungRules {
 
     private static final Set<String> TYPE_CODES =
@@ -77,6 +78,24 @@ final class XRechnungRules {
             }
         }
         attachments(invoice.additionalDocuments(), findings);
+        if (!tellsDeliveryDate(invoice)) {
+            findings.warning("BR-DE-TMP-32", "BG-13/BT-72", "An invoice should tell when the goods or services were "
+                    + "delivered: by the actual delivery date, by the invoicing period (BG-14) or by an invoice "
+                    + "line period (BG-26) in every line.");
+        }
+    }
+
+    private static boolean tellsDeliveryDate(Invoice invoice) {
+        DeliveryInformation delivery = invoice.delivery();
+        if (delivery != null && (delivery.actualDeliveryDate() != null || delivery.invoicingPeriod() != null)) {
+            return true;
+        }
+        for (InvoiceLine line : invoice.lines()) {
+            if (line.period() == null) {
+                return false;
+            }
+        }
+        return !invoice.lines().isEmpty();
     }
 
     private static void seller(Invoice invoice, Findings findings) {

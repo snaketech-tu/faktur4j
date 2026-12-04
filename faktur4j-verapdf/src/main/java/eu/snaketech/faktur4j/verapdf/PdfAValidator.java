@@ -52,9 +52,13 @@ public final class PdfAValidator {
      *
      * @param pdf the PDF
      * @return the report
+     * @throws IllegalArgumentException if the PDF is {@code null}
      * @throws InvoiceFormatException if the bytes cannot be read as a PDF at all
      */
     public PdfAReport validate(byte[] pdf) {
+        if (pdf == null) {
+            throw new IllegalArgumentException("The PDF must not be null.");
+        }
         try (PDFAParser parser = Foundries.defaultInstance().createParser(new ByteArrayInputStream(pdf))) {
             PDFAFlavour flavour = PDFAFlavour.PDFA_3_B;
             for (PDFAFlavour claimed : parser.getFlavours()) {

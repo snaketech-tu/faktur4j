@@ -126,11 +126,7 @@ public enum HybridProfile {
      *         specification identifier belongs to no profile
      */
     public static HybridProfile detect(byte[] xml) {
-        XmlElement root = XmlIo.parse(new ByteArrayInputStream(xml));
-        if (!"CrossIndustryInvoice".equals(root.localName())) {
-            throw new InvoiceFormatException("Only invoices in the Cross Industry Invoice syntax can be "
-                    + "embedded in a PDF, but the root element is " + root.localName() + ".");
-        }
+        XmlElement root = crossIndustryInvoice(xml);
         String identifier = root.textAt("ExchangedDocumentContext", "GuidelineSpecifiedDocumentContextParameter",
                 "ID");
         HybridProfile profile = forSpecification(identifier);
@@ -140,5 +136,18 @@ public enum HybridProfile {
                     + ", so the profile has to be given.");
         }
         return profile;
+    }
+
+    /**
+     * Parses invoice XML and makes sure it is a Cross Industry Invoice, the only syntax that ZUGFeRD
+     * and Factur-X allow inside a PDF.
+     */
+    static XmlElement crossIndustryInvoice(byte[] xml) {
+        XmlElement root = XmlIo.parse(new ByteArrayInputStream(xml));
+        if (!"CrossIndustryInvoice".equals(root.localName())) {
+            throw new InvoiceFormatException("Only invoices in the Cross Industry Invoice syntax can be "
+                    + "embedded in a PDF, but the root element is " + root.localName() + ".");
+        }
+        return root;
     }
 }

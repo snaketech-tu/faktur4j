@@ -59,7 +59,7 @@ Embeds existing CII XML in a PDF/A file.
 faktur4j embed visual.pdf invoice.xml -o invoice.pdf
 ```
 
-Takes `--profile`, `--convert-pdf` and `--verify-pdf` like `create`. The XML is embedded as it is and not checked; use `validate` for that.
+Takes `--profile`, `--convert-pdf` and `--verify-pdf` like `create`. The XML is embedded as it is. It has to be a Cross Industry Invoice, the only syntax a hybrid PDF may carry, but its business rules are not checked; use `validate` for that.
 
 ### extract
 

@@ -447,6 +447,7 @@ public final class SampleInvoices {
                 .currency(CurrencyCode.EUR)
                 .buyerReference("04011000-12345-03")
                 .processControl(ProcessControl.of(Specification.XRECHNUNG_3_0, Specification.PEPPOL_BILLING_PROCESS))
+                .delivery(DeliveryInformation.builder().actualDeliveryDate(LocalDate.of(2026, 12, 1)).build())
                 .seller(Seller.builder()
                         .name("Muster Büromöbel GmbH")
                         .vatIdentifier("DE123456789")

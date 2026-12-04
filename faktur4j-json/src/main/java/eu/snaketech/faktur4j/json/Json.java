@@ -2,6 +2,10 @@ package eu.snaketech.faktur4j.json;
 
 import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,6 +51,29 @@ public final class Json {
             throw parser.error("Unexpected text after the JSON value");
         }
         return value;
+    }
+
+    /**
+     * Reads a UTF-8 encoded JSON document; a byte order mark at its start is skipped.
+     *
+     * @param json the JSON document
+     * @return the value, see the class description for the Java types
+     * @throws NullPointerException if the document is {@code null}
+     * @throws InvoiceFormatException if the document is not UTF-8 or not valid JSON
+     */
+    public static Object parse(byte[] json) {
+        Objects.requireNonNull(json, "JSON must not be null");
+        int start = json.length >= 3 && json[0] == (byte) 0xEF && json[1] == (byte) 0xBB && json[2] == (byte) 0xBF
+                ? 3 : 0;
+        try {
+            return parse(StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(json, start, json.length - start))
+                    .toString());
+        } catch (CharacterCodingException e) {
+            throw new InvoiceFormatException("The JSON document is not valid UTF-8.", e);
+        }
     }
 
     /**

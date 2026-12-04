@@ -6,10 +6,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -81,8 +77,7 @@ public final class InvoiceJsonReader {
      *     format version or does not follow the format
      */
     public Invoice read(byte[] json) {
-        Objects.requireNonNull(json, "JSON must not be null");
-        return read(decode(json));
+        return fromValue(Json.parse(json));
     }
 
     /**
@@ -144,20 +139,6 @@ public final class InvoiceJsonReader {
         if (major != InvoiceJson.MAJOR_VERSION) {
             throw new InvoiceFormatException(path + ": this library reads version " + InvoiceJson.MAJOR_VERSION
                     + " of the format, the document is of version " + text + ".");
-        }
-    }
-
-    private static String decode(byte[] json) {
-        int start = json.length >= 3 && json[0] == (byte) 0xEF && json[1] == (byte) 0xBB && json[2] == (byte) 0xBF
-                ? 3 : 0;
-        try {
-            return StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(json, start, json.length - start))
-                    .toString();
-        } catch (CharacterCodingException e) {
-            throw new InvoiceFormatException("The JSON document is not valid UTF-8.", e);
         }
     }
 }

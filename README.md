@@ -97,7 +97,7 @@ Building does not check cardinalities or business rules, so an incomplete invoic
 `BusinessRules` checks an invoice and reports every problem with its rule and place, for example `[BR-CO-15] BG-22/BT-112`:
 
 - `BusinessRules.en16931()`: the EN16931 rules BR-01 to BR-65, BR-CO-03 to BR-CO-26, the rules of the nine VAT categories and the code list rules BR-CL-01 to BR-CL-26.
-- `BusinessRules.xrechnung()`: all of these and the XRechnung rules (BR-DE). Three of them are not checked: BR-DE-18 (the form of a cash discount in the payment terms), BR-DE-27 (the form of a telephone number) and BR-DE-28 (the form of an e-mail address).
+- `BusinessRules.xrechnung()`: all of these and the XRechnung rules (BR-DE). Three of them are not checked: BR-DE-18 (the form of a cash discount in the payment terms), BR-DE-27 (the form of a telephone number) and BR-DE-28 (the form of an e-mail address). An XRechnung that tells no delivery date, invoicing period or line periods gets the warning BR-DE-TMP-32, as from the KoSIT validator.
 - `BusinessRules.matching(invoice)`: the XRechnung rules if the invoice names XRechnung as its specification, the EN16931 rules otherwise.
 
 `CalculationMode` chooses between calculating the totals (`CALCULATE`), checking the totals as given (`VERIFY`) and taking them as they are (`TRUST`, which skips only the calculation rules). Where the official CEN artefacts accept a rounding difference below 1 (BR-CO-17 and the taxable and tax amounts of the categories S, L and M), so do these rules.

@@ -334,7 +334,8 @@ final class Shape<T> {
                     value -> Base64.getEncoder().encodeToString((byte[]) value),
                     (json, path, ignoreUnknown) -> {
                         try {
-                            return Base64.getMimeDecoder().decode(text(json));
+                            // Line breaks are allowed, as many Base64 encoders add them.
+                            return Base64.getDecoder().decode(text(json).replaceAll("\\s", ""));
                         } catch (IllegalArgumentException e) {
                             throw new IllegalArgumentException("the value is not valid Base64", e);
                         }
