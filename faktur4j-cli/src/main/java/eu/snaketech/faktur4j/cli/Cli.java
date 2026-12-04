@@ -1,0 +1,355 @@
+package eu.snaketech.faktur4j.cli;
+
+import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
+import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.core.rules.Issue;
+import eu.snaketech.faktur4j.core.rules.Severity;
+import eu.snaketech.faktur4j.core.rules.ValidationResult;
+import eu.snaketech.faktur4j.json.InvoiceJsonSchema;
+import eu.snaketech.faktur4j.json.InvoiceJsonWriter;
+import eu.snaketech.faktur4j.json.ValidationResultJson;
+import eu.snaketech.faktur4j.pdf.EmbeddedInvoice;
+import eu.snaketech.faktur4j.pdf.HybridPdfReader;
+import eu.snaketech.faktur4j.verapdf.PdfAReport;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/** The commands of the tool. Reads files or standard input and writes files or standard output. */
+final class Cli {
+
+    /** Everything went well. */
+    static final int OK = 0;
+    /** The invoice breaks business rules, or the PDF breaks the rules of PDF/A. */
+    static final int INVALID = 1;
+    /** The tool was called with wrong arguments. */
+    static final int USAGE = 2;
+    /** The input cannot be read or processed, or the output cannot be written. */
+    static final int FAILED = 3;
+
+    private static final String HELP = String.join("\n",
+            "faktur4j - electronic invoices: EN16931, XRechnung, ZUGFeRD and Factur-X",
+            "",
+            "Usage: faktur4j <command> [options]",
+            "",
+            "Commands:",
+            "  create <invoice.json>      Write an invoice in the faktur4j JSON format as XML,",
+            "                             or as a hybrid PDF with --pdf.",
+            "      --syntax cii|ubl       The XML syntax (default: cii).",
+            "      --pdf <file>           The PDF/A file to embed the invoice in.",
+            "      --profile <name>       The profile of the hybrid PDF (default: from the invoice).",
+            "      --calculate            Calculate line amounts, VAT breakdown and totals first.",
+            "      --no-validate          Write the invoice even if it breaks business rules.",
+            "      --rules auto|en16931|xrechnung   The rules to check (default: auto).",
+            "      --convert-pdf          Convert a PDF that is not PDF/A with Ghostscript first.",
+            "      --verify-pdf           Check the hybrid PDF with veraPDF.",
+            "  embed <file.pdf> <invoice.xml>   Embed existing CII XML in a PDF/A file.",
+            "      --profile, --convert-pdf, --verify-pdf   As for create.",
+            "  extract <hybrid.pdf>       Write the XML embedded in a hybrid PDF.",
+            "  validate <file>            Check the business rules of an invoice (JSON, CII XML",
+            "                             or hybrid PDF). Exit code 1 if it breaks rules.",
+            "      --rules auto|en16931|xrechnung",
+            "      --calculate            Calculate before checking.",
+            "      --json                 Print the result as JSON.",
+            "  convert <file> --to json|cii|ubl   Convert an invoice (JSON, CII XML or hybrid PDF).",
+            "      --calculate            Calculate first.",
+            "  verify-pdf <file.pdf>      Check a PDF against PDF/A with veraPDF.",
+            "  schema                     Write the JSON Schema of the invoice format.",
+            "  serve                      Start the REST server.",
+            "      --host <address>       The address to listen on (default: 127.0.0.1).",
+            "      --port <number>        The port (default: 8080).",
+            "      --max-body-mb <n>      The largest request body in MB (default: 32).",
+            "      --threads <n>          The number of requests handled at once (default: 8).",
+            "  version                    Print the version.",
+            "  help                       Print this help.",
+            "",
+            "Common options:",
+            "  -o, --output <file>        Where to write (default: standard output).",
+            "  A file named - is standard input.",
+            "",
+            "Exit codes: 0 success, 1 rules broken, 2 wrong usage, 3 input cannot be processed.",
+            "");
+
+    private final InputStream in;
+    private final PrintStream out;
+    private final PrintStream err;
+
+    Cli(InputStream in, PrintStream out, PrintStream err) {
+        this.in = in;
+        this.out = out;
+        this.err = err;
+    }
+
+    /** Runs a command and returns the exit code. Never throws. */
+    int run(String... args) {
+        try {
+            if (args.length == 0) {
+                err.print(HELP);
+                return USAGE;
+            }
+            return command(args[0], Arrays.asList(args).subList(1, args.length));
+        } catch (UsageException e) {
+            err.println("Error: " + e.getMessage());
+            err.println("Run 'faktur4j help' for the commands and their options.");
+            return USAGE;
+        } catch (RulesBrokenException e) {
+            err.println("Error: " + e.getMessage());
+            if (e.validation() != null) {
+                print(e.validation(), err);
+            } else {
+                for (String failure : e.pdfFailures()) {
+                    err.println("  " + failure);
+                }
+            }
+            return INVALID;
+        } catch (InvoiceFormatException | UncheckedIOException e) {
+            err.println("Error: " + e.getMessage());
+            return FAILED;
+        } catch (RuntimeException e) {
+            err.println("Error: unexpected failure, please report it: " + e);
+            return FAILED;
+        }
+    }
+
+    private int command(String command, List<String> rest) {
+        switch (command) {
+            case "create":
+                return create(rest);
+            case "embed":
+                return embed(rest);
+            case "extract":
+                return extract(rest);
+            case "validate":
+                return validate(rest);
+            case "convert":
+                return convert(rest);
+            case "verify-pdf":
+                return verifyPdf(rest);
+            case "schema":
+                write(arguments(rest, 0, set("--output"), set()), InvoiceJsonSchema.toJson().getBytes(StandardCharsets.UTF_8));
+                return OK;
+            case "serve":
+                return serve(rest);
+            case "version":
+            case "--version":
+                out.println("faktur4j " + version());
+                return OK;
+            case "help":
+            case "--help":
+            case "-h":
+                out.print(HELP);
+                return OK;
+            default:
+                throw new UsageException("Unknown command '" + command + "'.");
+        }
+    }
+
+    private int create(List<String> rest) {
+        Arguments arguments = arguments(rest, 1,
+                set("--output", "--syntax", "--pdf", "--profile", "--rules"),
+                set("--calculate", "--no-validate", "--convert-pdf", "--verify-pdf"));
+        String syntax = arguments.value("--syntax");
+        String pdf = arguments.value("--pdf");
+        if (pdf != null && syntax != null && !"cii".equalsIgnoreCase(syntax)) {
+            throw new UsageException("A hybrid PDF always carries CII; --pdf cannot be combined with --syntax "
+                    + syntax + ".");
+        }
+        if (pdf == null && (arguments.flag("--convert-pdf") || arguments.flag("--verify-pdf")
+                || arguments.value("--profile") != null)) {
+            throw new UsageException("--profile, --convert-pdf and --verify-pdf need --pdf.");
+        }
+        byte[] input = read(arguments.positional().get(0));
+        if (Documents.kind(input) != Documents.Kind.JSON) {
+            throw new UsageException("create takes an invoice in the faktur4j JSON format; use convert or embed "
+                    + "for XML and PDF.");
+        }
+        Invoice invoice = Documents.prepare(Documents.read(input), arguments.flag("--calculate"),
+                !arguments.flag("--no-validate"), arguments.value("--rules"));
+        byte[] xml = Documents.xml(invoice, syntax);
+        if (pdf == null) {
+            write(arguments, xml);
+        } else {
+            write(arguments, Documents.hybrid(read(pdf), xml, Documents.profile(arguments.value("--profile")),
+                    arguments.flag("--convert-pdf"), arguments.flag("--verify-pdf")));
+        }
+        return OK;
+    }
+
+    private int embed(List<String> rest) {
+        Arguments arguments = arguments(rest, 2, set("--output", "--profile"),
+                set("--convert-pdf", "--verify-pdf"));
+        byte[] pdf = read(arguments.positional().get(0));
+        byte[] xml = read(arguments.positional().get(1));
+        write(arguments, Documents.hybrid(pdf, xml, Documents.profile(arguments.value("--profile")),
+                arguments.flag("--convert-pdf"), arguments.flag("--verify-pdf")));
+        return OK;
+    }
+
+    private int extract(List<String> rest) {
+        Arguments arguments = arguments(rest, 1, set("--output"), set());
+        EmbeddedInvoice invoice = HybridPdfReader.create().extract(read(arguments.positional().get(0)));
+        write(arguments, invoice.xml());
+        return OK;
+    }
+
+    private int validate(List<String> rest) {
+        Arguments arguments = arguments(rest, 1, set("--output", "--rules"), set("--calculate", "--json"));
+        Invoice invoice = Documents.prepare(Documents.read(read(arguments.positional().get(0))),
+                arguments.flag("--calculate"), false, null);
+        ValidationResult result = Documents.check(invoice, arguments.value("--rules"));
+        if (arguments.flag("--json")) {
+            write(arguments, (ValidationResultJson.toJson(result) + "\n").getBytes(StandardCharsets.UTF_8));
+        } else {
+            ByteArrayOutputStream text = new ByteArrayOutputStream();
+            PrintStream printer = printer(text);
+            print(result, printer);
+            printer.println(result.isValid()
+                    ? "The invoice is valid" + (result.warnings().isEmpty() ? "."
+                            : ", with " + result.warnings().size() + " warning(s).")
+                    : "The invoice is not valid: " + result.errors().size() + " error(s), "
+                            + result.warnings().size() + " warning(s).");
+            printer.flush();
+            write(arguments, text.toByteArray());
+        }
+        return result.isValid() ? OK : INVALID;
+    }
+
+    private int convert(List<String> rest) {
+        Arguments arguments = arguments(rest, 1, set("--output", "--to"), set("--calculate"));
+        String target = arguments.value("--to");
+        if (target == null) {
+            throw new UsageException("convert needs --to json, --to cii or --to ubl.");
+        }
+        target = target.toLowerCase(Locale.ROOT);
+        if (!target.equals("json") && !target.equals("cii") && !target.equals("ubl")) {
+            throw new UsageException("Unknown target '" + arguments.value("--to") + "': use json, cii or ubl.");
+        }
+        Invoice invoice = Documents.prepare(Documents.read(read(arguments.positional().get(0))),
+                arguments.flag("--calculate"), false, null);
+        write(arguments, target.equals("json")
+                ? (InvoiceJsonWriter.create().toJson(invoice) + "\n").getBytes(StandardCharsets.UTF_8)
+                : Documents.xml(invoice, target));
+        return OK;
+    }
+
+    private int verifyPdf(List<String> rest) {
+        Arguments arguments = arguments(rest, 1, set(), set());
+        PdfAReport report = Documents.verifyPdf(read(arguments.positional().get(0)));
+        out.println("The PDF is valid PDF/A-" + report.flavour() + ".");
+        return OK;
+    }
+
+    private int serve(List<String> rest) {
+        Arguments arguments = arguments(rest, 0, set("--host", "--port", "--max-body-mb", "--threads"), set());
+        int port = number(arguments, "--port", 8080, 0, 65535);
+        int megabytes = number(arguments, "--max-body-mb", 32, 1, 1024);
+        int threads = number(arguments, "--threads", 8, 1, 1024);
+        Server server;
+        try {
+            server = new Server(new InetSocketAddress(arguments.value("--host", "127.0.0.1"), port),
+                    megabytes * 1024 * 1024, threads, err);
+        } catch (IOException e) {
+            throw new UncheckedIOException("The server cannot listen on port " + port + ": " + e.getMessage(), e);
+        }
+        server.start();
+        err.println("faktur4j " + version() + " is listening on " + server.address() + ".");
+        Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "faktur4j-shutdown"));
+        server.awaitStop();
+        return OK;
+    }
+
+    private static int number(Arguments arguments, String name, int fallback, int min, int max) {
+        String value = arguments.value(name);
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            int number = Integer.parseInt(value.trim());
+            if (number >= min && number <= max) {
+                return number;
+            }
+        } catch (NumberFormatException e) {
+            // Reported below.
+        }
+        throw new UsageException("The option " + name + " needs a number from " + min + " to " + max + ".");
+    }
+
+    private static Arguments arguments(List<String> rest, int positional, Set<String> valueOptions, Set<String> flags) {
+        Arguments arguments = Arguments.parse(rest, valueOptions, flags);
+        if (arguments.positional().size() != positional) {
+            throw new UsageException(positional == 0 ? "This command takes no file."
+                    : "This command needs " + positional + " file(s), but got " + arguments.positional().size() + ".");
+        }
+        return arguments;
+    }
+
+    private static Set<String> set(String... names) {
+        return names.length == 0 ? Collections.<String>emptySet() : new HashSet<String>(Arrays.asList(names));
+    }
+
+    private byte[] read(String file) {
+        try {
+            if (file.equals("-")) {
+                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                for (int n = in.read(chunk); n >= 0; n = in.read(chunk)) {
+                    buffer.write(chunk, 0, n);
+                }
+                return buffer.toByteArray();
+            }
+            return Files.readAllBytes(Paths.get(file));
+        } catch (NoSuchFileException e) {
+            throw new UncheckedIOException("The file " + file + " does not exist.", e);
+        } catch (IOException e) {
+            throw new UncheckedIOException("The file " + file + " cannot be read: " + e.getMessage(), e);
+        }
+    }
+
+    private void write(Arguments arguments, byte[] data) {
+        String file = arguments.value("--output");
+        try {
+            if (file == null || file.equals("-")) {
+                out.write(data);
+                out.flush();
+            } else {
+                Files.write(Paths.get(file), data);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("The file " + file + " cannot be written: " + e.getMessage(), e);
+        }
+    }
+
+    private static void print(ValidationResult result, PrintStream stream) {
+        for (Issue issue : result.issues()) {
+            stream.println((issue.severity() == Severity.ERROR ? "error   " : "warning ") + issue.ruleId()
+                    + (issue.path() == null ? "" : " (" + issue.path() + ")") + ": " + issue.message());
+        }
+    }
+
+    private static PrintStream printer(ByteArrayOutputStream target) {
+        try {
+            return new PrintStream(target, false, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Returns the version from the manifest of the jar, or {@code development} outside a jar. */
+    static String version() {
+        String version = Cli.class.getPackage().getImplementationVersion();
+        return version == null ? "development" : version;
+    }
+}
