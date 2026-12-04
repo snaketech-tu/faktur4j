@@ -9,6 +9,10 @@ updates:
         patterns:
           - "org.junit*"
           - "org.assertj*"
+    ignore:
+      # JUnit 6 needs Java 17; the tests must keep running on Java 8.
+      - dependency-name: "org.junit*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
