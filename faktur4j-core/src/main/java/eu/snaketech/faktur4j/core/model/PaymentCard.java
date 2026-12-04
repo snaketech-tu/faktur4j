@@ -49,8 +49,8 @@ public final class PaymentCard extends ModelObject {
     /**
      * Returns the payment card primary account number (BT-87, 1..1).
      *
-     * <p>Only the last four to six digits may be given, as required by the card payment security
-     * standards.
+     * <p>An invoice should never hold the full card number: the card payment security standards
+     * allow at most the first six and the last four digits.
      *
      * @return the payment card primary account number, never {@code null}
      */
