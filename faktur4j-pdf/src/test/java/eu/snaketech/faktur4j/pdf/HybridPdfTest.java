@@ -188,6 +188,34 @@ class HybridPdfTest {
     }
 
     @Test
+    void aSignedPdfIsRefusedBecauseEmbeddingWouldBreakTheSignature() {
+        assertThatThrownBy(() -> writer.embed(SamplePdfs.signed(), XML))
+                .isInstanceOf(InvoiceFormatException.class)
+                .hasMessageStartingWith("The PDF is digitally signed.");
+    }
+
+    @Test
+    void anInvoiceThatIsOnlyListedAsAssociatedFileIsFoundAndReplaced() throws Exception {
+        byte[] hybrid = writer.embed(SamplePdfs.pdfA(3), XML, HybridProfile.EN16931);
+        byte[] withoutTree;
+        try (PDDocument document = Loader.loadPDF(hybrid)) {
+            document.getDocumentCatalog().getNames().setEmbeddedFiles(null);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            document.save(out);
+            withoutTree = out.toByteArray();
+        }
+
+        assertThat(reader.extract(withoutTree).xml()).isEqualTo(XML);
+
+        byte[] again = writer.embed(withoutTree, XML);
+        try (PDDocument document = Loader.loadPDF(again)) {
+            assertThat(EmbeddedFiles.all(document.getDocumentCatalog())).containsOnlyKeys("xrechnung.xml");
+            assertThat(document.getDocumentCatalog().getCOSObject().getCOSArray(COSName.getPDFName("AF")).size())
+                    .isEqualTo(1);
+        }
+    }
+
+    @Test
     void argumentsAreChecked() {
         assertThatThrownBy(() -> writer.embed(null, XML, HybridProfile.BASIC))
                 .isInstanceOf(IllegalArgumentException.class);

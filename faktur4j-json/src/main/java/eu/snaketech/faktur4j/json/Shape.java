@@ -28,6 +28,8 @@ import java.util.function.Function;
 final class Shape<T> {
 
     private static final String DECIMAL_PATTERN = "^-?[0-9]+([.][0-9]+)?$";
+    /** The largest exponent of a JSON number that is read; no amount or quantity comes near it. */
+    private static final int MAX_EXPONENT = 100;
 
     private final String name;
     private final String term;
@@ -298,7 +300,12 @@ final class Shape<T> {
                     value -> ((DecimalValue<?>) value).toBigDecimal(),
                     (json, path, ignoreUnknown) -> {
                         if (json instanceof BigDecimal) {
-                            return parser.apply(((BigDecimal) json).toPlainString());
+                            BigDecimal number = (BigDecimal) json;
+                            // The plain form of a number such as 1e999999999 would not fit into memory.
+                            if (Math.abs((long) number.scale()) > MAX_EXPONENT) {
+                                throw new IllegalArgumentException("the number " + number + " is out of range");
+                            }
+                            return parser.apply(number.toPlainString());
                         }
                         if (json instanceof String) {
                             return parser.apply((String) json);

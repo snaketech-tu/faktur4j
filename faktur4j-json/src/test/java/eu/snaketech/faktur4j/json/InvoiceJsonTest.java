@@ -75,6 +75,17 @@ class InvoiceJsonTest {
     }
 
     @Test
+    void aNumberWithAHugeExponentIsRefusedWithoutBeingExpanded() {
+        assertThatThrownBy(() -> READER.read("{\"lines\":[{\"quantity\":1e999999999}]}"))
+                .isInstanceOf(InvoiceFormatException.class)
+                .hasMessageContaining("$.lines[0].quantity")
+                .hasMessageContaining("is out of range");
+        assertThatThrownBy(() -> READER.read("{\"lines\":[{\"netAmount\":1e-999999999}]}"))
+                .isInstanceOf(InvoiceFormatException.class)
+                .hasMessageContaining("is out of range");
+    }
+
+    @Test
     void readsFromStreamsBytesAndParsedValues() {
         Invoice invoice = SampleInvoices.mixedRates();
         byte[] json = WRITER.toBytes(invoice);

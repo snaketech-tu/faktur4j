@@ -2,10 +2,17 @@ package eu.snaketech.faktur4j.pdf;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocumentCatalog;
 import org.apache.pdfbox.pdmodel.PDDocumentNameDictionary;
 import org.apache.pdfbox.pdmodel.PDEmbeddedFilesNameTreeNode;
@@ -22,6 +29,8 @@ final class EmbeddedFiles {
     static final List<String> INVOICE_NAMES = Arrays.asList(
             "factur-x.xml", "xrechnung.xml", "zugferd-invoice.xml");
 
+    static final COSName AF = COSName.getPDFName("AF");
+
     private EmbeddedFiles() {
     }
 
@@ -32,7 +41,33 @@ final class EmbeddedFiles {
         if (names != null && names.getEmbeddedFiles() != null) {
             collect(names.getEmbeddedFiles(), files, 0);
         }
+        associated(catalog, files);
         return files;
+    }
+
+    /**
+     * Adds the files that the catalog lists as associated files but that are missing in the name
+     * tree. PDF/A-3 wants them in both places, but not every writer does that.
+     */
+    private static void associated(PDDocumentCatalog catalog, Map<String, PDComplexFileSpecification> files) {
+        COSArray array = catalog.getCOSObject().getCOSArray(AF);
+        if (array == null) {
+            return;
+        }
+        Set<COSDictionary> known = Collections.newSetFromMap(new IdentityHashMap<COSDictionary, Boolean>());
+        for (PDComplexFileSpecification file : files.values()) {
+            known.add(file.getCOSObject());
+        }
+        for (int i = 0; i < array.size(); i++) {
+            COSBase item = array.getObject(i);
+            if (item instanceof COSDictionary && !known.contains(item)) {
+                PDComplexFileSpecification file = new PDComplexFileSpecification((COSDictionary) item);
+                String name = file.getFileUnicode() != null ? file.getFileUnicode() : file.getFile();
+                if (name != null && !files.containsKey(name)) {
+                    files.put(name, file);
+                }
+            }
+        }
     }
 
     private static void collect(PDNameTreeNode<PDComplexFileSpecification> node,

@@ -29,7 +29,8 @@ import org.apache.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile;
  * <p>The input has to be PDF/A-1, PDF/A-2 or PDF/A-3 already. The writer attaches the XML, describes
  * it in the metadata and marks the result as PDF/A-3 with the conformance level of the input. It
  * does not convert an ordinary PDF: such input is refused with a {@link NotPdfAException}. An
- * invoice that is already embedded is replaced; other attachments stay.
+ * invoice that is already embedded is replaced; other attachments stay. A PDF that is encrypted or
+ * digitally signed is refused, as is PDF/A-4.
  *
  * <p>The writer trusts the claim of the input to be PDF/A and does not verify it. Checking the
  * result with a PDF/A validator such as veraPDF is recommended wherever the input is not known to
@@ -43,8 +44,9 @@ import org.apache.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile;
  */
 public final class HybridPdfWriter {
 
-    private static final COSName AF = COSName.getPDFName("AF");
+    private static final COSName AF = EmbeddedFiles.AF;
     private static final COSName AF_RELATIONSHIP = COSName.getPDFName("AFRelationship");
+    private static final String ADVICE = "Convert it to PDF/A first; only PDF/A can carry an invoice.";
 
     private final Instant modificationTime;
 
@@ -83,7 +85,7 @@ public final class HybridPdfWriter {
      * @return the hybrid PDF
      * @throws NotPdfAException if the PDF does not claim to be PDF/A
      * @throws InvoiceFormatException if the profile cannot be found, or the PDF is unreadable,
-     *         encrypted or PDF/A-4
+     *         encrypted, signed or PDF/A-4
      */
     public byte[] embed(byte[] pdf, byte[] xml) {
         return embed(pdf, xml, HybridProfile.detect(xml));
@@ -97,7 +99,7 @@ public final class HybridPdfWriter {
      * @param profile the profile of the invoice
      * @return the hybrid PDF
      * @throws NotPdfAException if the PDF does not claim to be PDF/A
-     * @throws InvoiceFormatException if the PDF is unreadable, encrypted or PDF/A-4
+     * @throws InvoiceFormatException if the PDF is unreadable, encrypted, signed or PDF/A-4
      */
     public byte[] embed(byte[] pdf, byte[] xml, HybridProfile profile) {
         ByteArrayOutputStream out = new ByteArrayOutputStream(8192);
@@ -113,8 +115,8 @@ public final class HybridPdfWriter {
      * @param profile the profile of the invoice
      * @param out receives the hybrid PDF; it is not closed
      * @throws NotPdfAException if the PDF does not claim to be PDF/A
-     * @throws InvoiceFormatException if the PDF is unreadable, encrypted or PDF/A-4, or the stream
-     *         cannot be written
+     * @throws InvoiceFormatException if the PDF is unreadable, encrypted, signed or PDF/A-4, or the
+     *         stream cannot be written
      */
     public void embed(byte[] pdf, byte[] xml, HybridProfile profile, OutputStream out) {
         if (pdf == null || xml == null || profile == null || out == null) {
@@ -125,6 +127,10 @@ public final class HybridPdfWriter {
             if (document.isEncrypted()) {
                 throw new InvoiceFormatException("The PDF is encrypted. PDF/A does not allow encryption, "
                         + "so an encrypted file cannot become a hybrid invoice.");
+            }
+            if (!document.getSignatureDictionaries().isEmpty()) {
+                throw new InvoiceFormatException("The PDF is digitally signed. Embedding the invoice would break "
+                        + "the signature; embed the invoice first and sign the hybrid PDF afterwards.");
             }
             PDDocumentCatalog catalog = document.getDocumentCatalog();
             XmpPacket metadata = pdfAMetadata(catalog);
@@ -175,8 +181,6 @@ public final class HybridPdfWriter {
         }
         return metadata;
     }
-
-    private static final String ADVICE = "Convert it to PDF/A first; only PDF/A can carry an invoice.";
 
     private static void attach(PDDocument document, byte[] xml, HybridProfile profile, Instant time)
             throws IOException {

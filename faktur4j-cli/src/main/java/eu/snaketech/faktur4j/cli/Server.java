@@ -22,10 +22,13 @@ import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -42,6 +45,10 @@ final class Server {
     private static final String JSON = "application/json; charset=utf-8";
     private static final String XML = "application/xml; charset=utf-8";
     private static final String PDF = "application/pdf";
+    private static final Set<String> QUERY_PARAMETERS = new HashSet<String>(Arrays.asList(
+            "syntax", "rules", "calculate", "validate"));
+    private static final Set<String> HYBRID_PROPERTIES = new HashSet<String>(Arrays.asList(
+            "pdf", "invoice", "xml", "profile", "rules", "calculate", "validate", "convert", "verify"));
 
     private final HttpServer http;
     private final ExecutorService executor;
@@ -215,9 +222,6 @@ final class Server {
                 flag(request, "convert", false), flag(request, "verify", false));
     }
 
-    private static final java.util.Set<String> HYBRID_PROPERTIES = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "pdf", "invoice", "xml", "profile", "rules", "calculate", "validate", "convert", "verify"));
-
     // ---- small helpers ----
 
     private static void method(HttpExchange exchange, String expected) {
@@ -263,9 +267,6 @@ final class Server {
         }
         return query;
     }
-
-    private static final java.util.Set<String> QUERY_PARAMETERS = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "syntax", "rules", "calculate", "validate"));
 
     private static String decode(String text) {
         try {
