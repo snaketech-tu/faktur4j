@@ -17,7 +17,7 @@ dependencies {
     implementation("org.openjdk.jmh:jmh-core:$jmhVersion")
     annotationProcessor("org.openjdk.jmh:jmh-generator-annprocess:$jmhVersion")
     // Mustang logs through SLF4J. Without a backend nothing is written, so no library pays for log output.
-    runtimeOnly("org.slf4j:slf4j-nop:2.0.18")
+    runtimeOnly("org.slf4j:slf4j-nop:2.0.20")
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
