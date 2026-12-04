@@ -1,0 +1,335 @@
+package eu.snaketech.faktur4j.pdf.render;
+
+import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.core.model.PostalAddress;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.color.ColorSpace;
+import java.awt.color.ICC_Profile;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
+import java.util.Calendar;
+import java.util.GregorianCalendar;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TimeZone;
+import javax.imageio.ImageIO;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDDocumentInformation;
+import org.apache.pdfbox.pdmodel.common.PDMetadata;
+import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
+import org.apache.pdfbox.pdmodel.graphics.color.PDOutputIntent;
+import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+
+/**
+ * Renders the visible form of an invoice: an A4 document in PDF/A-3b with letterhead, address,
+ * references, the invoice lines, the totals, the payment details and the details of the seller.
+ *
+ * <p>The result shows every business term of the invoice that is set, so it can be the visible part
+ * of a hybrid invoice: hand it to {@link eu.snaketech.faktur4j.pdf.HybridPdfWriter} together with
+ * the XML of the same invoice.
+ *
+ * <pre>{@code
+ * byte[] pdf = InvoiceRenderer.create().render(invoice);
+ * byte[] hybrid = HybridPdfWriter.create().embed(pdf, CiiWriter.create().toBytes(invoice));
+ * }</pre>
+ *
+ * <p>The renderer does not calculate and does not check the business rules; it shows the invoice
+ * as it is, also an incomplete one. The texts are German or English and numbers and dates follow
+ * the locale, see {@link #locale(Locale)}. The fonts are embedded. Without fonts of your own the
+ * renderer uses Liberation Sans, which covers Latin, Greek and Cyrillic; a character that the font
+ * has no glyph for is shown as a question mark, and text that runs from right to left or needs
+ * shaping is not supported.
+ *
+ * <p>Instances are immutable and can be shared between threads.
+ */
+public final class InvoiceRenderer {
+
+    private static final String DEFAULT_FONT = "/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf";
+    private static final String PRODUCER = "faktur4j";
+    private static final String COLOUR_PROFILE = "sRGB IEC61966-2.1";
+    /** The countries whose invoices are rendered in German unless a locale is set. */
+    private static final Set<String> GERMAN_SPEAKING = new HashSet<String>(Arrays.asList("DE", "AT", "CH", "LI"));
+    private static final InvoiceRenderer DEFAULT = new InvoiceRenderer(null, null, null, null, null);
+
+    private final Locale locale;
+    private final byte[] regularFont;
+    private final byte[] boldFont;
+    private final BufferedImage logo;
+    private final Instant creationTime;
+
+    private InvoiceRenderer(Locale locale, byte[] regularFont, byte[] boldFont, BufferedImage logo,
+            Instant creationTime) {
+        this.locale = locale;
+        this.regularFont = regularFont;
+        this.boldFont = boldFont;
+        this.logo = logo;
+        this.creationTime = creationTime;
+    }
+
+    /**
+     * Returns a renderer with the default settings: the language follows the country of the
+     * seller, the font is Liberation Sans, and there is no logo.
+     *
+     * @return the shared renderer
+     */
+    public static InvoiceRenderer create() {
+        return DEFAULT;
+    }
+
+    /**
+     * Returns a renderer like this one that writes for a locale. The texts are German for a German
+     * locale and English for every other; numbers follow the locale; dates are written as
+     * {@code 31.12.2026} in German and as {@code 2026-12-31} otherwise.
+     *
+     * <p>Without a locale, an invoice of a seller in Germany, Austria, Switzerland or Liechtenstein
+     * is rendered for {@link Locale#GERMANY} and every other for {@link Locale#UK}.
+     *
+     * @param newLocale the locale
+     * @return the renderer
+     * @throws NullPointerException if the locale is {@code null}
+     */
+    public InvoiceRenderer locale(Locale newLocale) {
+        Objects.requireNonNull(newLocale, "Locale must not be null");
+        return new InvoiceRenderer(newLocale, regularFont, boldFont, logo, creationTime);
+    }
+
+    /**
+     * Returns a renderer like this one that uses your fonts, for a corporate design or for scripts
+     * that Liberation Sans does not cover. The fonts are embedded in every rendered invoice, so
+     * their licence has to allow that.
+     *
+     * @param regular a TrueType font file ({@code .ttf}, or {@code .otf} with TrueType outlines)
+     * @param bold the bold font of the same family, or {@code null} to thicken the regular one
+     * @return the renderer
+     * @throws NullPointerException if the regular font is {@code null}
+     * @throws IllegalArgumentException if a font cannot be read or does not allow embedding
+     */
+    public InvoiceRenderer fonts(byte[] regular, byte[] bold) {
+        Objects.requireNonNull(regular, "Regular font must not be null");
+        try (PDDocument probe = new PDDocument()) {
+            PDType0Font.load(probe, new ByteArrayInputStream(regular));
+            if (bold != null) {
+                PDType0Font.load(probe, new ByteArrayInputStream(bold));
+            }
+        } catch (IOException | RuntimeException e) {
+            throw new IllegalArgumentException("The font cannot be used: " + e.getMessage(), e);
+        }
+        return new InvoiceRenderer(locale, regular.clone(), bold == null ? null : bold.clone(), logo, creationTime);
+    }
+
+    /**
+     * Returns a renderer like this one that shows a logo at the top right of the first page. The
+     * logo is scaled to fit 60 by 22 millimetres; transparent parts become white.
+     *
+     * @param image a PNG or JPEG image, or {@code null} for no logo
+     * @return the renderer
+     * @throws IllegalArgumentException if the image cannot be read
+     */
+    public InvoiceRenderer logo(byte[] image) {
+        return new InvoiceRenderer(locale, regularFont, boldFont, image == null ? null : decode(image), creationTime);
+    }
+
+    /**
+     * Returns a renderer like this one that writes a fixed creation time, which makes the output
+     * the same bytes for the same invoice. Without it the renderer writes the current time.
+     *
+     * @param time the creation time; fractions of a second are dropped
+     * @return the renderer
+     * @throws NullPointerException if the time is {@code null}
+     */
+    public InvoiceRenderer creationTime(Instant time) {
+        Objects.requireNonNull(time, "Creation time must not be null");
+        return new InvoiceRenderer(locale, regularFont, boldFont, logo, time.truncatedTo(ChronoUnit.SECONDS));
+    }
+
+    /**
+     * Renders an invoice.
+     *
+     * @param invoice the invoice
+     * @return the PDF, valid PDF/A-3b
+     * @throws NullPointerException if the invoice is {@code null}
+     */
+    public byte[] render(Invoice invoice) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(64 * 1024);
+        render(invoice, out);
+        return out.toByteArray();
+    }
+
+    /**
+     * Renders an invoice to a stream.
+     *
+     * @param invoice the invoice
+     * @param out where to write the PDF; it is not closed
+     * @throws NullPointerException if an argument is {@code null}
+     * @throws UncheckedIOException if the stream cannot be written
+     */
+    public void render(Invoice invoice, OutputStream out) {
+        Objects.requireNonNull(invoice, "Invoice must not be null");
+        Objects.requireNonNull(out, "Output must not be null");
+        Locale chosen = locale != null ? locale : defaultLocale(invoice);
+        RenderLabels labels = RenderLabels.of(chosen);
+        Instant time = creationTime != null ? creationTime : Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        try (PDDocument document = new PDDocument()) {
+            document.setVersion(1.7f);
+            PDFont regular = font(document, regularFont);
+            PDFont bold = boldFont == null ? null : font(document, boldFont);
+            PdfCanvas canvas = new PdfCanvas(document, regular, bold);
+            PDImageXObject image = logo == null ? null : LosslessFactory.createFromImage(document, logo);
+            new InvoiceLayout(invoice, labels, new RenderFormats(chosen), document, canvas).draw(image);
+
+            String title = xmlText(InvoiceLayout.title(invoice, labels));
+            String author = invoice.seller() == null ? null : xmlText(invoice.seller().name());
+            describe(document, title, author, chosen, time);
+            if (creationTime != null) {
+                // PDFBox derives the file identifier from this, and from the clock without it.
+                document.setDocumentId(creationTime.toEpochMilli());
+            }
+            document.save(out);
+        } catch (IOException e) {
+            throw new UncheckedIOException("The invoice cannot be rendered: " + e.getMessage(), e);
+        }
+    }
+
+    private static Locale defaultLocale(Invoice invoice) {
+        PostalAddress address = invoice.seller() == null ? null : invoice.seller().postalAddress();
+        String country = address == null || address.countryCode() == null ? ""
+                : address.countryCode().trim().toUpperCase(Locale.ROOT);
+        return GERMAN_SPEAKING.contains(country) ? Locale.GERMANY : Locale.UK;
+    }
+
+    private static PDFont font(PDDocument document, byte[] font) throws IOException {
+        if (font != null) {
+            return PDType0Font.load(document, new ByteArrayInputStream(font));
+        }
+        try (InputStream bundled = PDDocument.class.getResourceAsStream(DEFAULT_FONT)) {
+            if (bundled == null) {
+                throw new IOException("The font Liberation Sans is missing from the PDFBox library; set fonts "
+                        + "with InvoiceRenderer.fonts.");
+            }
+            return PDType0Font.load(document, bundled);
+        }
+    }
+
+    /** Reads an image and puts it on white, so that the PDF needs no transparency. */
+    private static BufferedImage decode(byte[] image) {
+        BufferedImage decoded;
+        try {
+            decoded = ImageIO.read(new ByteArrayInputStream(image));
+        } catch (IOException | RuntimeException e) {
+            throw new IllegalArgumentException("The logo cannot be read: " + e.getMessage(), e);
+        }
+        if (decoded == null) {
+            throw new IllegalArgumentException("The logo is not an image that can be read; use PNG or JPEG.");
+        }
+        BufferedImage opaque = new BufferedImage(decoded.getWidth(), decoded.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = opaque.createGraphics();
+        try {
+            graphics.setColor(Color.WHITE);
+            graphics.fillRect(0, 0, opaque.getWidth(), opaque.getHeight());
+            graphics.drawImage(decoded, 0, 0, null);
+        } finally {
+            graphics.dispose();
+        }
+        return opaque;
+    }
+
+    // ---- what makes the file PDF/A-3b: metadata and the colour profile ----
+
+    private static void describe(PDDocument document, String title, String author, Locale locale, Instant time)
+            throws IOException {
+        Calendar calendar = new GregorianCalendar(TimeZone.getTimeZone("UTC"), Locale.ROOT);
+        calendar.setTimeInMillis(time.toEpochMilli());
+        PDDocumentInformation information = new PDDocumentInformation();
+        information.setTitle(title);
+        if (author != null) {
+            information.setAuthor(author);
+        }
+        information.setCreator(PRODUCER);
+        information.setProducer(PRODUCER);
+        information.setCreationDate(calendar);
+        information.setModificationDate(calendar);
+        document.setDocumentInformation(information);
+        document.getDocumentCatalog().setLanguage(locale.toLanguageTag());
+
+        PDMetadata metadata = new PDMetadata(document);
+        metadata.importXMPMetadata(xmp(title, author, time).getBytes(StandardCharsets.UTF_8));
+        document.getDocumentCatalog().setMetadata(metadata);
+
+        byte[] profile = ICC_Profile.getInstance(ColorSpace.CS_sRGB).getData();
+        PDOutputIntent intent = new PDOutputIntent(document, new ByteArrayInputStream(profile));
+        intent.setInfo(COLOUR_PROFILE);
+        intent.setOutputCondition(COLOUR_PROFILE);
+        intent.setOutputConditionIdentifier(COLOUR_PROFILE);
+        intent.setRegistryName("http://www.color.org");
+        document.getDocumentCatalog().addOutputIntent(intent);
+    }
+
+    /** The XMP packet; it says the same as the document information, as PDF/A asks for. */
+    private static String xmp(String title, String author, Instant time) {
+        String date = DateTimeFormatter.ISO_INSTANT.format(time);
+        StringBuilder xmp = new StringBuilder(2048);
+        xmp.append("<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n")
+                .append("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n")
+                .append("<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n")
+                .append("<rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\">\n")
+                .append("<pdfaid:part>3</pdfaid:part>\n<pdfaid:conformance>B</pdfaid:conformance>\n")
+                .append("</rdf:Description>\n")
+                .append("<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n")
+                .append("<dc:format>application/pdf</dc:format>\n")
+                .append("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">").append(escape(title))
+                .append("</rdf:li></rdf:Alt></dc:title>\n");
+        if (author != null) {
+            xmp.append("<dc:creator><rdf:Seq><rdf:li>").append(escape(author))
+                    .append("</rdf:li></rdf:Seq></dc:creator>\n");
+        }
+        xmp.append("</rdf:Description>\n")
+                .append("<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">\n")
+                .append("<xmp:CreatorTool>").append(PRODUCER).append("</xmp:CreatorTool>\n")
+                .append("<xmp:CreateDate>").append(date).append("</xmp:CreateDate>\n")
+                .append("<xmp:ModifyDate>").append(date).append("</xmp:ModifyDate>\n")
+                .append("</rdf:Description>\n")
+                .append("<rdf:Description rdf:about=\"\" xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\">\n")
+                .append("<pdf:Producer>").append(PRODUCER).append("</pdf:Producer>\n")
+                .append("</rdf:Description>\n")
+                .append("</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>");
+        return xmp.toString();
+    }
+
+    /** Drops the characters that XML cannot hold, and the white space that a title has no use for. */
+    private static String xmlText(String text) {
+        if (text == null) {
+            return null;
+        }
+        StringBuilder kept = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); ) {
+            int c = text.codePointAt(i);
+            i += Character.charCount(c);
+            if (c == '\t' || c == '\n' || c == '\r') {
+                kept.append(' ');
+            } else if (c >= 0x20 && c <= 0xD7FF || c >= 0xE000 && c <= 0xFFFD || c >= 0x10000) {
+                kept.appendCodePoint(c);
+            }
+        }
+        String trimmed = kept.toString().trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static String escape(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+}
