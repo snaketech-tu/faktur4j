@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Cancel superseded pull request runs, but let every push to main finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Actions are pinned to full commit hashes; the comment names the release.
+jobs:
+  build:
+    name: Build and checks (JDK 21)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # The open-source cache. The default provider is proprietary and has its own terms of use.
+          cache-provider: basic
+      # Compiles for Java 8 and runs the tests, the coverage gate, the Javadoc check,
+      # the bytecode version check and the clean-room check.
+      - name: Build
+        run: ./gradlew build
+      - name: Reproducible build check
+        run: scripts/reproducibility-check.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: reports
+          path: |
+            **/build/reports/
+            **/build/test-results/
+
+  test-on-jdk:
+    name: Tests on JDK ${{ matrix.jdk }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: ['8', '11', '17', '25']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          # The last entry becomes JAVA_HOME and runs Gradle; the test JDK is used as a toolchain.
+          java-version: |
+            ${{ matrix.jdk }}
+            21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # The open-source cache. The default provider is proprietary and has its own terms of use.
+          cache-provider: basic
+      # TestRuntimeTest fails if the tests do not actually run on the requested JDK.
+      - name: Run tests on JDK ${{ matrix.jdk }}
+        run: >
+          ./gradlew test
+          -PtestJavaVersion=${{ matrix.jdk }}
+          -Porg.gradle.java.installations.fromEnv=JAVA_HOME_${{ matrix.jdk }}_X64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: test-reports-jdk-${{ matrix.jdk }}
+          path: |
+            **/build/reports/tests/
+            **/build/test-results/
