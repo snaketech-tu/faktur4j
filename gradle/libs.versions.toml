@@ -2,7 +2,7 @@
 # JUnit 6 needs Java 17, so the tests stay on JUnit 5.
 [versions]
 junit = "5.14.4"
-assertj = "3.27.3"
+assertj = "3.27.7"
 jacoco = "0.8.14"
 
 [libraries]
