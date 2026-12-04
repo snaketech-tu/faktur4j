@@ -27,8 +27,9 @@ Invoices are in the [JSON invoice format](json-format.md).
 | `GET /v1/schema` | | The JSON Schema of the invoice format |
 | `POST /v1/invoice/xml` | An invoice as JSON | The invoice as XML |
 | `POST /v1/invoice/pdf` | A JSON object with the PDF and the invoice, see below | The hybrid PDF |
-| `POST /v1/invoice/validate` | An invoice as JSON, CII XML or hybrid PDF | The validation result as JSON |
-| `POST /v1/invoice/json` | An invoice as CII XML or hybrid PDF | The invoice as JSON |
+| `POST /v1/invoice/render` | An invoice as JSON, CII or UBL XML, or hybrid PDF | The drawn invoice as PDF/A-3, without embedded XML |
+| `POST /v1/invoice/validate` | An invoice as JSON, CII or UBL XML, or hybrid PDF | The validation result as JSON |
+| `POST /v1/invoice/json` | An invoice as CII or UBL XML, or hybrid PDF | The invoice as JSON |
 | `POST /v1/pdf/verify` | A PDF | The result of the PDF/A check as JSON |
 
 The server tells JSON, XML and PDF apart by the content of the body; the `Content-Type` of the request does not matter.
@@ -61,7 +62,10 @@ The body is a JSON object:
 
 | Property | Meaning |
 |---|---|
-| `pdf` | The PDF/A file, in Base64. Required. |
+| `pdf` | The PDF/A file, in Base64. Give this or `render`. |
+| `render` | `true` to have the visible invoice drawn from the invoice data, instead of `pdf`. |
+| `language` | With `render`: `de` or `en`. Default: German for a seller in Germany, Austria, Switzerland or Liechtenstein, English otherwise. |
+| `logo` | With `render`: a PNG or JPEG image for the letterhead, in Base64. |
 | `invoice` | The invoice in the JSON invoice format. Give this or `xml`. |
 | `xml` | Finished CII XML, in Base64. It is embedded as it is; the business rules are not checked, only that it is a Cross Industry Invoice. |
 | `profile` | The profile, as for the command line tool. Default: found from the invoice. |
@@ -73,6 +77,18 @@ The body is a JSON object:
 jq -n --arg pdf "$(base64 -w0 visual.pdf)" --slurpfile invoice invoice.json \
   '{pdf: $pdf, invoice: $invoice[0], calculate: true}' \
   | curl --data-binary @- http://localhost:8080/v1/invoice/pdf -o invoice.pdf
+
+# Without a PDF of your own
+jq -n --slurpfile invoice invoice.json '{render: true, invoice: $invoice[0]}' \
+  | curl --data-binary @- http://localhost:8080/v1/invoice/pdf -o invoice.pdf
+```
+
+### POST /v1/invoice/render
+
+Draws the invoice and answers with a PDF/A-3 file without embedded XML. The invoice is drawn as it is; its business rules are not checked. Takes the query parameters `language` (`de` or `en`) and `calculate`.
+
+```shell
+curl --data-binary @invoice.xml "http://localhost:8080/v1/invoice/render?language=en" -o invoice.pdf
 ```
 
 ### POST /v1/invoice/validate
@@ -81,7 +97,7 @@ Answers with status 200 and the validation result, whether the invoice is valid 
 
 ### POST /v1/invoice/json
 
-Reads an invoice from CII XML or from a hybrid PDF and answers with the JSON invoice format. Takes the query parameter `calculate`.
+Reads an invoice from CII or UBL XML or from a hybrid PDF and answers with the JSON invoice format. Takes the query parameter `calculate`.
 
 ### POST /v1/pdf/verify
 
@@ -100,7 +116,7 @@ Every error is a JSON object with a code and a message:
 | Status | Code | Meaning |
 |---|---|---|
 | 400 | `bad-request` | A wrong query parameter or property, or a missing body. |
-| 400 | `unreadable` | The body cannot be read: broken JSON or XML, an unknown property of the invoice, a file that is not a PDF. |
+| 400 | `unreadable` | The body cannot be read: broken JSON or XML, an unknown property of the invoice, a file that is not a PDF, a logo that is not an image. |
 | 404 | `not-found` | No such endpoint. |
 | 405 | `method-not-allowed` | The wrong HTTP method. |
 | 413 | `too-large` | The body is larger than the limit. |

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Docker image and checks that it works: the REST server answers, and the tool converts
-# an ordinary PDF with Ghostscript, embeds an invoice and produces a valid PDF/A-3 hybrid invoice.
+# an ordinary PDF with Ghostscript, embeds an invoice and produces a valid PDF/A-3 hybrid invoice,
+# also with a visible invoice that it draws itself.
 set -euo pipefail
 shopt -s inherit_errexit
 cd "$(git rev-parse --show-toplevel)"
@@ -60,5 +61,10 @@ if docker run --rm -v "$work:/work" "$IMAGE" create /work/invoice.json --pdf /wo
   exit 1
 fi
 grep -q 'The PDF is not PDF/A' "$work/refused.txt"
+
+echo "5. The tool draws the visible invoice itself"
+docker run --rm -v "$work:/work" "$IMAGE" create /work/invoice.json --render -o /work/rendered.pdf
+docker run --rm -v "$work:/work" "$IMAGE" verify-pdf /work/rendered.pdf
+docker run --rm -v "$work:/work" "$IMAGE" validate /work/rendered.pdf
 
 echo "The Docker image works."

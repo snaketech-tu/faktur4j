@@ -46,9 +46,10 @@ final class Server {
     private static final String XML = "application/xml; charset=utf-8";
     private static final String PDF = "application/pdf";
     private static final Set<String> QUERY_PARAMETERS = new HashSet<String>(Arrays.asList(
-            "syntax", "rules", "calculate", "validate"));
+            "syntax", "rules", "calculate", "validate", "language"));
     private static final Set<String> HYBRID_PROPERTIES = new HashSet<String>(Arrays.asList(
-            "pdf", "invoice", "xml", "profile", "rules", "calculate", "validate", "convert", "verify"));
+            "pdf", "invoice", "xml", "profile", "rules", "calculate", "validate", "convert", "verify", "render",
+            "language", "logo"));
 
     private final HttpServer http;
     private final ExecutorService executor;
@@ -155,6 +156,11 @@ final class Server {
                         .toBytes(Documents.prepare(Documents.read(body(exchange)), flag(query, "calculate", false),
                                 false, null)));
                 return;
+            case "/v1/invoice/render":
+                method(exchange, "POST");
+                respond(exchange, 200, PDF, Documents.render(Documents.prepare(Documents.read(body(exchange)),
+                        flag(query, "calculate", false), false, null), query.get("language"), null));
+                return;
             case "/v1/invoice/validate":
                 method(exchange, "POST");
                 Invoice invoice = Documents.prepare(Documents.read(body(exchange)), flag(query, "calculate", false),
@@ -190,8 +196,9 @@ final class Server {
     }
 
     /**
-     * Builds a hybrid PDF from a JSON object with the PDF in Base64 as {@code pdf} and either the
-     * invoice as {@code invoice} or finished CII XML in Base64 as {@code xml}.
+     * Builds a hybrid PDF from a JSON object with the PDF in Base64 as {@code pdf}, or
+     * {@code render} to have it drawn, and either the invoice as {@code invoice} or finished CII XML
+     * in Base64 as {@code xml}.
      */
     private static byte[] hybrid(byte[] body) {
         Object parsed = Json.parse(body);
@@ -205,18 +212,31 @@ final class Server {
             }
         }
         byte[] pdf = base64(request, "pdf");
-        if (pdf == null) {
-            throw new InvoiceFormatException("The property 'pdf' with the PDF in Base64 is missing.");
+        boolean render = flag(request, "render", false);
+        if ((pdf == null) != render) {
+            throw new InvoiceFormatException("Give either 'pdf' with the PDF in Base64, or 'render': true to have "
+                    + "the invoice drawn.");
+        }
+        String language = string(request, "language");
+        byte[] logo = base64(request, "logo");
+        if (!render && (language != null || logo != null)) {
+            throw new InvoiceFormatException("'language' and 'logo' need 'render': true.");
         }
         Object invoice = request.get("invoice");
         byte[] xml = base64(request, "xml");
         if ((invoice == null) == (xml == null)) {
             throw new InvoiceFormatException("Give either 'invoice' with the invoice or 'xml' with CII XML in Base64.");
         }
+        Invoice read = null;
         if (invoice != null) {
-            xml = Documents.xml(Documents.prepare(InvoiceJsonReader.create().fromValue(invoice),
-                    flag(request, "calculate", false), flag(request, "validate", true), string(request, "rules")),
-                    "cii");
+            read = Documents.prepare(InvoiceJsonReader.create().fromValue(invoice),
+                    flag(request, "calculate", false), flag(request, "validate", true), string(request, "rules"));
+            xml = Documents.xml(read, "cii");
+        } else if (render) {
+            read = Documents.read(xml);
+        }
+        if (render) {
+            pdf = Documents.render(read, language, logo);
         }
         return Documents.hybrid(pdf, xml, Documents.profile(string(request, "profile")),
                 flag(request, "convert", false), flag(request, "verify", false));

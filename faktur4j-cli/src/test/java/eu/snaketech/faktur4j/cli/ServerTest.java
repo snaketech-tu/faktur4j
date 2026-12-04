@@ -12,6 +12,9 @@ import eu.snaketech.faktur4j.json.Json;
 import eu.snaketech.faktur4j.pdf.HybridPdfReader;
 import eu.snaketech.faktur4j.pdf.HybridPdfWriter;
 import eu.snaketech.faktur4j.pdf.samples.SamplePdfs;
+import eu.snaketech.faktur4j.ubl.UblWriter;
+import eu.snaketech.faktur4j.verapdf.PdfAValidator;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,6 +28,10 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import javax.imageio.ImageIO;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -200,6 +207,74 @@ class ServerTest {
         Response second = call("POST", "/v1/invoice/pdf", envelope(fromXml));
         assertThat(second.status).isEqualTo(200);
         assertThat(HybridPdfReader.create().extract(second.body).fileName()).isEqualTo("factur-x.xml");
+    }
+
+    @Test
+    void anInvoiceIsDrawn() throws IOException {
+        byte[] ubl = UblWriter.create().toBytes(INVOICE);
+        for (byte[] body : new byte[][] {JSON, CII, ubl}) {
+            Response drawn = call("POST", "/v1/invoice/render?language=de", body);
+            assertThat(drawn.status).as(drawn.text()).isEqualTo(200);
+            assertThat(drawn.type).isEqualTo("application/pdf");
+            assertThat(PdfAValidator.create().validate(drawn.body).isCompliant()).isTrue();
+            assertThat(text(drawn.body)).contains("Rechnung " + INVOICE.number());
+        }
+        assertThat(text(call("POST", "/v1/invoice/render?language=en&calculate=true", JSON).body))
+                .contains("Invoice " + INVOICE.number());
+
+        Response unknown = call("POST", "/v1/invoice/render?language=fr", JSON);
+        assertThat(unknown.status).isEqualTo(400);
+        assertThat(unknown.errorMessage()).isEqualTo("Unknown language 'fr': use de or en.");
+    }
+
+    @Test
+    void ublBecomesJson() throws IOException {
+        Response fromUbl = call("POST", "/v1/invoice/json", UblWriter.create().toBytes(INVOICE));
+        assertThat(fromUbl.status).as(fromUbl.text()).isEqualTo(200);
+        assertThat(InvoiceJsonReader.create().read(fromUbl.body)).isEqualTo(INVOICE);
+        assertThat(call("POST", "/v1/invoice/validate", UblWriter.create().toBytes(INVOICE)).json().get("valid"))
+                .isEqualTo(true);
+    }
+
+    @Test
+    void aHybridPdfIsDrawnFromAnInvoiceOrFromXml() throws IOException {
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(8, 4, BufferedImage.TYPE_INT_RGB), "png", png);
+        Map<String, Object> fromInvoice = new LinkedHashMap<String, Object>();
+        fromInvoice.put("render", true);
+        fromInvoice.put("language", "en");
+        fromInvoice.put("logo", Base64.getEncoder().encodeToString(png.toByteArray()));
+        fromInvoice.put("invoice", InvoiceJsonWriter.create().toMap(INVOICE));
+        fromInvoice.put("verify", true);
+        Response first = call("POST", "/v1/invoice/pdf", envelope(fromInvoice));
+        assertThat(first.status).as(first.text()).isEqualTo(200);
+        assertThat(HybridPdfReader.create().extract(first.body).xml()).isEqualTo(CII);
+        assertThat(text(first.body)).contains("Invoice " + INVOICE.number());
+
+        Map<String, Object> fromXml = new LinkedHashMap<String, Object>();
+        fromXml.put("render", true);
+        fromXml.put("xml", Base64.getEncoder().encodeToString(CII));
+        Response second = call("POST", "/v1/invoice/pdf", envelope(fromXml));
+        assertThat(second.status).as(second.text()).isEqualTo(200);
+        assertThat(HybridPdfReader.create().extract(second.body).xml()).isEqualTo(CII);
+        assertThat(text(second.body)).contains("Rechnung " + INVOICE.number());
+
+        fromXml.put("pdf", Base64.getEncoder().encodeToString(SamplePdfs.pdfA(2)));
+        assertThat(call("POST", "/v1/invoice/pdf", envelope(fromXml)).errorMessage()).startsWith("Give either 'pdf'");
+        fromXml.put("render", false);
+        fromXml.put("language", "de");
+        assertThat(call("POST", "/v1/invoice/pdf", envelope(fromXml)).errorMessage())
+                .isEqualTo("'language' and 'logo' need 'render': true.");
+        fromInvoice.put("logo", Base64.getEncoder().encodeToString(JSON));
+        Response badLogo = call("POST", "/v1/invoice/pdf", envelope(fromInvoice));
+        assertThat(badLogo.status).isEqualTo(400);
+        assertThat(badLogo.errorCode()).isEqualTo("unreadable");
+    }
+
+    private static String text(byte[] pdf) throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            return new PDFTextStripper().getText(document);
+        }
     }
 
     @Test

@@ -6,13 +6,14 @@ A Java library to read, write and validate EN16931 e-invoices: ZUGFeRD, Factur-X
 
 faktur4j can be used in two ways:
 
-- **As a Java library**, from Java 8 on: build an invoice with the typed model, calculate and check it, and write it as XML or as a hybrid PDF.
+- **As a Java library**, from Java 8 on: build an invoice with the typed model, calculate and check it, and write it as XML or as a hybrid PDF with a rendered invoice.
 - **Without Java code**, through the command line tool, the REST server or the Docker image: hand over the invoice as JSON and get XML or a hybrid PDF back. See [Use without Java](#use-without-java).
 
 ## What it does
 
 - **Writes** EN16931 invoices as CII (ZUGFeRD, Factur-X, XRechnung) and as UBL invoices and credit notes (XRechnung, Peppol).
-- **Reads** CII, including the XML inside a hybrid PDF. UBL is written but not read yet.
+- **Reads** CII and UBL, including the XML inside a hybrid PDF.
+- **Renders** the visible invoice as a PDF/A-3 file, in German or English, ready to carry the XML.
 - **Embeds** the XML in a PDF/A file, which gives a ZUGFeRD or Factur-X hybrid invoice (PDF/A-3), and extracts it again.
 - **Calculates** line amounts, the VAT breakdown and the totals.
 - **Checks** the EN16931 business rules, the code lists and the XRechnung rules, with one finding per problem.
@@ -20,11 +21,11 @@ faktur4j can be used in two ways:
 
 A plain XML invoice is a complete result: since the German e-invoice mandate, an XRechnung or a CII or UBL file is a valid invoice without any PDF. The PDF is optional.
 
-The library does not render the visible invoice. For a hybrid invoice you bring the PDF, created with the tool you already use, and it has to be PDF/A. An ordinary PDF is refused with a clear message; the command line tool and the Docker image can convert it with Ghostscript first.
+For a hybrid invoice the visible PDF comes from the library, which renders it from the invoice data, or from you: a PDF created with the tool you already use. Such a PDF has to be PDF/A. An ordinary PDF is refused with a clear message; the command line tool and the Docker image can convert it with Ghostscript first.
 
 ## Goals
 
-- **One typed model.** An immutable EN16931 model where every field maps to a business term (BT-xx), written to CII and UBL and read from CII.
+- **One typed model.** An immutable EN16931 model where every field maps to a business term (BT-xx), written to and read from CII and UBL.
 - **Small modules.** Writing XML needs no PDF or validator dependencies. The core, CII, UBL and JSON modules have no runtime dependencies at all.
 - **Java 8 and newer.** Compiled for Java 8 and tested on JDK 8, 11, 17, 21 and 25.
 - **Verified output.** CI checks the generated invoices with independent, official tools: the XML with the KoSIT validator and its XRechnung configuration, the hybrid PDFs with veraPDF.
@@ -37,9 +38,9 @@ The library does not render the visible invoice. For a hybrid invoice you bring 
 | `faktur4j-bom` | Version alignment for all modules | none |
 | `faktur4j-core` | Value types, the EN16931 code lists, the invoice model, the totals calculation, the business rules (EN16931, code lists, XRechnung) | none |
 | `faktur4j-cii` | Reader and writer for CII D16B: ZUGFeRD, Factur-X, XRechnung-CII | core |
-| `faktur4j-ubl` | Writer for UBL 2.1 invoices and credit notes: XRechnung-UBL, Peppol | core |
+| `faktur4j-ubl` | Reader and writer for UBL 2.1 invoices and credit notes: XRechnung-UBL, Peppol | core |
 | `faktur4j-json` | The JSON invoice format with its JSON Schema, and its own small JSON reader and writer | core |
-| `faktur4j-pdf` | Embeds invoice XML in PDF/A and extracts it: hybrid invoices | core, Apache PDFBox 3 |
+| `faktur4j-pdf` | Renders the visible invoice as PDF/A-3, embeds invoice XML in PDF/A and extracts it: hybrid invoices | core, Apache PDFBox 3 |
 | `faktur4j-verapdf` | Checks a PDF against PDF/A with veraPDF. Optional, because veraPDF is licensed under GPLv3+ or MPLv2+ | core, veraPDF |
 | `faktur4j-cli` | The command line tool and REST server | all of the above |
 
@@ -59,11 +60,13 @@ if (!result.isValid()) {
 byte[] cii = CiiWriter.create().toBytes(invoice);      // ZUGFeRD, Factur-X, XRechnung-CII
 byte[] ubl = UblWriter.create().toBytes(invoice);      // XRechnung-UBL, Peppol
 
-// Optional: a hybrid PDF from a PDF/A file you already have
+// Optional: a hybrid PDF, from a rendered invoice or from a PDF/A file you already have
+byte[] pdfA = InvoiceRenderer.create().render(invoice);
 byte[] hybrid = HybridPdfWriter.create().embed(pdfA, cii);
 
 // And back
-Invoice read = CiiReader.create().read(HybridPdfReader.create().extract(hybrid).xml());
+Invoice fromPdf = CiiReader.create().read(HybridPdfReader.create().extract(hybrid).xml());
+Invoice fromUbl = UblReader.create().read(ubl);
 ```
 
 The specification identifier of the invoice (BT-24) says what it is. `Specification` has the common ones, for example `Specification.XRECHNUNG_3_0` and `Specification.EN16931`. For a hybrid PDF the profile is found from it: an XRechnung is embedded as `xrechnung.xml`, an EN 16931 invoice as `factur-x.xml`.
@@ -97,10 +100,26 @@ Building does not check cardinalities or business rules, so an incomplete invoic
 `BusinessRules` checks an invoice and reports every problem with its rule and place, for example `[BR-CO-15] BG-22/BT-112`:
 
 - `BusinessRules.en16931()`: the EN16931 rules BR-01 to BR-65, BR-CO-03 to BR-CO-26, the rules of the nine VAT categories and the code list rules BR-CL-01 to BR-CL-26.
-- `BusinessRules.xrechnung()`: all of these and the XRechnung rules (BR-DE). Three of them are not checked: BR-DE-18 (the form of a cash discount in the payment terms), BR-DE-27 (the form of a telephone number) and BR-DE-28 (the form of an e-mail address). An XRechnung that tells no delivery date, invoicing period or line periods gets the warning BR-DE-TMP-32, as from the KoSIT validator.
+- `BusinessRules.xrechnung()`: all of these and the XRechnung rules (BR-DE), including the form of a cash discount in the payment terms (BR-DE-18). As in the official rules, some are warnings and leave the invoice valid: a type code that is not usual (BR-DE-17), a specification identifier that is not the one of XRechnung (BR-DE-21) and a telephone number or e-mail address of the seller contact that does not look like one (BR-DE-27, BR-DE-28). An XRechnung that tells no delivery date, invoicing period or line periods gets the warning BR-DE-TMP-32.
 - `BusinessRules.matching(invoice)`: the XRechnung rules if the invoice names XRechnung as its specification, the EN16931 rules otherwise.
 
 `CalculationMode` chooses between calculating the totals (`CALCULATE`), checking the totals as given (`VERIFY`) and taking them as they are (`TRUST`, which skips only the calculation rules). Where the official CEN artefacts accept a rounding difference below 1 (BR-CO-17 and the taxable and tax amounts of the categories S, L and M), so do these rules.
+
+## The visible invoice
+
+`InvoiceRenderer` in `faktur4j-pdf` draws an invoice as an A4 document: letterhead, address window, the references, the lines with their allowances and charges, the totals, the VAT exemption reasons, the payment details and a footer with the details of the seller on every page. It shows what the invoice says and calculates nothing.
+
+```java
+byte[] pdf = InvoiceRenderer.create()
+        .locale(Locale.GERMANY)          // German texts; every other locale gives English
+        .logo(logoPngOrJpeg)             // optional
+        .render(invoice);
+```
+
+- The result is PDF/A-3b with embedded fonts, so `HybridPdfWriter` takes it as it is.
+- Without a locale, an invoice of a seller in Germany, Austria, Switzerland or Liechtenstein is rendered in German and every other in English.
+- The font is Liberation Sans, which comes with PDFBox. `fonts(regular, bold)` sets TrueType fonts of your own. A character the font has no glyph for is drawn as a question mark.
+- The same invoice always gives the same file if `creationTime` is set.
 
 ## Hybrid PDFs
 
@@ -117,6 +136,7 @@ The command line tool does everything above from a shell, and `faktur4j serve` o
 ```shell
 ./gradlew :faktur4j-cli:installDist
 faktur4j-cli/build/install/faktur4j/bin/faktur4j create docs/examples/invoice.json -o invoice.xml
+faktur4j-cli/build/install/faktur4j/bin/faktur4j create docs/examples/invoice.json --render -o invoice.pdf
 ```
 
 ```shell

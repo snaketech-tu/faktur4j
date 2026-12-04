@@ -11,6 +11,9 @@ import eu.snaketech.faktur4j.json.InvoiceJsonWriter;
 import eu.snaketech.faktur4j.json.Json;
 import eu.snaketech.faktur4j.pdf.HybridPdfReader;
 import eu.snaketech.faktur4j.pdf.samples.SamplePdfs;
+import eu.snaketech.faktur4j.ubl.UblWriter;
+import eu.snaketech.faktur4j.verapdf.PdfAValidator;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -19,6 +22,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import javax.imageio.ImageIO;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -163,13 +170,82 @@ class CliTest {
         assertThat(run("create", json, "--pdf", pdfA, "--syntax", "ubl")).isEqualTo(Cli.USAGE);
         assertThat(errors()).contains("A hybrid PDF always carries CII");
         assertThat(run("create", json, "--verify-pdf")).isEqualTo(Cli.USAGE);
-        assertThat(errors()).contains("need --pdf");
+        assertThat(errors()).contains("--profile and --verify-pdf need --pdf or --render.");
+        assertThat(run("create", json, "--convert-pdf", "--render")).isEqualTo(Cli.USAGE);
+        assertThat(errors()).contains("--convert-pdf needs --pdf.");
+        assertThat(run("create", json, "--pdf", pdfA, "--render")).isEqualTo(Cli.USAGE);
+        assertThat(errors()).contains("not both");
+        assertThat(run("create", json, "--render", "--syntax", "ubl")).isEqualTo(Cli.USAGE);
+        assertThat(errors()).contains("A hybrid PDF always carries CII");
+        assertThat(run("create", json, "--language", "de")).isEqualTo(Cli.USAGE);
+        assertThat(errors()).contains("--language and --logo need --render.");
+        assertThat(run("create", json, "--pdf", pdfA, "--logo", pdfA)).isEqualTo(Cli.USAGE);
         assertThat(run("create", cii)).isEqualTo(Cli.USAGE);
         assertThat(errors()).contains("create takes an invoice in the faktur4j JSON format");
         assertThat(run("create", json, "--syntax", "edifact")).isEqualTo(Cli.USAGE);
         assertThat(errors()).contains("Unknown syntax 'edifact'");
         assertThat(run("create", json, "--pdf", pdfA, "--profile", "premium")).isEqualTo(Cli.USAGE);
         assertThat(errors()).contains("Unknown profile 'premium'");
+    }
+
+    @Test
+    void createDrawsTheHybridPdfItself() throws IOException {
+        assertThat(run("create", json, "--render", "--language", "en", "--logo", logo(), "--verify-pdf", "-o",
+                target("hybrid.pdf"))).as(errors()).isEqualTo(Cli.OK);
+
+        byte[] hybrid = written("hybrid.pdf");
+        assertThat(HybridPdfReader.create().extract(hybrid).xml()).isEqualTo(CiiWriter.create().toBytes(INVOICE));
+        assertThat(text(hybrid)).contains("Invoice " + INVOICE.number());
+    }
+
+    // ---- render ----
+
+    @Test
+    void renderDrawsEveryInputFormat() throws IOException {
+        String ubl = file("ubl.xml", UblWriter.create().toBytes(INVOICE));
+        run("embed", pdfA, cii, "-o", target("hybrid.pdf"));
+
+        for (String input : new String[] {json, cii, ubl, target("hybrid.pdf")}) {
+            assertThat(run("render", input, "--language", "DE", "-o", target("rendered.pdf")))
+                    .as(errors()).isEqualTo(Cli.OK);
+            byte[] rendered = written("rendered.pdf");
+            assertThat(PdfAValidator.create().validate(rendered).isCompliant()).isTrue();
+            assertThat(text(rendered)).contains("Rechnung " + INVOICE.number());
+        }
+    }
+
+    @Test
+    void renderCalculatesFirstWhenAsked() throws IOException {
+        String incomplete = file("incomplete.json", InvoiceJsonWriter.create()
+                .toBytes(INVOICE.toBuilder().totals(null).vatBreakdowns(java.util.Collections.emptyList()).build()));
+
+        assertThat(run("render", incomplete, "--language", "en", "-o", target("plain.pdf"))).isEqualTo(Cli.OK);
+        assertThat(text(written("plain.pdf"))).doesNotContain("Amount due");
+        assertThat(run("render", incomplete, "--language", "en", "--calculate", "-o", target("calculated.pdf")))
+                .isEqualTo(Cli.OK);
+        assertThat(text(written("calculated.pdf"))).contains("Amount due");
+    }
+
+    @Test
+    void renderExplainsWhatItCannotUse() throws IOException {
+        assertThat(run("render", json, "--language", "fr")).isEqualTo(Cli.USAGE);
+        assertThat(errors()).contains("Unknown language 'fr': use de or en.");
+        assertThat(run("render", json, "--logo", json)).isEqualTo(Cli.FAILED);
+        assertThat(errors()).contains("The logo");
+        assertThat(run("render", json, "--logo", target("missing.png"))).isEqualTo(Cli.FAILED);
+        assertThat(errors()).contains("does not exist");
+    }
+
+    private String logo() throws IOException {
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(8, 4, BufferedImage.TYPE_INT_RGB), "png", png);
+        return file("logo.png", png.toByteArray());
+    }
+
+    private static String text(byte[] pdf) throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            return new PDFTextStripper().getText(document);
+        }
     }
 
     // ---- embed and extract ----
@@ -208,6 +284,7 @@ class CliTest {
         assertThat(run("validate", json)).isEqualTo(Cli.OK);
         assertThat(output()).isEqualTo("The invoice is valid." + System.lineSeparator());
         assertThat(run("validate", cii)).isEqualTo(Cli.OK);
+        assertThat(run("validate", file("ubl.xml", UblWriter.create().toBytes(INVOICE)))).isEqualTo(Cli.OK);
         run("embed", pdfA, cii, "-o", target("hybrid.pdf"));
         assertThat(run("validate", target("hybrid.pdf"))).isEqualTo(Cli.OK);
     }
@@ -247,6 +324,12 @@ class CliTest {
 
         assertThat(run("convert", json, "--to", "cii")).isEqualTo(Cli.OK);
         assertThat(out.toByteArray()).isEqualTo(written("invoice.xml"));
+
+        String ubl = file("ubl.xml", UblWriter.create().toBytes(INVOICE));
+        assertThat(run("convert", ubl, "--to", "cii")).isEqualTo(Cli.OK);
+        assertThat(out.toByteArray()).isEqualTo(written("invoice.xml"));
+        assertThat(run("convert", ubl, "--to", "json", "-o", target("from-ubl.json"))).isEqualTo(Cli.OK);
+        assertThat(InvoiceJsonReader.create().read(written("from-ubl.json"))).isEqualTo(INVOICE);
     }
 
     @Test
@@ -257,7 +340,7 @@ class CliTest {
 
         String ubl = file("ubl.xml", "<Invoice xmlns=\"urn:x\"/>".getBytes(StandardCharsets.UTF_8));
         assertThat(run("convert", ubl, "--to", "json")).isEqualTo(Cli.FAILED);
-        assertThat(errors()).contains("reading it is not supported yet");
+        assertThat(errors()).contains("the root element is Invoice, not a Cross Industry Invoice and not a UBL");
         String other = file("other.xml", "<Order/>".getBytes(StandardCharsets.UTF_8));
         assertThat(run("convert", other, "--to", "json")).isEqualTo(Cli.FAILED);
         assertThat(errors()).contains("the root element is Order");
