@@ -185,14 +185,14 @@ class En16931CalculatorTest {
     }
 
     @Test
-    void notSubjectToVatHasNoRate() {
+    void notSubjectToVatGetsTheRateZeroInTheBreakdown() {
         Invoice invoice = CALCULATOR.calculate(header()
                 .addLine(line("1", "1", "100", VatCategory.NOT_SUBJECT_TO_VAT, null))
                 .addCharge(documentLevel("10", VatCategory.NOT_SUBJECT_TO_VAT, null))
                 .build());
 
         VatBreakdown breakdown = invoice.vatBreakdowns().get(0);
-        assertThat(breakdown.rate()).isNull();
+        assertThat(breakdown.rate()).isEqualTo(Percentage.ZERO);
         assertThat(breakdown.taxableAmount()).isEqualTo(Amount.of("110"));
         assertThat(breakdown.taxAmount()).isEqualTo(Amount.ZERO);
         assertThat(invoice.totals().sumOfCharges()).isEqualTo(Amount.of("10"));

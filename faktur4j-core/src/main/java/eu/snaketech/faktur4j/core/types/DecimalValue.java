@@ -10,9 +10,12 @@ import java.math.BigDecimal;
  * form chosen by the subclass, so that {@code equals}, {@code hashCode} and {@code compareTo}
  * agree with each other.
  *
+ * <p>The class is public so that code can treat the value types alike; it cannot be subclassed
+ * outside this package.
+ *
  * @param <T> the concrete value type
  */
-abstract class DecimalValue<T extends DecimalValue<T>> implements Comparable<T>, Serializable {
+public abstract class DecimalValue<T extends DecimalValue<T>> implements Comparable<T>, Serializable {
 
     private static final long serialVersionUID = 1L;
 
