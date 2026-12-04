@@ -305,7 +305,7 @@ public final class UblWriter {
         }
         party.add("cac:PartyName").add("cbc:Name", seller.tradingName());
         address(party.add("cac:PostalAddress"), seller.postalAddress());
-        taxScheme(party, seller.vatIdentifier(), "VAT");
+        taxScheme(party, seller.vatIdentifier(), UblNames.VAT_SCHEME);
         taxScheme(party, seller.taxRegistrationIdentifier(), UblNames.TAX_SCHEME);
         XmlElement legal = party.add("cac:PartyLegalEntity");
         legal.add("cbc:RegistrationName", seller.name());
@@ -322,7 +322,7 @@ public final class UblWriter {
         identification(party, buyer.identifier());
         party.add("cac:PartyName").add("cbc:Name", buyer.tradingName());
         address(party.add("cac:PostalAddress"), buyer.postalAddress());
-        taxScheme(party, buyer.vatIdentifier(), "VAT");
+        taxScheme(party, buyer.vatIdentifier(), UblNames.VAT_SCHEME);
         XmlElement legal = party.add("cac:PartyLegalEntity");
         legal.add("cbc:RegistrationName", buyer.name());
         companyId(legal, buyer.legalRegistrationIdentifier());
@@ -352,7 +352,7 @@ public final class UblWriter {
             XmlElement party = root.add("cac:TaxRepresentativeParty");
             party.add("cac:PartyName").add("cbc:Name", representative.name());
             address(party.add("cac:PostalAddress"), representative.postalAddress());
-            taxScheme(party, representative.vatIdentifier(), "VAT");
+            taxScheme(party, representative.vatIdentifier(), UblNames.VAT_SCHEME);
         }
     }
 
@@ -487,7 +487,7 @@ public final class UblWriter {
         element.add("cbc:TaxExemptionReasonCode", exemptionCode);
         element.add("cbc:TaxExemptionReason", exemptionReason);
         if (!element.isEmpty()) {
-            element.add("cac:TaxScheme").add("cbc:ID", "VAT");
+            element.add("cac:TaxScheme").add("cbc:ID", UblNames.VAT_SCHEME);
         }
     }
 
