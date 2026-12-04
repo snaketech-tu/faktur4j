@@ -29,10 +29,16 @@ jobs:
         with:
           # The open-source cache. The default provider is proprietary and has its own terms of use.
           cache-provider: basic
+      # The tests that convert an ordinary PDF to PDF/A need Ghostscript.
+      - name: Install Ghostscript
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ghostscript
       # Compiles for Java 8 and runs the tests, the coverage gate, the Javadoc check,
       # the bytecode version check and the clean-room check.
       - name: Build
         run: ./gradlew build
+      # The sample invoices written by the tests, checked by the official validator for XRechnung.
+      - name: KoSIT validator
+        run: ./gradlew kositValidate
       - name: Reproducible build check
         run: scripts/reproducibility-check.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -42,6 +48,24 @@ jobs:
           path: |
             **/build/reports/
             **/build/test-results/
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # The open-source cache. The default provider is proprietary and has its own terms of use.
+          cache-provider: basic
+      # Builds the image, starts the server and builds a hybrid invoice from an ordinary PDF.
+      - name: Build and try the image
+        run: scripts/docker-smoke-test.sh
 
   test-on-jdk:
     name: Tests on JDK ${{ matrix.jdk }}

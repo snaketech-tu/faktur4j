@@ -6,6 +6,7 @@ assertj = "3.27.7"
 jacoco = "0.8.14"
 pdfbox = "3.0.8"
 verapdf = "1.30.4"
+kosit-validator = "1.5.0"
 
 [libraries]
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
@@ -14,3 +15,4 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
 verapdf-validation = { module = "org.verapdf:validation-model", version.ref = "verapdf" }
+kosit-validator = { module = "de.kosit:validationtool", version.ref = "kosit-validator" }

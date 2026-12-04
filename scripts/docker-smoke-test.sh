@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Builds the Docker image and checks that it works: the REST server answers, and the tool converts
+# an ordinary PDF with Ghostscript, embeds an invoice and produces a valid PDF/A-3 hybrid invoice.
+set -euo pipefail
+shopt -s inherit_errexit
+cd "$(git rev-parse --show-toplevel)"
+
+IMAGE="${IMAGE:-faktur4j:smoke-test}"
+PORT="${PORT:-18080}"
+
+"${GRADLE:-./gradlew}" -q :faktur4j-cli:installDist
+docker build -q -t "$IMAGE" . > /dev/null
+
+work=$(mktemp -d)
+container=""
+cleanup() {
+  if [ -n "$container" ]; then
+    docker rm -f "$container" > /dev/null 2>&1 || true
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+# The container runs as its own user, which has to be able to write the results.
+chmod 777 "$work"
+cp docs/examples/invoice.json "$work/invoice.json"
+
+echo "1. The REST server answers"
+container=$(docker run -d -p "127.0.0.1:$PORT:8080" "$IMAGE")
+for attempt in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:$PORT/health" > "$work/health.json" 2> /dev/null; then
+    break
+  fi
+  if [ "$attempt" = 30 ]; then
+    echo "The server did not answer within 30 seconds." >&2
+    docker logs "$container" >&2
+    exit 1
+  fi
+  sleep 1
+done
+grep -q '"status": "ok"' "$work/health.json"
+
+echo "2. The server turns the example invoice into XML"
+curl -fsS --data-binary "@$work/invoice.json" "http://127.0.0.1:$PORT/v1/invoice/xml" > "$work/invoice.xml"
+grep -q '<rsm:CrossIndustryInvoice' "$work/invoice.xml"
+curl -fsS --data-binary "@$work/invoice.xml" "http://127.0.0.1:$PORT/v1/invoice/validate" | grep -q '"valid": true'
+
+echo "3. The tool converts an ordinary PDF and builds a valid hybrid invoice"
+docker run --rm -v "$work:/work" --entrypoint gs "$IMAGE" -q -dBATCH -dNOPAUSE -sDEVICE=pdfwrite \
+  -sOutputFile=/work/plain.pdf \
+  -c "/Helvetica findfont 12 scalefont setfont 72 720 moveto (Invoice 2026-1002) show showpage"
+docker run --rm -v "$work:/work" "$IMAGE" create /work/invoice.json --pdf /work/plain.pdf --convert-pdf \
+  -o /work/hybrid.pdf
+docker run --rm -v "$work:/work" "$IMAGE" verify-pdf /work/hybrid.pdf
+docker run --rm -v "$work:/work" "$IMAGE" validate /work/hybrid.pdf
+
+echo "4. Without conversion an ordinary PDF is refused"
+if docker run --rm -v "$work:/work" "$IMAGE" create /work/invoice.json --pdf /work/plain.pdf \
+  -o /work/refused.pdf 2> "$work/refused.txt"; then
+  echo "An ordinary PDF was accepted without conversion." >&2
+  exit 1
+fi
+grep -q 'The PDF is not PDF/A' "$work/refused.txt"
+
+echo "The Docker image works."

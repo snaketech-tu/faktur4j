@@ -1,5 +1,6 @@
 plugins {
     id("faktur4j.java-library")
+    id("faktur4j.kosit")
 }
 
 description = "Writes invoices and credit notes in the UBL 2.1 syntax, as used by XRechnung and Peppol. " +

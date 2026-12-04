@@ -1,5 +1,6 @@
 plugins {
     id("faktur4j.java-library")
+    id("faktur4j.kosit")
 }
 
 description = "Reads and writes invoices in the UN/CEFACT Cross Industry Invoice syntax (CII D16B), " +

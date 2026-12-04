@@ -10,6 +10,7 @@ import eu.snaketech.faktur4j.json.InvoiceJsonWriter;
 import eu.snaketech.faktur4j.json.ValidationResultJson;
 import eu.snaketech.faktur4j.pdf.EmbeddedInvoice;
 import eu.snaketech.faktur4j.pdf.HybridPdfReader;
+import eu.snaketech.faktur4j.pdf.NotPdfAException;
 import eu.snaketech.faktur4j.verapdf.PdfAReport;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -115,6 +116,10 @@ final class Cli {
                 }
             }
             return INVALID;
+        } catch (NotPdfAException e) {
+            err.println("Error: " + e.getMessage());
+            err.println("With --convert-pdf the tool converts the PDF with Ghostscript first.");
+            return FAILED;
         } catch (InvoiceFormatException | UncheckedIOException e) {
             err.println("Error: " + e.getMessage());
             return FAILED;

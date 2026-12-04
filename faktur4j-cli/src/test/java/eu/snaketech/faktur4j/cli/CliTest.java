@@ -176,7 +176,8 @@ class CliTest {
 
         assertThat(run("embed", plain, cii, "-o", target("hybrid.pdf"))).isEqualTo(Cli.FAILED);
 
-        assertThat(errors()).contains("The PDF is not PDF/A").contains("Convert it to PDF/A first");
+        assertThat(errors()).contains("The PDF is not PDF/A").contains("Convert it to PDF/A first")
+                .contains("With --convert-pdf the tool converts the PDF with Ghostscript first.");
         assertThat(directory.resolve("hybrid.pdf")).doesNotExist();
     }
 
