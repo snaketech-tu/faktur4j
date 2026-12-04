@@ -1,5 +1,6 @@
 plugins {
     id("faktur4j.java-library")
+    id("faktur4j.publish")
 }
 
 description = "The faktur4j JSON invoice format: a versioned JSON form of the EN16931 invoice model, " +

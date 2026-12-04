@@ -36,6 +36,9 @@ jobs:
       # the bytecode version check and the clean-room check.
       - name: Build
         run: ./gradlew build
+      # What a release would upload to Maven Central: POM metadata, sources, Javadoc and checksums.
+      - name: Release bundle check
+        run: ./gradlew centralBundle -Pversion=0.0.0-ci
       # The sample invoices written by the tests, checked by the official validator for XRechnung.
       - name: KoSIT validator
         run: ./gradlew kositValidate

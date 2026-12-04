@@ -1,5 +1,6 @@
 plugins {
     `java-platform`
+    id("faktur4j.publish")
 }
 
 description = "Aligns the versions of all faktur4j modules."

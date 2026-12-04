@@ -1,5 +1,6 @@
 plugins {
     id("faktur4j.java-library")
+    id("faktur4j.publish")
     id("faktur4j.kosit")
 }
 
