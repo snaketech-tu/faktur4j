@@ -3,8 +3,8 @@ plugins {
     `java-test-fixtures`
 }
 
-description = "Embeds invoice XML in PDF/A files and reads it back: the hybrid invoices of ZUGFeRD " +
-    "and Factur-X. Built on Apache PDFBox."
+description = "Renders invoices as PDF/A-3, embeds invoice XML in PDF/A files and reads it back: the hybrid " +
+    "invoices of ZUGFeRD and Factur-X. Built on Apache PDFBox."
 
 dependencies {
     api(project(":faktur4j-core"))

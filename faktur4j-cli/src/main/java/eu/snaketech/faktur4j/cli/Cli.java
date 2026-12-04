@@ -48,9 +48,13 @@ final class Cli {
             "",
             "Commands:",
             "  create <invoice.json>      Write an invoice in the faktur4j JSON format as XML,",
-            "                             or as a hybrid PDF with --pdf.",
+            "                             or as a hybrid PDF with --pdf or --render.",
             "      --syntax cii|ubl       The XML syntax (default: cii).",
             "      --pdf <file>           The PDF/A file to embed the invoice in.",
+            "      --render               Draw the visible invoice and embed the invoice in it.",
+            "      --language de|en       The language of the drawn invoice (default: from the",
+            "                             country of the seller).",
+            "      --logo <file>          A PNG or JPEG image for the letterhead of the drawn invoice.",
             "      --profile <name>       The profile of the hybrid PDF (default: from the invoice).",
             "      --calculate            Calculate line amounts, VAT breakdown and totals first.",
             "      --no-validate          Write the invoice even if it breaks business rules.",
@@ -60,12 +64,17 @@ final class Cli {
             "  embed <file.pdf> <invoice.xml>   Embed existing CII XML in a PDF/A file.",
             "      --profile, --convert-pdf, --verify-pdf   As for create.",
             "  extract <hybrid.pdf>       Write the XML embedded in a hybrid PDF.",
-            "  validate <file>            Check the business rules of an invoice (JSON, CII XML",
-            "                             or hybrid PDF). Exit code 1 if it breaks rules.",
+            "  render <file>              Draw an invoice (JSON, CII or UBL XML, or hybrid PDF) as",
+            "                             a PDF/A-3 file without embedded XML.",
+            "      --language, --logo     As for create.",
+            "      --calculate            Calculate first.",
+            "  validate <file>            Check the business rules of an invoice (JSON, CII or UBL",
+            "                             XML, or hybrid PDF). Exit code 1 if it breaks rules.",
             "      --rules auto|en16931|xrechnung",
             "      --calculate            Calculate before checking.",
             "      --json                 Print the result as JSON.",
-            "  convert <file> --to json|cii|ubl   Convert an invoice (JSON, CII XML or hybrid PDF).",
+            "  convert <file> --to json|cii|ubl   Convert an invoice (JSON, CII or UBL XML, or",
+            "                             hybrid PDF).",
             "      --calculate            Calculate first.",
             "  verify-pdf <file.pdf>      Check a PDF against PDF/A with veraPDF.",
             "  schema                     Write the JSON Schema of the invoice format.",
@@ -137,6 +146,8 @@ final class Cli {
                 return embed(rest);
             case "extract":
                 return extract(rest);
+            case "render":
+                return render(rest);
             case "validate":
                 return validate(rest);
             case "convert":
@@ -165,17 +176,28 @@ final class Cli {
 
     private int create(List<String> rest) {
         Arguments arguments = arguments(rest, 1,
-                set("--output", "--syntax", "--pdf", "--profile", "--rules"),
-                set("--calculate", "--no-validate", "--convert-pdf", "--verify-pdf"));
+                set("--output", "--syntax", "--pdf", "--profile", "--rules", "--language", "--logo"),
+                set("--calculate", "--no-validate", "--convert-pdf", "--verify-pdf", "--render"));
         String syntax = arguments.value("--syntax");
         String pdf = arguments.value("--pdf");
-        if (pdf != null && syntax != null && !"cii".equalsIgnoreCase(syntax)) {
-            throw new UsageException("A hybrid PDF always carries CII; --pdf cannot be combined with --syntax "
-                    + syntax + ".");
+        boolean render = arguments.flag("--render");
+        boolean hybrid = pdf != null || render;
+        if (pdf != null && render) {
+            throw new UsageException("Give either --pdf with a finished PDF or --render to have the invoice "
+                    + "drawn, not both.");
         }
-        if (pdf == null && (arguments.flag("--convert-pdf") || arguments.flag("--verify-pdf")
-                || arguments.value("--profile") != null)) {
-            throw new UsageException("--profile, --convert-pdf and --verify-pdf need --pdf.");
+        if (hybrid && syntax != null && !"cii".equalsIgnoreCase(syntax)) {
+            throw new UsageException("A hybrid PDF always carries CII; --pdf and --render cannot be combined "
+                    + "with --syntax " + syntax + ".");
+        }
+        if (!hybrid && (arguments.flag("--verify-pdf") || arguments.value("--profile") != null)) {
+            throw new UsageException("--profile and --verify-pdf need --pdf or --render.");
+        }
+        if (pdf == null && arguments.flag("--convert-pdf")) {
+            throw new UsageException("--convert-pdf needs --pdf.");
+        }
+        if (!render && (arguments.value("--language") != null || arguments.value("--logo") != null)) {
+            throw new UsageException("--language and --logo need --render.");
         }
         byte[] input = read(arguments.positional().get(0));
         if (Documents.kind(input) != Documents.Kind.JSON) {
@@ -185,13 +207,28 @@ final class Cli {
         Invoice invoice = Documents.prepare(Documents.read(input), arguments.flag("--calculate"),
                 !arguments.flag("--no-validate"), arguments.value("--rules"));
         byte[] xml = Documents.xml(invoice, syntax);
-        if (pdf == null) {
+        if (!hybrid) {
             write(arguments, xml);
         } else {
-            write(arguments, Documents.hybrid(read(pdf), xml, Documents.profile(arguments.value("--profile")),
+            byte[] visible = render ? Documents.render(invoice, arguments.value("--language"), logo(arguments))
+                    : read(pdf);
+            write(arguments, Documents.hybrid(visible, xml, Documents.profile(arguments.value("--profile")),
                     arguments.flag("--convert-pdf"), arguments.flag("--verify-pdf")));
         }
         return OK;
+    }
+
+    private int render(List<String> rest) {
+        Arguments arguments = arguments(rest, 1, set("--output", "--language", "--logo"), set("--calculate"));
+        Invoice invoice = Documents.prepare(Documents.read(read(arguments.positional().get(0))),
+                arguments.flag("--calculate"), false, null);
+        write(arguments, Documents.render(invoice, arguments.value("--language"), logo(arguments)));
+        return OK;
+    }
+
+    private byte[] logo(Arguments arguments) {
+        String file = arguments.value("--logo");
+        return file == null ? null : read(file);
     }
 
     private int embed(List<String> rest) {

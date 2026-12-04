@@ -19,6 +19,8 @@ final class UblNames {
     static final String OBJECT_TYPE = "130";
     /** UNTDID 1001 code that marks the project reference (BT-11) of a credit note. */
     static final String PROJECT_TYPE = "50";
+    /** Tax scheme of a VAT identifier (BT-31, BT-48, BT-63) and of the VAT categories. */
+    static final String VAT_SCHEME = "VAT";
     /** Tax scheme of a tax registration identifier that is not a VAT identifier (BT-32). */
     static final String TAX_SCHEME = "FC";
     /** Scheme that marks a bank assigned creditor identifier (BT-90) among party identifiers. */

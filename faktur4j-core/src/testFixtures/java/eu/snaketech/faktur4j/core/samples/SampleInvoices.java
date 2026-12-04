@@ -84,7 +84,7 @@ public final class SampleInvoices {
     public static Invoice mixedRates() {
         Invoice.Builder invoice = header("2026-1002")
                 .paymentDueDate(LocalDate.of(2027, 1, 3))
-                .paymentTerms("Zahlbar innerhalb von 30 Tagen ohne Abzug.")
+                .paymentTerms("#SKONTO#TAGE=14#PROZENT=2.00#\nZahlbar innerhalb von 30 Tagen ohne Abzug.\n")
                 .projectReference("PRJ-7")
                 .contractReference("V-2026-15")
                 .purchaseOrderReference("PO-4711")

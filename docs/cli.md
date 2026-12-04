@@ -1,6 +1,6 @@
 # The command line tool
 
-`faktur4j` creates, embeds, extracts, validates and converts invoices from a shell, so that a program in any language can produce e-invoices by starting it. The same functions are available over HTTP, see [rest-api.md](rest-api.md).
+`faktur4j` creates, renders, embeds, extracts, validates and converts invoices from a shell, so that a program in any language can produce e-invoices by starting it. The same functions are available over HTTP, see [rest-api.md](rest-api.md).
 
 ## Getting it
 
@@ -36,6 +36,9 @@ faktur4j create invoice.json --calculate -o invoice.xml
 
 # A hybrid PDF (ZUGFeRD, Factur-X) from a PDF/A file
 faktur4j create invoice.json --pdf visual.pdf -o invoice.pdf
+
+# A hybrid PDF whose visible invoice the tool draws itself
+faktur4j create invoice.json --render --logo logo.png -o invoice.pdf
 ```
 
 | Option | Meaning |
@@ -45,8 +48,11 @@ faktur4j create invoice.json --pdf visual.pdf -o invoice.pdf
 | `--rules auto\|en16931\|xrechnung` | The business rules to check. Default `auto`: XRechnung if the invoice names it as its specification, EN16931 otherwise. |
 | `--no-validate` | Write the invoice even if it breaks business rules. |
 | `--pdf <file>` | Embed the invoice in this PDF/A file and write a hybrid PDF. |
+| `--render` | Draw the visible invoice from the invoice data, embed the invoice in it and write a hybrid PDF. Instead of `--pdf`. |
+| `--language de\|en` | With `--render`: the language of the drawn invoice. Default: German for a seller in Germany, Austria, Switzerland or Liechtenstein, English otherwise. |
+| `--logo <file>` | With `--render`: a PNG or JPEG image for the letterhead. |
 | `--profile <name>` | The profile of the hybrid PDF: `minimum`, `basic-wl`, `basic`, `en16931`, `extended` or `xrechnung`. Default: found from the specification identifier of the invoice. |
-| `--convert-pdf` | If the PDF is not PDF/A, convert it with Ghostscript first. The result is always checked with veraPDF. |
+| `--convert-pdf` | With `--pdf`: if the PDF is not PDF/A, convert it with Ghostscript first. The result is always checked with veraPDF. |
 | `--verify-pdf` | Check the hybrid PDF with veraPDF. |
 
 The invoice is checked before it is written. If it breaks a rule, nothing is written, the broken rules are listed and the exit code is 1.
@@ -69,9 +75,20 @@ Writes the XML that is embedded in a hybrid PDF.
 faktur4j extract invoice.pdf -o invoice.xml
 ```
 
+### render
+
+Draws an invoice as a PDF/A-3 file without embedded XML: a copy to look at or to print. The input can be JSON, CII or UBL XML, or a hybrid PDF.
+
+```shell
+faktur4j render invoice.xml -o invoice.pdf
+faktur4j render invoice.json --language en --logo logo.png -o invoice.pdf
+```
+
+Takes `--language` and `--logo` like `create`, and `--calculate`. The invoice is drawn as it is; its business rules are not checked. For a hybrid PDF use `create --render`.
+
 ### validate
 
-Checks the business rules of an invoice. The input can be JSON, CII XML or a hybrid PDF.
+Checks the business rules of an invoice. The input can be JSON, CII or UBL XML, or a hybrid PDF.
 
 ```shell
 faktur4j validate invoice.pdf
@@ -80,18 +97,19 @@ faktur4j validate invoice.json --json
 
 The exit code is 0 for a valid invoice and 1 for one that breaks rules. `--json` prints the result as JSON, `--rules` and `--calculate` work as for `create`.
 
-The rules are those of this library: the EN16931 business rules, the code lists and the XRechnung rules. They are not the official schematron. For a formal check, for example before an invoice goes to a public authority, use the KoSIT validator.
+The rules are those of this library: the EN16931 business rules, the code lists and the XRechnung rules. A warning, for example for a telephone number that does not look like one, leaves the invoice valid. The rules are not the official schematron. For a formal check, for example before an invoice goes to a public authority, use the KoSIT validator.
 
 ### convert
 
-Converts an invoice from JSON, CII XML or a hybrid PDF to another form, without checking it.
+Converts an invoice from JSON, CII or UBL XML, or a hybrid PDF to another form, without checking it.
 
 ```shell
 faktur4j convert invoice.xml --to json -o invoice.json
 faktur4j convert invoice.pdf --to ubl -o invoice.xml
+faktur4j convert ubl-invoice.xml --to cii -o invoice.xml
 ```
 
-`--to` is `json`, `cii` or `ubl`. UBL can be written but not read.
+`--to` is `json`, `cii` or `ubl`.
 
 ### verify-pdf
 
@@ -126,7 +144,7 @@ Messages go to standard error, results to standard output.
 
 ## PDF/A
 
-A hybrid invoice has to be PDF/A-3. The tool makes one from a file that is PDF/A already (part 1, 2 or 3): most invoicing and office programs can export PDF/A, and that export gives the best result.
+A hybrid invoice has to be PDF/A-3. With `--render` the tool draws one itself. With `--pdf` it makes one from a file that is PDF/A already (part 1, 2 or 3): most invoicing and office programs can export PDF/A, and that export gives the best result.
 
 For a PDF that is not PDF/A, `--convert-pdf` runs Ghostscript, which has to be installed (it is part of the Docker image). The environment variable `FAKTUR4J_GS` names the program if it is not `gs`. Ghostscript rewrites the file, embeds the fonts and adds a colour profile. This works for ordinary documents but not for every file, so the result is always checked with veraPDF and the tool fails rather than write a hybrid invoice that is not valid.
 

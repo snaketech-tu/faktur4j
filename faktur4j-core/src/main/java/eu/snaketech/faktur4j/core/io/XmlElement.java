@@ -293,9 +293,25 @@ public final class XmlElement {
         return true;
     }
 
-    /** Returns the text exactly as set, for the writer. */
-    String rawText() {
+    /**
+     * Returns the text exactly as it is in the document, with its white space, for the few terms
+     * in which white space has a meaning, such as the line breaks of the payment terms (BT-20).
+     *
+     * @return the text, or {@code null} if there is none
+     */
+    public String rawText() {
         return text;
+    }
+
+    /**
+     * Returns the text exactly as it is in the document, unless it holds only white space.
+     *
+     * @param path the local names from a child of this element downwards
+     * @return the text with its white space, or {@code null} if the element is missing or blank
+     */
+    public String rawTextAt(String... path) {
+        XmlElement element = find(path);
+        return element == null || element.text() == null ? null : element.text;
     }
 
     /**

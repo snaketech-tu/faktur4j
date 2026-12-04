@@ -18,7 +18,7 @@
     "schemeId": "AAK"
   },
   "buyerAccountingReference": "KST-4000",
-  "paymentTerms": "Zahlbar innerhalb von 30 Tagen ohne Abzug.",
+  "paymentTerms": "#SKONTO#TAGE=14#PROZENT=2.00#\nZahlbar innerhalb von 30 Tagen ohne Abzug.\n",
   "notes": [
     {
       "text": "Es gelten unsere allgemeinen Geschäftsbedingungen.",

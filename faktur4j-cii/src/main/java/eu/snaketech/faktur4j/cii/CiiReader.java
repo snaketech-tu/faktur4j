@@ -3,6 +3,7 @@ package eu.snaketech.faktur4j.cii;
 import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import eu.snaketech.faktur4j.core.io.XmlElement;
 import eu.snaketech.faktur4j.core.io.XmlIo;
+import eu.snaketech.faktur4j.core.io.XmlValues;
 import eu.snaketech.faktur4j.core.model.AdditionalDocument;
 import eu.snaketech.faktur4j.core.model.Attachment;
 import eu.snaketech.faktur4j.core.model.Buyer;
@@ -47,12 +48,9 @@ import java.io.UncheckedIOException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
-import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
-import java.util.function.Supplier;
-import java.util.regex.Pattern;
 
 /**
  * Reads a Cross Industry Invoice (CII D16B) into the invoice model, following CEN/TS 16931-3-3.
@@ -63,13 +61,15 @@ import java.util.regex.Pattern;
  * {@link eu.snaketech.faktur4j.core.rules.BusinessRules} report what is missing. Only a value that
  * the model cannot hold, such as an amount that is not a number, stops the reading.
  *
+ * <p>Texts are read without the white space around them. The payment terms (BT-20) are the
+ * exception and are read exactly as written, because XRechnung gives their line breaks a meaning.
+ *
  * <p>Input is treated as untrusted, see {@link XmlIo}. Instances are immutable and thread-safe.
  */
 public final class CiiReader {
 
     private static final CiiReader INSTANCE = new CiiReader();
     private static final DateTimeFormatter BASIC_DATE = DateTimeFormatter.BASIC_ISO_DATE;
-    private static final Pattern WHITE_SPACE = Pattern.compile("\\s+");
 
     private CiiReader() {
     }
@@ -333,18 +333,12 @@ public final class CiiReader {
     }
 
     private static Attachment attachment(XmlElement binary) {
-        if (binary == null || binary.text() == null) {
+        byte[] content = XmlValues.base64(binary);
+        if (content == null) {
             return null;
         }
-        byte[] content;
-        try {
-            // XML allows white space inside Base64; anything else is an error, not something to skip.
-            content = Base64.getDecoder().decode(WHITE_SPACE.matcher(binary.text()).replaceAll(""));
-        } catch (IllegalArgumentException e) {
-            throw new InvoiceFormatException("The attached document in " + binary + " is not valid Base64.", e);
-        }
         String mime = binary.attribute("mimeCode");
-        return convert(binary, () -> Attachment.of(content, mime == null ? null : MimeCode.of(mime),
+        return XmlValues.convert(binary, () -> Attachment.of(content, mime == null ? null : MimeCode.of(mime),
                 binary.attribute("filename")));
     }
 
@@ -484,7 +478,8 @@ public final class CiiReader {
         XmlElement terms = settlement.child("SpecifiedTradePaymentTerms");
         invoice.paymentInstructions(payment(settlement, terms));
         if (terms != null) {
-            invoice.paymentTerms(terms.textAt("Description"));
+            // Line breaks have a meaning in the payment terms of an XRechnung (BR-DE-18).
+            invoice.paymentTerms(terms.rawTextAt("Description"));
             invoice.paymentDueDate(date(terms.child("DueDateDateTime")));
         }
         for (XmlElement tax : settlement.children("ApplicableTradeTax")) {
@@ -644,18 +639,6 @@ public final class CiiReader {
     }
 
     private static <T> T value(XmlElement element, Function<String, T> parser) {
-        if (element == null || element.text() == null) {
-            return null;
-        }
-        String text = element.text();
-        return convert(element, () -> parser.apply(text));
-    }
-
-    private static <T> T convert(XmlElement element, Supplier<T> conversion) {
-        try {
-            return conversion.get();
-        } catch (IllegalArgumentException | NullPointerException e) {
-            throw new InvoiceFormatException("The value of " + element + " cannot be read: " + e.getMessage(), e);
-        }
+        return XmlValues.value(element, parser);
     }
 }

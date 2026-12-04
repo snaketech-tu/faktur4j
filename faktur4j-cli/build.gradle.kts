@@ -3,8 +3,8 @@ plugins {
     application
 }
 
-description = "The faktur4j command line tool and REST server: creates, embeds, extracts, validates " +
-    "and converts invoices without writing Java."
+description = "The faktur4j command line tool and REST server: creates, renders, embeds, extracts, " +
+    "validates and converts invoices without writing Java."
 
 dependencies {
     implementation(project(":faktur4j-core"))
@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":faktur4j-pdf"))
     implementation(project(":faktur4j-verapdf"))
 
+    testImplementation(libs.pdfbox)
     testImplementation(testFixtures(project(":faktur4j-core")))
     testImplementation(testFixtures(project(":faktur4j-pdf")))
 }

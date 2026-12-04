@@ -14,6 +14,8 @@ import eu.snaketech.faktur4j.pdf.HybridPdfReader;
 import eu.snaketech.faktur4j.pdf.HybridPdfWriter;
 import eu.snaketech.faktur4j.pdf.HybridProfile;
 import eu.snaketech.faktur4j.pdf.NotPdfAException;
+import eu.snaketech.faktur4j.pdf.render.InvoiceRenderer;
+import eu.snaketech.faktur4j.ubl.UblReader;
 import eu.snaketech.faktur4j.ubl.UblWriter;
 import eu.snaketech.faktur4j.verapdf.PdfAReport;
 import eu.snaketech.faktur4j.verapdf.PdfAValidator;
@@ -55,8 +57,8 @@ final class Documents {
     }
 
     /**
-     * Reads an invoice from the faktur4j JSON format, from Cross Industry Invoice XML or from a
-     * hybrid PDF.
+     * Reads an invoice from the faktur4j JSON format, from Cross Industry Invoice or UBL XML, or
+     * from a hybrid PDF.
      */
     static Invoice read(byte[] data) {
         switch (kind(data)) {
@@ -74,12 +76,11 @@ final class Documents {
         if (CiiReader.isCii(root)) {
             return CiiReader.create().read(root);
         }
-        if ("Invoice".equals(root.localName()) || "CreditNote".equals(root.localName())) {
-            throw new InvoiceFormatException("The input is a UBL document. UBL can be written, but reading it is "
-                    + "not supported yet.");
+        if (UblReader.isUbl(root)) {
+            return UblReader.create().read(root);
         }
         throw new InvoiceFormatException("The XML is not an invoice this tool reads: the root element is "
-                + root.localName() + ", not CrossIndustryInvoice.");
+                + root.localName() + ", not a Cross Industry Invoice and not a UBL invoice or credit note.");
     }
 
     /** Calculates the totals if asked to, and checks the business rules if asked to. */
@@ -154,6 +155,32 @@ final class Documents {
         }
         throw new UsageException("Unknown profile '" + name
                 + "': use minimum, basic-wl, basic, en16931, extended or xrechnung.");
+    }
+
+    /**
+     * Draws the visible invoice as a PDF/A-3 file.
+     *
+     * @param language {@code de} or {@code en}, or {@code null} for the language that fits the
+     *        country of the seller
+     * @param logo a PNG or JPEG image for the letterhead, or {@code null}
+     */
+    static byte[] render(Invoice invoice, String language, byte[] logo) {
+        InvoiceRenderer renderer = InvoiceRenderer.create();
+        if (language != null) {
+            String name = language.trim().toLowerCase(Locale.ROOT);
+            if (!name.equals("de") && !name.equals("en")) {
+                throw new UsageException("Unknown language '" + language + "': use de or en.");
+            }
+            renderer = renderer.locale(name.equals("de") ? Locale.GERMANY : Locale.UK);
+        }
+        if (logo != null) {
+            try {
+                renderer = renderer.logo(logo);
+            } catch (IllegalArgumentException e) {
+                throw new InvoiceFormatException(e.getMessage(), e);
+            }
+        }
+        return renderer.render(invoice);
     }
 
     /**
