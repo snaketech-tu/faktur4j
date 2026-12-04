@@ -62,10 +62,12 @@ public final class BusinessRules {
      * Returns the business rules of XRechnung 3.0: all rules of EN16931-1 and the rules of the
      * German CIUS (BR-DE).
      *
-     * <p>Of the BR-DE rules, three are not checked: the format of cash discount terms (BR-DE-18)
-     * and the form of the telephone number and the email address of the seller contact (BR-DE-27,
-     * BR-DE-28). The rules on IBANs (BR-DE-19, BR-DE-20), on corrected invoices (BR-DE-26) and
-     * on the delivery date (BR-DE-TMP-32) give warnings, as in the official artefacts.
+     * <p>The rules on the invoice type code (BR-DE-17), on IBANs (BR-DE-19, BR-DE-20), on the
+     * specification identifier (BR-DE-21), on corrected invoices (BR-DE-26), on the form of the
+     * telephone number and the email address of the seller contact (BR-DE-27, BR-DE-28) and on
+     * the delivery date (BR-DE-TMP-32) give warnings, as in the official artefacts; an invoice
+     * with warnings only is valid. The cash discount rule (BR-DE-18) looks at the payment terms
+     * (BT-20) as they are, including their line breaks.
      *
      * @return the shared instance
      */

@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** The rules that XRechnung 3.0 adds to EN16931 (BR-DE and the recommendation BR-DE-TMP-32). */
@@ -40,6 +41,18 @@ final class XRechnungRules {
             new HashSet<>(Arrays.asList("S", "Z", "E", "AE", "K", "G", "L", "M"));
     private static final BigInteger NINETY_SEVEN = BigInteger.valueOf(97);
     private static final Pattern IBAN_FORM = Pattern.compile("[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}");
+    private static final Pattern LINE_BREAK = Pattern.compile("\r?\n");
+    /** The white space of XML, which is what the official rules mean by white space. */
+    private static final Pattern XML_SPACE = Pattern.compile("[ \t\r\n]+");
+    /** A cash discount line of the payment terms (BT-20), as XRechnung defines it. */
+    private static final Pattern CASH_DISCOUNT = Pattern.compile(
+            "#SKONTO#TAGE=[0-9]+#PROZENT=[0-9]+\\.[0-9]{2}(#BASISBETRAG=-?[0-9]+\\.[0-9]{2})?#");
+    /** Anything between two # characters on one line. */
+    private static final Pattern STRUCTURED_PART = Pattern.compile("#[^\n]+#");
+    private static final Pattern STARTS_WITH_LINE_BREAK = Pattern.compile("[ \t\r\n]*\n");
+    /** An email address as BR-DE-28 wants it, after white space is normalised. */
+    private static final Pattern EMAIL = Pattern.compile("[^@ ]+@([^@. ]+\\.)+[^@. ]+");
+    private static final int TELEPHONE_DIGITS = 3;
 
     private XRechnungRules() {
     }
@@ -49,15 +62,15 @@ final class XRechnungRules {
                 : invoice.processControl().specificationIdentifier();
         if (!Specification.XRECHNUNG_3_0.equals(specification)
                 && !Specification.XRECHNUNG_3_0_EXTENSION.equals(specification)) {
-            findings.error("BR-DE-21", "BG-2/BT-24", "The specification identifier must be that of XRechnung 3.0: "
-                    + Specification.XRECHNUNG_3_0);
+            findings.warning("BR-DE-21", "BG-2/BT-24", "The specification identifier should be that of XRechnung "
+                    + "3.0: " + Specification.XRECHNUNG_3_0);
         }
         if (blank(invoice.buyerReference())) {
             findings.error("BR-DE-15", "BT-10", "The buyer reference (in Germany the Leitweg-ID) must be given.");
         }
         if (!blank(invoice.typeCode()) && !TYPE_CODES.contains(invoice.typeCode())) {
-            findings.error("BR-DE-17", "BT-3", "The invoice type code must be one of 326, 380, 384, 389, 381, 875, "
-                    + "876 and 877.");
+            findings.warning("BR-DE-17", "BT-3", "The invoice type code should be one of 326, 380, 384, 389, 381, "
+                    + "875, 876 and 877.");
         }
         if ("384".equals(invoice.typeCode()) && invoice.precedingInvoices().isEmpty()) {
             findings.warning("BR-DE-26", "BG-3", "A corrected invoice (type code 384) should refer to the "
@@ -70,6 +83,7 @@ final class XRechnungRules {
                     "BR-DE-11", "deliver to", findings);
         }
         payment(invoice.paymentInstructions(), findings);
+        cashDiscount(invoice.paymentTerms(), findings);
         List<VatBreakdown> breakdowns = invoice.vatBreakdowns();
         for (int i = 0; i < breakdowns.size(); i++) {
             if (breakdowns.get(i).rate() == null) {
@@ -107,11 +121,20 @@ final class XRechnungRules {
             if (blank(contact.contactPoint())) {
                 findings.error("BR-DE-5", "BG-4/BG-6/BT-41", "The seller contact point must be given.");
             }
+            // The official rules on the form also fire for a missing value; here the missing value
+            // is reported once, by the rule that asks for it.
             if (blank(contact.telephone())) {
                 findings.error("BR-DE-6", "BG-4/BG-6/BT-42", "The seller contact telephone number must be given.");
+            } else if (!hasTelephoneForm(contact.telephone())) {
+                findings.warning("BR-DE-27", "BG-4/BG-6/BT-42", "The seller contact telephone number should hold "
+                        + "at least three digits.");
             }
             if (blank(contact.email())) {
                 findings.error("BR-DE-7", "BG-4/BG-6/BT-43", "The seller contact email address must be given.");
+            } else if (!hasEmailForm(contact.email())) {
+                findings.warning("BR-DE-28", "BG-4/BG-6/BT-43", "The seller contact email address should hold "
+                        + "exactly one @ with text on both sides, no white space, and a dot after the @ that is "
+                        + "neither next to the @ nor at the end.");
             }
         }
         if (seller != null && seller.postalAddress() != null) {
@@ -211,6 +234,67 @@ final class XRechnungRules {
                 }
             }
         }
+    }
+
+    /**
+     * Checks the cash discount lines of the payment terms (BR-DE-18). Every line that starts with
+     * {@code #} has to be a cash discount line, and a line break has to follow the last one.
+     */
+    private static void cashDiscount(String terms, Findings findings) {
+        if (terms == null) {
+            return;
+        }
+        boolean structured = false;
+        for (String line : LINE_BREAK.split(terms, -1)) {
+            String normalized = normalizeSpace(line);
+            if (!normalized.startsWith("#")) {
+                continue;
+            }
+            structured = true;
+            if (!CASH_DISCOUNT.matcher(normalized).matches()) {
+                findings.error("BR-DE-18", "BT-20", "A line of the payment terms that starts with # must be a "
+                        + "cash discount of the form #SKONTO#TAGE=14#PROZENT=2.00# or "
+                        + "#SKONTO#TAGE=14#PROZENT=2.00#BASISBETRAG=100.00#, in capital letters and without white "
+                        + "space; this line is not: " + normalized);
+                return;
+            }
+        }
+        if (!structured) {
+            return;
+        }
+        int end = 0;
+        Matcher part = STRUCTURED_PART.matcher(terms);
+        while (part.find()) {
+            end = part.end();
+        }
+        if (!STARTS_WITH_LINE_BREAK.matcher(terms).region(end, terms.length()).lookingAt()) {
+            findings.error("BR-DE-18", "BT-20", "A line break must follow the last cash discount line of the "
+                    + "payment terms.");
+        }
+    }
+
+    /** At least three digits anywhere in the text. */
+    static boolean hasTelephoneForm(String text) {
+        int digits = 0;
+        for (int i = 0; i < text.length() && digits < TELEPHONE_DIGITS; i++) {
+            char c = text.charAt(i);
+            if (c >= '0' && c <= '9') {
+                digits++;
+            }
+        }
+        return digits >= TELEPHONE_DIGITS;
+    }
+
+    static boolean hasEmailForm(String text) {
+        return EMAIL.matcher(normalizeSpace(text)).matches();
+    }
+
+    /** Removes white space at both ends and makes every other run of white space one space. */
+    private static String normalizeSpace(String text) {
+        String collapsed = XML_SPACE.matcher(text).replaceAll(" ");
+        int start = collapsed.startsWith(" ") ? 1 : 0;
+        int end = collapsed.endsWith(" ") && collapsed.length() > start ? collapsed.length() - 1 : collapsed.length();
+        return collapsed.substring(start, end);
     }
 
     private static void group(boolean present, boolean othersPresent, String rule, String group, String what,

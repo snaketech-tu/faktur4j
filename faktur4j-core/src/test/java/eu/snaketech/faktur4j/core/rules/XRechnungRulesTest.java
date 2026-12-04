@@ -86,14 +86,74 @@ class XRechnungRulesTest {
     @Test
     void theHeaderMustFollowXRechnung() {
         assertThat(broken(VALID.toBuilder().processControl(ProcessControl.of(Specification.EN16931)).build()))
-                .containsExactly("BR-DE-21");
-        assertThat(broken(VALID.toBuilder().processControl(null).build())).containsExactly("BR-DE-21");
+                .containsExactly("BR-DE-21?");
+        assertThat(broken(VALID.toBuilder().processControl(null).build())).containsExactly("BR-DE-21?");
         assertThat(broken(VALID.toBuilder()
                 .processControl(ProcessControl.of(Specification.XRECHNUNG_3_0_EXTENSION)).build())).isEmpty();
         assertThat(broken(VALID.toBuilder().buyerReference(" ").build())).containsExactly("BR-DE-15");
-        assertThat(broken(VALID.toBuilder().typeCode("386").build())).containsExactly("BR-DE-17");
+        assertThat(broken(VALID.toBuilder().typeCode("386").build())).containsExactly("BR-DE-17?");
         assertThat(broken(VALID.toBuilder().typeCode(null).build())).isEmpty();
         assertThat(broken(VALID.toBuilder().typeCode("384").build())).containsExactly("BR-DE-26?");
+    }
+
+    @Test
+    void cashDiscountLinesMustHaveTheirForm() {
+        String[] valid = {
+            "30 Tage netto",
+            "#SKONTO#TAGE=14#PROZENT=2.00#\n",
+            "#SKONTO#TAGE=14#PROZENT=2.00#\r\n",
+            "#SKONTO#TAGE=7#PROZENT=3.00#\n#SKONTO#TAGE=14#PROZENT=2.25#BASISBETRAG=-1000.00#\n30 Tage netto",
+            "Zahlbar in 30 Tagen\n  #SKONTO#TAGE=14#PROZENT=2.00#  \nDanke",
+            "#SKONTO#TAGE=14#PROZENT=2.00# \t\n",
+            "Rabatt #1 gilt nicht",
+            "",
+        };
+        String[] broken = {
+            "#SKONTO#TAGE=14#PROZENT=2.00#",
+            "#SKONTO#TAGE=14#PROZENT=2.00# netto 30 Tage\n",
+            "#SKONTO#TAGE=14#PROZENT=2#\n",
+            "#SKONTO#TAGE=14#PROZENT=2,00#\n",
+            "#SKONTO#TAGE=14#PROZENT=+2.00#\n",
+            "#skonto#TAGE=14#PROZENT=2.00#\n",
+            "#SKONTO#TAGE=14 #PROZENT=2.00#\n",
+            "#SKONTO#PROZENT=2.00#TAGE=14#\n",
+            "#SKONTO#TAGE=14#PROZENT=2.00#BASISBETRAG=100#\n",
+            "#VERZUG#TAGE=14#PROZENT=2.00#\n",
+            "#SKONTO#TAGE=14#PROZENT=2.00#\n#SKONTO#TAGE=30#PROZENT=1.00#",
+            "#SKONTO#TAGE=14#PROZENT=2.00#\nSiehe #AGB# Abschnitt 3",
+            "#\n",
+        };
+        for (String terms : valid) {
+            assertThat(broken(VALID.toBuilder().paymentTerms(terms).build())).as(terms).isEmpty();
+        }
+        for (String terms : broken) {
+            assertThat(broken(VALID.toBuilder().paymentTerms(terms).build())).as(terms).containsExactly("BR-DE-18");
+        }
+        assertThat(broken(VALID.toBuilder().paymentTerms(null).build())).isEmpty();
+    }
+
+    @Test
+    void theSellerContactShouldHaveAUsableTelephoneNumberAndEmailAddress() {
+        Seller seller = VALID.seller();
+        for (String telephone : new String[] {"+49 30 1234567", "110", "a1b2c3", "(0) 1-2"}) {
+            assertThat(XRechnungRules.hasTelephoneForm(telephone)).as(telephone).isTrue();
+        }
+        for (String telephone : new String[] {"12", "call me", "1 2 x", "\u0661\u0662\u0663"}) {
+            assertThat(XRechnungRules.hasTelephoneForm(telephone)).as(telephone).isFalse();
+        }
+        for (String email : new String[] {"a@b.de", " billing@seller.example ", "first.last@mail.seller.example",
+            "a+b@c-d.org", ".a.@b.de"}) {
+            assertThat(XRechnungRules.hasEmailForm(email)).as(email).isTrue();
+        }
+        for (String email : new String[] {"seller.example", "a@b", "a@b@c.de", "a@.de", "a@b.", "a@b..de", "a b@c.de",
+            "@b.de", "a@b.de c", "a@b .de"}) {
+            assertThat(XRechnungRules.hasEmailForm(email)).as(email).isFalse();
+        }
+        assertThat(broken(VALID.toBuilder().seller(seller.toBuilder().contact(seller.contact().toBuilder()
+                .telephone("12").email("nobody").build()).build()).build()))
+                .containsExactly("BR-DE-27?", "BR-DE-28?");
+        assertThat(broken(VALID.toBuilder().seller(seller.toBuilder().contact(seller.contact().toBuilder()
+                .telephone(" ").email(null).build()).build()).build())).containsExactly("BR-DE-6", "BR-DE-7");
     }
 
     @Test
@@ -250,7 +310,8 @@ class XRechnungRulesTest {
         assertThatThrownBy(() -> BusinessRules.matching(null)).isInstanceOf(NullPointerException.class);
         assertThat(BusinessRules.en16931().check(en16931).issues()).isEmpty();
         assertThat(BusinessRules.xrechnung().check(en16931).issuesOf("BR-DE-21")).hasSize(1);
-        assertThat(BusinessRules.xrechnung().check(en16931).isValid()).isFalse();
+        assertThat(BusinessRules.xrechnung().check(en16931).warnings()).hasSize(1);
+        assertThat(BusinessRules.xrechnung().check(en16931).isValid()).isTrue();
 
         BusinessRules trusting = BusinessRules.xrechnung().withoutCalculationRules();
         assertThat(trusting.checksXRechnung()).isTrue();
