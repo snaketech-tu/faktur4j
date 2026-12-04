@@ -79,7 +79,8 @@ final class InvoiceLayout {
     // The address field sits where the window of a C5/6 or DL envelope shows it.
     private static final float ADDRESS_TOP = PAGE_HEIGHT - mm(45);
     private static final float ADDRESS_WIDTH = mm(82);
-    private static final int ADDRESS_LINES = 9;
+    /** More lines than any real address has; only text without sense is longer and is cut. */
+    private static final int ADDRESS_LINES = 30;
     private static final float INFO_LEFT = LEFT + mm(92);
     private static final float INFO_LABEL_WIDTH = mm(33);
     private static final float LOGO_WIDTH = mm(60);
@@ -102,7 +103,8 @@ final class InvoiceLayout {
 
     private static final float FOOTER_BOTTOM = mm(9);
     private static final float FOOTER_COLUMN_GAP = mm(4);
-    private static final int FOOTER_LINES = 7;
+    /** The most lines a column of the footer has; what does not fit is written in the body. */
+    private static final int FOOTER_LINES = 9;
 
     private static final Set<String> CREDIT_NOTE_TYPES = new HashSet<String>(Arrays.asList(
             "81", "83", "261", "262", "296", "308", "381", "396", "420", "458", "532"));
@@ -117,8 +119,8 @@ final class InvoiceLayout {
     private final PDDocument document;
     private final PdfCanvas canvas;
     private final String currency;
-    /** The additional legal information of the seller, if it is too long for the footer. */
-    private String legalInformationForBody;
+    /** The details of the seller that are too long for the footer. */
+    private final List<String> sellerDetailsForBody = new ArrayList<String>();
 
     InvoiceLayout(Invoice invoice, RenderLabels labels, RenderFormats formats, PDDocument document,
             PdfCanvas canvas) {
@@ -162,9 +164,11 @@ final class InvoiceLayout {
         payment();
         parties();
         documents();
-        if (legalInformationForBody != null) {
+        if (!sellerDetailsForBody.isEmpty()) {
             canvas.down(SECTION_GAP);
-            canvas.paragraph(legalInformationForBody, LEFT, CONTENT_WIDTH, SMALL);
+            for (String detail : sellerDetailsForBody) {
+                canvas.paragraph(detail, LEFT, CONTENT_WIDTH, SMALL);
+            }
         }
         canvas.finish();
         footers(footer, footerTop);
@@ -398,7 +402,7 @@ final class InvoiceLayout {
             add(identifiers, labelled("line.sellersId", item.sellersIdentifier()));
             add(identifiers, labelled("line.buyersId", item.buyersIdentifier()));
             add(identifiers, labelled("line.standardId", identifier(item.standardIdentifier())));
-            add(details, join(SEPARATOR, identifiers));
+            add(details, join(", ", identifiers));
             List<String> classifications = new ArrayList<String>();
             for (ItemClassification classification : item.classifications()) {
                 add(classifications, join(" ", classification.listId(), classification.listVersionId(),
@@ -646,13 +650,9 @@ final class InvoiceLayout {
         if (invoice.paymentTerms() != null) {
             for (String line : invoice.paymentTerms().split("\r?\n")) {
                 String trimmed = line.trim();
-                Matcher discount = CASH_DISCOUNT.matcher(trimmed);
-                if (discount.matches()) {
-                    String percent = formats.plain(Percentage.of(discount.group(2)));
-                    lines.add(discount.group(3) == null
-                            ? labels.get("payment.cashDiscount", percent, discount.group(1))
-                            : labels.get("payment.cashDiscountBase", percent, discount.group(1),
-                                    formats.money(Amount.of(discount.group(3)), currency)));
+                String discount = cashDiscount(trimmed);
+                if (discount != null) {
+                    lines.add(discount);
                 } else if (!trimmed.isEmpty()) {
                     lines.add(trimmed);
                 }
@@ -662,6 +662,26 @@ final class InvoiceLayout {
             lines.add(labels.get("payment.dueDate", formats.date(invoice.paymentDueDate())));
         }
         return lines;
+    }
+
+    /**
+     * A cash discount line of XRechnung as a sentence, or {@code null} if the line is none or its
+     * numbers are beyond what an amount or a percentage can hold.
+     */
+    private String cashDiscount(String line) {
+        Matcher discount = CASH_DISCOUNT.matcher(line);
+        if (!discount.matches()) {
+            return null;
+        }
+        try {
+            String percent = formats.plain(Percentage.of(discount.group(2)));
+            return discount.group(3) == null
+                    ? labels.get("payment.cashDiscount", percent, discount.group(1))
+                    : labels.get("payment.cashDiscountBase", percent, discount.group(1),
+                            formats.money(Amount.of(discount.group(3)), currency));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /** An IBAN in groups of four, any other account identifier as it is. */
@@ -761,23 +781,21 @@ final class InvoiceLayout {
                 add(identifiers, identifier(identifier));
             }
             add(legal, labelled("party.id", join(", ", identifiers)));
+            add(legal, seller.additionalLegalInformation());
         }
         List<List<String>> columns = new ArrayList<List<String>>();
         for (List<String> column : Arrays.asList(who, contact, legal)) {
             List<String> wrapped = new ArrayList<String>();
-            for (String line : column) {
-                wrapped.addAll(canvas.wrap(line, FOOTER, width));
+            for (String entry : column) {
+                List<String> lines = canvas.wrap(entry, FOOTER, width);
+                // Nothing of the seller is dropped: an entry that does not fit goes to the body.
+                if (wrapped.size() + lines.size() <= FOOTER_LINES) {
+                    wrapped.addAll(lines);
+                } else {
+                    sellerDetailsForBody.add(entry);
+                }
             }
-            columns.add(first(wrapped, FOOTER_LINES));
-        }
-        if (seller != null && seller.additionalLegalInformation() != null) {
-            List<String> information = canvas.wrap(seller.additionalLegalInformation(), FOOTER, width);
-            List<String> last = columns.get(2);
-            if (last.size() + information.size() <= FOOTER_LINES) {
-                last.addAll(information);
-            } else {
-                legalInformationForBody = seller.additionalLegalInformation();
-            }
+            columns.add(wrapped);
         }
         return columns;
     }

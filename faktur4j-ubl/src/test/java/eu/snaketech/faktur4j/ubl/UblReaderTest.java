@@ -373,7 +373,7 @@ class UblReaderTest {
                 + "</cac:DocumentReference>"
                 + "<cac:DocumentReference><cbc:ID schemeID=\"AWV\">OBJ</cbc:ID>"
                 + "<cbc:DocumentTypeCode>130</cbc:DocumentTypeCode></cac:DocumentReference>"
-                + "<cac:AllowanceCharge><cbc:ChargeIndicator>true</cbc:ChargeIndicator>"
+                + "<cac:AllowanceCharge><cbc:ChargeIndicator>1</cbc:ChargeIndicator>"
                 + "<cbc:Amount currencyID=\"EUR\">1.00</cbc:Amount></cac:AllowanceCharge>"
                 + "<cac:AllowanceCharge><cbc:Amount currencyID=\"EUR\">2.00</cbc:Amount></cac:AllowanceCharge>"
                 + "<cac:Item><cbc:Name>Widget</cbc:Name><cac:CommodityClassification/>"

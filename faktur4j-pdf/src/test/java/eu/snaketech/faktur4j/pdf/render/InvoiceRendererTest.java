@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import eu.snaketech.faktur4j.cii.CiiReader;
 import eu.snaketech.faktur4j.cii.CiiWriter;
+import eu.snaketech.faktur4j.core.model.Identifier;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.InvoiceLine;
 import eu.snaketech.faktur4j.core.model.InvoiceNote;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
+import eu.snaketech.faktur4j.core.model.PostalAddress;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.samples.SampleInvoices;
 import eu.snaketech.faktur4j.pdf.HybridPdfReader;
@@ -230,6 +232,38 @@ class InvoiceRendererTest {
         assertThat(text).doesNotContain("#SKONTO#");
         assertThat(text.replaceAll("\\s+", "")).contains(longWord.toString());
         assertThat(text).contains("word399");
+    }
+
+    @Test
+    void nothingOfThePartiesIsDroppedWhereSpaceIsShort() throws IOException {
+        StringBuilder longName = new StringBuilder();
+        for (int i = 0; i < 40; i++) {
+            longName.append("Abteilung").append(i).append(' ');
+        }
+        Seller.Builder seller = STANDARD.seller().toBuilder()
+                .tradingName("Handelsname")
+                .taxRegistrationIdentifier("12/345/67890")
+                .additionalLegalInformation("Gesch\u00E4ftsf\u00FChrerin: A. Person")
+                .postalAddress(PostalAddress.builder().addressLine1("Zeile1").addressLine2("Zeile2")
+                        .addressLine3("Zeile3").postCode("10115").city("Berlin").countrySubdivision("Bundesland")
+                        .countryCode("DE").build());
+        for (int i = 0; i < 12; i++) {
+            seller.addIdentifier(Identifier.of("KENNUNG-" + i, "0088"));
+        }
+        Invoice invoice = STANDARD.toBuilder()
+                .seller(seller.build())
+                .buyer(STANDARD.buyer().toBuilder().name(longName.toString().trim()).build())
+                .paymentTerms("#SKONTO#TAGE=14#PROZENT=" + longName.toString().replaceAll("\\D", "") + ".00#\n")
+                .build();
+
+        byte[] pdf = keep("long-parties", RENDERER.render(invoice));
+        String text = text(pdf).replaceAll("\\s+", " ");
+
+        assertValidPdfA3b("long-parties", pdf);
+        assertThat(text).contains("Handelsname", "Zeile1", "Zeile2", "Zeile3", "Bundesland", "Deutschland",
+                "12/345/67890", "KENNUNG-0 (0088)", "KENNUNG-11 (0088)", "A. Person", "Abteilung0", "Abteilung39");
+        // A cash discount with numbers beyond any amount is shown as it is written.
+        assertThat(text).contains("#SKONTO#TAGE=14#PROZENT=");
     }
 
     @Test
