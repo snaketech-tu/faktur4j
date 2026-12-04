@@ -32,6 +32,10 @@
  *       rules are checked separately and report every problem at once. Only the parts without
  *       which a small object has no meaning, such as the value of an
  *       {@link eu.snaketech.faktur4j.core.model.Identifier}, are required when it is made.
+ *   <li>Values are still always well-formed: amounts, prices, quantities and percentages are the
+ *       types of {@link eu.snaketech.faktur4j.core.types}, which refuse values that no valid
+ *       invoice can hold, such as a negative price. A reader reports such a value as a problem of
+ *       the file instead of putting it into the model.
  *   <li>Codes from large or changing code lists are plain strings; the Javadoc names the list in
  *       {@link eu.snaketech.faktur4j.core.codes.CodeLists} that they come from. Codes that the
  *       business rules depend on have their own types, such as

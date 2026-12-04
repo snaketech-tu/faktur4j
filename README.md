@@ -43,7 +43,7 @@ Invoice invoice = Invoice.builder()
         .build();
 ```
 
-Building does not check cardinalities or business rules, so an incomplete invoice (for example one read from a damaged file) can still be held in the model. The business rules will be checked separately and report all problems at once.
+Building does not check cardinalities or business rules, so an incomplete invoice (for example one read from a damaged file) can still be held in the model. Single values are still well-formed: a negative price, for example, is refused by its value type. The business rules will be checked separately and report all problems at once.
 
 ## Building
 
