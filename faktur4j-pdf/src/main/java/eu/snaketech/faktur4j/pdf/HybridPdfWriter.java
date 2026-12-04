@@ -88,7 +88,13 @@ public final class HybridPdfWriter {
      *         encrypted, signed or PDF/A-4
      */
     public byte[] embed(byte[] pdf, byte[] xml) {
-        return embed(pdf, xml, HybridProfile.detect(xml));
+        if (pdf == null || xml == null) {
+            throw new IllegalArgumentException("The PDF and the XML must not be null.");
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream(sizeOfResult(pdf, xml));
+        // Finding the profile has read the XML, which proves that it is a Cross Industry Invoice.
+        write(pdf, xml, HybridProfile.detect(xml), out);
+        return out.toByteArray();
     }
 
     /**
@@ -103,7 +109,10 @@ public final class HybridPdfWriter {
      *         unreadable, encrypted, signed or PDF/A-4
      */
     public byte[] embed(byte[] pdf, byte[] xml, HybridProfile profile) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(8192);
+        if (pdf == null || xml == null) {
+            throw new IllegalArgumentException("The PDF and the XML must not be null.");
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream(sizeOfResult(pdf, xml));
         embed(pdf, xml, profile, out);
         return out.toByteArray();
     }
@@ -124,6 +133,16 @@ public final class HybridPdfWriter {
             throw new IllegalArgumentException("The PDF, the XML, the profile and the output must not be null.");
         }
         HybridProfile.crossIndustryInvoice(xml);
+        write(pdf, xml, profile, out);
+    }
+
+    /** A first size for the buffer of the result: the PDF grows by the XML and some metadata. */
+    private static int sizeOfResult(byte[] pdf, byte[] xml) {
+        return (int) Math.min(Integer.MAX_VALUE - 8, (long) pdf.length + xml.length + 8192);
+    }
+
+    /** Embeds XML that is known to be a Cross Industry Invoice. */
+    private void write(byte[] pdf, byte[] xml, HybridProfile profile, OutputStream out) {
         Instant time = modificationTime == null ? Instant.now() : modificationTime;
         try (PDDocument document = HybridPdfReader.load(pdf)) {
             if (document.isEncrypted()) {

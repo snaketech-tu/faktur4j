@@ -45,6 +45,7 @@ Why faktur4j:
 - **Verified output.** CI checks the generated invoices with independent, official tools: the XML with the KoSIT validator and its XRechnung configuration, the hybrid PDFs with veraPDF.
 - **Not only for Java.** The command line tool, the REST server and the Docker image do the same from any language.
 - **Clean room.** Implemented from the specifications only. See [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Fast and light.** Measured against Mustang with JMH: reading an invoice takes microseconds instead of milliseconds. See [Performance](#performance).
 
 A plain XML invoice is a complete result: since the German e-invoice mandate, an XRechnung or a CII or UBL file is a valid invoice without any PDF. The PDF is optional.
 
@@ -383,6 +384,25 @@ The JSON invoice format is the model as JSON, with the same names as the Java ac
 
 faktur4j follows [Semantic Versioning](https://semver.org/): within one major version the Java API, the JSON invoice format, the commands of the command line tool and the REST endpoints stay compatible. [CHANGELOG.md](CHANGELOG.md) lists what each release brings, and [RELEASING.md](RELEASING.md) describes how a release is made.
 
+## Performance
+
+The [benchmarks](benchmarks/README.md) measure faktur4j against Mustang 2.26.0 with JMH, on the same invoices and files. For an invoice with 10 lines, after warm-up:
+
+| Task | faktur4j | Mustang |
+|---|---:|---:|
+| Write CII XML, with totals | 65 µs | 474 µs |
+| Read CII XML | 144 µs | 18.9 ms |
+| Write a hybrid PDF | 1.4 ms | 15.8 ms |
+| Read a hybrid PDF | 0.35 ms | 20.5 ms |
+
+faktur4j also allocates between 2 and 190 times less memory in these tasks. The numbers for more lines, for validation, rendering and the first call in a new JVM are in [benchmarks/RESULTS.md](benchmarks/RESULTS.md), with what they do and do not say: validation and rendering, for example, are not the same work in the two libraries.
+
+The benchmarks are a build of their own and no part of the library:
+
+```shell
+./gradlew -p benchmarks jmh -Pmode=quick
+```
+
 ## Building
 
 The build uses Gradle (wrapper included) and needs JDK 17 or newer to run. The produced bytecode targets Java 8.
@@ -396,7 +416,7 @@ The build uses Gradle (wrapper included) and needs JDK 17 or newer to run. The p
 - coverage gate: 85 % of lines, 80 % of branches
 - compiler and Javadoc warnings are errors
 - every class is Java 8 bytecode (`verifyBytecodeVersion`)
-- no reference to the mustangproject code base (`cleanRoomCheck`)
+- no reference to the mustangproject code base in the library (`cleanRoomCheck`)
 
 Reports are in the `build/reports/` directory of each module. The tests that convert a PDF with Ghostscript are skipped where Ghostscript is not installed.
 

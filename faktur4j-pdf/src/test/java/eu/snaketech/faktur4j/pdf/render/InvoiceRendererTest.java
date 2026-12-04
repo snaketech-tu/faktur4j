@@ -37,6 +37,7 @@ import javax.imageio.ImageIO;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
 
 class InvoiceRendererTest {
@@ -264,6 +265,31 @@ class InvoiceRendererTest {
                 "12/345/67890", "KENNUNG-0 (0088)", "KENNUNG-11 (0088)", "A. Person", "Abteilung0", "Abteilung39");
         // A cash discount with numbers beyond any amount is shown as it is written.
         assertThat(text).contains("#SKONTO#TAGE=14#PROZENT=");
+    }
+
+    @Test
+    void letterPairsThatHaveLigaturesAreDrawnLetterByLetter() throws IOException {
+        // Glyph substitution is switched off for Latin fonts, so no pair may turn into a ligature.
+        Invoice invoice = STANDARD.toBuilder()
+                .addNote(InvoiceNote.of("Pfiffige Kaffeefilter, flach gefaltet"))
+                .build();
+
+        byte[] pdf = keep("ligatures", RENDERER.render(invoice));
+
+        assertValidPdfA3b("ligatures", pdf);
+        assertThat(text(pdf)).contains("Pfiffige Kaffeefilter, flach gefaltet");
+        List<String> glyphs = new ArrayList<>();
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            new PDFTextStripper() {
+                @Override
+                protected void processTextPosition(TextPosition glyph) {
+                    glyphs.add(glyph.getUnicode());
+                    super.processTextPosition(glyph);
+                }
+            }.getText(document);
+        }
+        // Every drawn glyph stands for one character; a ligature would stand for two.
+        assertThat(glyphs).isNotEmpty().allMatch(glyph -> glyph.length() == 1);
     }
 
     @Test

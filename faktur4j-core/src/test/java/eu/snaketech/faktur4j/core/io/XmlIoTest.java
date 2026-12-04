@@ -9,9 +9,14 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 
 class XmlIoTest {
@@ -124,6 +129,25 @@ class XmlIoTest {
         assertThat(root.find("x", "e")).isNull();
         assertThat(root.find()).isSameAs(root);
         assertThat(root.child("b").namespace()).isNull();
+    }
+
+    @Test
+    void manyThreadsReadAtOnce() throws Exception {
+        // All readers come from one shared parser factory.
+        ExecutorService threads = Executors.newFixedThreadPool(8);
+        try {
+            List<Future<String>> results = new ArrayList<>();
+            for (int i = 0; i < 400; i++) {
+                String number = Integer.toString(i);
+                results.add(threads.submit(() -> parse("<a n='" + number + "'><b>text " + number
+                        + "</b><c><d>" + number + "</d></c></a>").textAt("c", "d")));
+            }
+            for (int i = 0; i < results.size(); i++) {
+                assertThat(results.get(i).get()).isEqualTo(Integer.toString(i));
+            }
+        } finally {
+            threads.shutdownNow();
+        }
     }
 
     @Test

@@ -52,13 +52,8 @@ public final class XmlIo {
      */
     public static XmlElement parse(InputStream in) {
         Objects.requireNonNull(in, "Input must not be null");
-        XMLInputFactory factory = XMLInputFactory.newInstance();
-        factory.setProperty(XMLInputFactory.SUPPORT_DTD, Boolean.FALSE);
-        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.FALSE);
-        factory.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, Boolean.TRUE);
-        factory.setProperty(XMLInputFactory.IS_COALESCING, Boolean.TRUE);
         try {
-            XMLStreamReader reader = factory.createXMLStreamReader(in);
+            XMLStreamReader reader = InputFactory.INSTANCE.createXMLStreamReader(in);
             try {
                 return read(reader);
             } finally {
@@ -69,6 +64,30 @@ public final class XmlIo {
                 throw new UncheckedIOException("Cannot read the XML document", (IOException) e.getNestedException());
             }
             throw new InvoiceFormatException("The document is not well-formed XML: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * The parser factory, created on first use and then shared.
+     *
+     * <p>Looking a factory up searches the whole class path for a provider, which takes far
+     * longer than reading an invoice, so it is done once. The factory is only read after it is
+     * set up; the parser of the JDK and the common replacements (Woodstox, Aalto) allow threads
+     * to create readers from one factory in that case.
+     */
+    private static final class InputFactory {
+        static final XMLInputFactory INSTANCE = create();
+
+        private InputFactory() {
+        }
+
+        private static XMLInputFactory create() {
+            XMLInputFactory factory = XMLInputFactory.newInstance();
+            factory.setProperty(XMLInputFactory.SUPPORT_DTD, Boolean.FALSE);
+            factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.FALSE);
+            factory.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, Boolean.TRUE);
+            factory.setProperty(XMLInputFactory.IS_COALESCING, Boolean.TRUE);
+            return factory;
         }
     }
 

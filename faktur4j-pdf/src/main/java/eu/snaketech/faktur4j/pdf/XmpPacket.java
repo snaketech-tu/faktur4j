@@ -11,8 +11,10 @@ import java.util.Set;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.transform.OutputKeys;
 import javax.xml.transform.Transformer;
+import javax.xml.transform.TransformerConfigurationException;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
@@ -68,13 +70,7 @@ final class XmpPacket {
     static XmpPacket parse(byte[] bytes) {
         Document document;
         try {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setNamespaceAware(true);
-            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            factory.setXIncludeAware(false);
-            factory.setExpandEntityReferences(false);
-            DocumentBuilder builder = factory.newDocumentBuilder();
+            DocumentBuilder builder = Factories.newDocumentBuilder();
             // Without a handler the parser prints errors to the console before throwing them.
             builder.setErrorHandler(null);
             document = builder.parse(new ByteArrayInputStream(bytes));
@@ -144,9 +140,7 @@ final class XmpPacket {
     byte[] toBytes() {
         ensureWrapper();
         try {
-            TransformerFactory factory = TransformerFactory.newInstance();
-            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            Transformer transformer = factory.newTransformer();
+            Transformer transformer = Factories.newTransformer();
             transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
             transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -293,5 +287,59 @@ final class XmpPacket {
             }
         }
         return children;
+    }
+
+    /**
+     * The XML factories, created on first use and then shared.
+     *
+     * <p>Looking a factory up searches the whole class path for a provider, which took most of
+     * the time of embedding an invoice, so it is done once. JAXP does not promise that a factory
+     * can be used by several threads at once, so parsers and transformers are created one at a
+     * time; creating one is quick, and each is then used by its own thread only.
+     */
+    private static final class Factories {
+        private static final DocumentBuilderFactory BUILDERS = builders();
+        private static final TransformerFactory TRANSFORMERS = transformers();
+
+        private Factories() {
+        }
+
+        static DocumentBuilder newDocumentBuilder() throws ParserConfigurationException {
+            synchronized (BUILDERS) {
+                return BUILDERS.newDocumentBuilder();
+            }
+        }
+
+        static Transformer newTransformer() throws TransformerConfigurationException {
+            synchronized (TRANSFORMERS) {
+                return TRANSFORMERS.newTransformer();
+            }
+        }
+
+        private static DocumentBuilderFactory builders() {
+            try {
+                DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+                factory.setNamespaceAware(true);
+                factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+                factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+                factory.setXIncludeAware(false);
+                factory.setExpandEntityReferences(false);
+                return factory;
+            } catch (ParserConfigurationException e) {
+                throw new IllegalStateException("The XML parser cannot be set up to refuse document types: "
+                        + e.getMessage(), e);
+            }
+        }
+
+        private static TransformerFactory transformers() {
+            try {
+                TransformerFactory factory = TransformerFactory.newInstance();
+                factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+                return factory;
+            } catch (TransformerConfigurationException e) {
+                throw new IllegalStateException("The XML transformer cannot be set up for secure processing: "
+                        + e.getMessage(), e);
+            }
+        }
     }
 }
