@@ -26,7 +26,10 @@ Contributions from outside the project need a sign-off on every commit (`git com
 - Invalid values throw `IllegalArgumentException`, `null` arguments throw `NullPointerException`.
 - No runtime dependency in `faktur4j-core`, `faktur4j-cii`, `faktur4j-ubl` and `faktur4j-json`.
 - Every change comes with tests. The coverage gate is 85 % of lines and 80 % of branches.
+- A change that users notice gets a line in the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md).
 
 Run `./gradlew build` before you push. It runs everything CI runs except the JDK matrix, the reproducible-build check (`scripts/reproducibility-check.sh`), the KoSIT validator (`./gradlew kositValidate`) and the Docker smoke test (`scripts/docker-smoke-test.sh`).
 
 A change to a writer has to keep the sample invoices valid: the tests of `faktur4j-cii` and `faktur4j-ubl` write them to `build/samples`, and CI hands them to the KoSIT validator. A change to the JSON format has to update `docs/invoice.schema.json` (`./gradlew :faktur4j-json:updateSchema`); a change that old readers cannot handle needs a new major format version.
+
+How a release is made is described in [RELEASING.md](RELEASING.md).

@@ -1,5 +1,6 @@
 plugins {
     id("faktur4j.java-library")
+    id("faktur4j.publish")
     `java-test-fixtures`
 }
 

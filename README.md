@@ -1,56 +1,203 @@
+<div align="center">
+
 # faktur4j
 
-A Java library to read, write and validate EN16931 e-invoices: ZUGFeRD, Factur-X and XRechnung, in CII and UBL syntax, including PDF/A-3 hybrid invoices.
+**E-invoices for Java and for everything else.**
 
-> Status: first release in preparation (0.1.0). The API can still change until 1.0.
+Read, write, render and validate EN16931 e-invoices: ZUGFeRD, Factur-X and XRechnung,<br>
+in CII and UBL syntax, as plain XML or as a PDF/A-3 hybrid invoice.
 
-faktur4j can be used in two ways:
+[![CI](https://github.com/snaketech-tu/faktur4j/actions/workflows/ci.yml/badge.svg)](https://github.com/snaketech-tu/faktur4j/actions/workflows/ci.yml)
+[![Maven Central](https://img.shields.io/maven-central/v/eu.snaketech.faktur4j/faktur4j-core?label=Maven%20Central)](https://central.sonatype.com/namespace/eu.snaketech.faktur4j)
+[![Java 8+](https://img.shields.io/badge/Java-8%2B-blue)](#as-a-java-library)
+[![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-green)](LICENSE)
 
-- **As a Java library**, from Java 8 on: build an invoice with the typed model, calculate and check it, and write it as XML or as a hybrid PDF with a rendered invoice.
-- **Without Java code**, through the command line tool, the REST server or the Docker image: hand over the invoice as JSON and get XML or a hybrid PDF back. See [Use without Java](#use-without-java).
+[Quick start](#quick-start) · [Integrate it](#integrate-it) · [Library guide](#library-guide) · [Modules](#modules) · [Changelog](CHANGELOG.md)
+
+</div>
+
+---
 
 ## What it does
 
-- **Writes** EN16931 invoices as CII (ZUGFeRD, Factur-X, XRechnung) and as UBL invoices and credit notes (XRechnung, Peppol).
-- **Reads** CII and UBL, including the XML inside a hybrid PDF.
-- **Renders** the visible invoice as a PDF/A-3 file, in German or English, ready to carry the XML.
-- **Embeds** the XML in a PDF/A file, which gives a ZUGFeRD or Factur-X hybrid invoice (PDF/A-3), and extracts it again.
-- **Calculates** line amounts, the VAT breakdown and the totals.
-- **Checks** the EN16931 business rules, the code lists and the XRechnung rules, with one finding per problem.
-- **Speaks JSON**: a versioned JSON form of the invoice model with a JSON Schema, for programs in any language.
+| | |
+|---|---|
+| **Write** | EN16931 invoices as CII (ZUGFeRD, Factur-X, XRechnung) and as UBL invoices and credit notes (XRechnung, Peppol) |
+| **Read** | CII and UBL, including the XML inside a hybrid PDF |
+| **Render** | the visible invoice as a PDF/A-3 file, in German or English |
+| **Embed** | the XML in a PDF/A file, which gives a ZUGFeRD or Factur-X hybrid invoice, and extract it again |
+| **Calculate** | line amounts, the VAT breakdown and the totals |
+| **Check** | the EN16931 business rules, the code lists and the XRechnung rules, with one finding per problem |
+| **Speak JSON** | a versioned JSON form of the invoice with a JSON Schema, for programs in any language |
 
-A plain XML invoice is a complete result: since the German e-invoice mandate, an XRechnung or a CII or UBL file is a valid invoice without any PDF. The PDF is optional.
+```mermaid
+flowchart LR
+    app["Your application"] <-->|"Java model or JSON"| f(["faktur4j<br>calculate · check · render"])
+    f <--> xml["XML<br>XRechnung, CII, UBL"]
+    f <--> pdf["Hybrid PDF<br>ZUGFeRD, Factur-X"]
+```
 
-For a hybrid invoice the visible PDF comes from the library, which renders it from the invoice data, or from you: a PDF created with the tool you already use. Such a PDF has to be PDF/A. An ordinary PDF is refused with a clear message; the command line tool and the Docker image can convert it with Ghostscript first.
-
-## Goals
+Why faktur4j:
 
 - **One typed model.** An immutable EN16931 model where every field maps to a business term (BT-xx), written to and read from CII and UBL.
 - **Small modules.** Writing XML needs no PDF or validator dependencies. The core, CII, UBL and JSON modules have no runtime dependencies at all.
 - **Java 8 and newer.** Compiled for Java 8 and tested on JDK 8, 11, 17, 21 and 25.
 - **Verified output.** CI checks the generated invoices with independent, official tools: the XML with the KoSIT validator and its XRechnung configuration, the hybrid PDFs with veraPDF.
+- **Not only for Java.** The command line tool, the REST server and the Docker image do the same from any language.
 - **Clean room.** Implemented from the specifications only. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Modules
-
-| Module | Contents | Runtime dependencies |
-|---|---|---|
-| `faktur4j-bom` | Version alignment for all modules | none |
-| `faktur4j-core` | Value types, the EN16931 code lists, the invoice model, the totals calculation, the business rules (EN16931, code lists, XRechnung) | none |
-| `faktur4j-cii` | Reader and writer for CII D16B: ZUGFeRD, Factur-X, XRechnung-CII | core |
-| `faktur4j-ubl` | Reader and writer for UBL 2.1 invoices and credit notes: XRechnung-UBL, Peppol | core |
-| `faktur4j-json` | The JSON invoice format with its JSON Schema, and its own small JSON reader and writer | core |
-| `faktur4j-pdf` | Renders the visible invoice as PDF/A-3, embeds invoice XML in PDF/A and extracts it: hybrid invoices | core, Apache PDFBox 3 |
-| `faktur4j-verapdf` | Checks a PDF against PDF/A with veraPDF. Optional, because veraPDF is licensed under GPLv3+ or MPLv2+ | core, veraPDF |
-| `faktur4j-cli` | The command line tool and REST server | all of the above |
+A plain XML invoice is a complete result: since the German e-invoice mandate, an XRechnung or a CII or UBL file is a valid invoice without any PDF. The PDF is optional.
 
 ## Quick start
 
+The fastest way to a first invoice needs only Docker. Take the [example invoice](docs/examples/invoice.json), a valid XRechnung in the [JSON invoice format](docs/json-format.md):
+
+```shell
+curl -LO https://raw.githubusercontent.com/snaketech-tu/faktur4j/main/docs/examples/invoice.json
+
+# An XRechnung as XML
+docker run --rm -i ghcr.io/snaketech-tu/faktur4j create - < invoice.json > invoice.xml
+
+# A ZUGFeRD / Factur-X hybrid PDF, with the visible invoice drawn for you
+docker run --rm -i ghcr.io/snaketech-tu/faktur4j create - --render < invoice.json > invoice.pdf
+
+# Check any invoice: JSON, XML or hybrid PDF
+docker run --rm -i ghcr.io/snaketech-tu/faktur4j validate - < invoice.pdf
+```
+
+In Java it is one dependency and a few lines:
+
+```kotlin
+dependencies {
+    implementation(platform("eu.snaketech.faktur4j:faktur4j-bom:1.0.0"))
+    implementation("eu.snaketech.faktur4j:faktur4j-cii")
+}
+```
+
 ```java
-// Totals, VAT breakdown and line amounts
+Invoice invoice = InvoiceCalculator.en16931().calculate(draft);       // totals and VAT breakdown
+ValidationResult result = BusinessRules.matching(invoice).check(invoice);
+if (result.isValid()) {
+    byte[] xml = CiiWriter.create().toBytes(invoice);                 // the XRechnung
+}
+```
+
+[The complete example](#a-complete-example) shows how `draft` is built.
+
+## Integrate it
+
+There are three ways to use faktur4j. They do the same work; choose by what your application is written in and how it is run.
+
+| Your application | Use | You get |
+|---|---|---|
+| Java, Kotlin, Scala or another JVM language | [The library](#as-a-java-library) from Maven Central | The typed model and everything in process |
+| Any language, runs programs | [The command line tool](#through-the-command-line-tool) | One call per invoice: JSON in, XML or PDF out |
+| Any language, talks HTTP | [The REST server](#through-the-rest-server-and-docker) as a Docker container | A stateless service next to your application |
+
+### As a Java library
+
+faktur4j is on Maven Central and runs on Java 8 and newer. The BOM keeps the versions of the modules in step; add the modules you need.
+
+<details open>
+<summary><b>Gradle</b></summary>
+
+```kotlin
+dependencies {
+    implementation(platform("eu.snaketech.faktur4j:faktur4j-bom:1.0.0"))
+
+    implementation("eu.snaketech.faktur4j:faktur4j-cii")       // write and read CII: ZUGFeRD, Factur-X, XRechnung
+    implementation("eu.snaketech.faktur4j:faktur4j-ubl")       // write and read UBL: XRechnung, Peppol
+    implementation("eu.snaketech.faktur4j:faktur4j-pdf")       // render the invoice, build and read hybrid PDFs
+    implementation("eu.snaketech.faktur4j:faktur4j-json")      // the JSON invoice format
+    implementation("eu.snaketech.faktur4j:faktur4j-verapdf")   // check PDF/A with veraPDF (GPLv3+ or MPLv2+)
+}
+```
+
+</details>
+
+<details>
+<summary><b>Maven</b></summary>
+
+```xml
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>eu.snaketech.faktur4j</groupId>
+      <artifactId>faktur4j-bom</artifactId>
+      <version>1.0.0</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+
+<dependencies>
+  <!-- write and read CII: ZUGFeRD, Factur-X, XRechnung -->
+  <dependency>
+    <groupId>eu.snaketech.faktur4j</groupId>
+    <artifactId>faktur4j-cii</artifactId>
+  </dependency>
+  <!-- render the invoice, build and read hybrid PDFs -->
+  <dependency>
+    <groupId>eu.snaketech.faktur4j</groupId>
+    <artifactId>faktur4j-pdf</artifactId>
+  </dependency>
+</dependencies>
+```
+
+</details>
+
+Every module brings `faktur4j-core` with the model, the calculation and the business rules. [Modules](#modules) lists what each one holds and depends on.
+
+#### A complete example
+
+A small XRechnung, from the model to XML and to a hybrid PDF, and back:
+
+```java
+Invoice draft = Invoice.builder()
+        .number("2026-0001")
+        .issueDate(LocalDate.of(2026, 12, 4))
+        .typeCode("380")
+        .currency(CurrencyCode.EUR)
+        .buyerReference("04011000-12345-03")
+        .processControl(ProcessControl.of(Specification.XRECHNUNG_3_0, Specification.PEPPOL_BILLING_PROCESS))
+        .delivery(DeliveryInformation.builder().actualDeliveryDate(LocalDate.of(2026, 12, 1)).build())
+        .seller(Seller.builder()
+                .name("Seller GmbH")
+                .vatIdentifier("DE123456789")
+                .electronicAddress(ElectronicAddress.of("invoice@seller.example", "EM"))
+                .postalAddress(PostalAddress.builder()
+                        .addressLine1("Musterstraße 1").postCode("10115").city("Berlin").countryCode("DE")
+                        .build())
+                .contact(Contact.builder()
+                        .contactPoint("Sales").telephone("+49 30 1234567").email("sales@seller.example")
+                        .build())
+                .build())
+        .buyer(Buyer.builder()
+                .name("Buyer AG")
+                .electronicAddress(ElectronicAddress.of("invoice@buyer.example", "EM"))
+                .postalAddress(PostalAddress.builder()
+                        .addressLine1("Rathausplatz 1").postCode("50667").city("Köln").countryCode("DE")
+                        .build())
+                .build())
+        .paymentInstructions(PaymentInstructions.builder()
+                .paymentMeansTypeCode("58")
+                .addCreditTransfer(CreditTransfer.builder().accountIdentifier("DE02120300000000202051").build())
+                .build())
+        .addLine(InvoiceLine.builder()
+                .identifier("1")
+                .quantity(Quantity.of("2"))
+                .unitCode("H87")
+                .price(PriceDetails.builder().netPrice(UnitPrice.of("50.00")).build())
+                .vat(LineVatInformation.of(VatCategory.STANDARD_RATE, Percentage.of("19")))
+                .item(ItemInformation.builder().name("Office chair").build())
+                .build())
+        .build();
+
+// Line amounts, VAT breakdown and totals
 Invoice invoice = InvoiceCalculator.en16931().calculate(draft);
 
-// EN16931, code lists and, if the invoice says it is one, XRechnung
+// EN16931, the code lists and, because the invoice says it is one, XRechnung
 ValidationResult result = BusinessRules.matching(invoice).check(invoice);
 if (!result.isValid()) {
     result.errors().forEach(System.out::println);
@@ -61,17 +208,97 @@ byte[] cii = CiiWriter.create().toBytes(invoice);      // ZUGFeRD, Factur-X, XRe
 byte[] ubl = UblWriter.create().toBytes(invoice);      // XRechnung-UBL, Peppol
 
 // Optional: a hybrid PDF, from a rendered invoice or from a PDF/A file you already have
-byte[] pdfA = InvoiceRenderer.create().render(invoice);
-byte[] hybrid = HybridPdfWriter.create().embed(pdfA, cii);
+byte[] visible = InvoiceRenderer.create().render(invoice);
+byte[] hybrid = HybridPdfWriter.create().embed(visible, cii);
 
 // And back
 Invoice fromPdf = CiiReader.create().read(HybridPdfReader.create().extract(hybrid).xml());
 Invoice fromUbl = UblReader.create().read(ubl);
 ```
 
-The specification identifier of the invoice (BT-24) says what it is. `Specification` has the common ones, for example `Specification.XRECHNUNG_3_0` and `Specification.EN16931`. For a hybrid PDF the profile is found from it: an XRechnung is embedded as `xrechnung.xml`, an EN 16931 invoice as `factur-x.xml`.
+The specification identifier of the invoice (BT-24) says what it is. `Specification` has the common ones, for example `Specification.XRECHNUNG_3_0` and `Specification.EN16931`. For a hybrid PDF the profile is found from it: an XRechnung is embedded as `xrechnung.xml`, an EN16931 invoice as `factur-x.xml`.
 
-## The invoice model
+If your application already holds its invoices as JSON, `InvoiceJsonReader` in `faktur4j-json` reads the [JSON invoice format](docs/json-format.md) into the same model.
+
+### Through the command line tool
+
+For an application in PHP, Python, C#, Node.js or any other language: write the invoice as JSON in the [JSON invoice format](docs/json-format.md), start `faktur4j` and take the result. The tool needs Java 8 or newer, or no Java at all with the Docker image.
+
+1. Download `faktur4j-1.0.0.zip` from the [releases](https://github.com/snaketech-tu/faktur4j/releases) and unpack it. `bin/faktur4j` (`bin\faktur4j.bat` on Windows) is the tool.
+2. Call it from your application:
+
+```shell
+faktur4j create invoice.json -o invoice.xml                 # XRechnung or Factur-X XML
+faktur4j create invoice.json --syntax ubl -o invoice.xml    # the same as UBL
+faktur4j create invoice.json --calculate -o invoice.xml     # let the tool work out the totals
+faktur4j create invoice.json --render -o invoice.pdf        # hybrid PDF, visible invoice drawn by the tool
+faktur4j create invoice.json --pdf mine.pdf -o invoice.pdf  # hybrid PDF from your own PDF/A file
+faktur4j validate incoming.pdf --json                       # check an invoice you received
+faktur4j convert incoming.xml --to json                     # read an invoice you received
+```
+
+Input can come from standard input (`-`) and output goes to standard output unless `-o` names a file, so no temporary files are needed. The exit code tells the outcome: 0 for success, 1 for an invoice that breaks business rules, 2 for wrong usage and 3 for input that cannot be processed. For example in Python:
+
+```python
+import json, subprocess
+
+done = subprocess.run(["faktur4j", "create", "-", "--calculate"],
+                      input=json.dumps(invoice).encode(), capture_output=True)
+if done.returncode == 0:
+    xml = done.stdout                  # the finished XRechnung
+else:
+    print(done.stderr.decode())        # the broken rules, with rule and place
+```
+
+All commands and options: [docs/cli.md](docs/cli.md).
+
+### Through the REST server and Docker
+
+The Docker image runs the same tool as a small HTTP server. It keeps no state and stores nothing, so it can run next to your application as a sidecar and be scaled freely.
+
+```shell
+docker run --rm -p 8080:8080 ghcr.io/snaketech-tu/faktur4j:1.0.0
+```
+
+```yaml
+# docker-compose.yml
+services:
+  faktur4j:
+    image: ghcr.io/snaketech-tu/faktur4j:1.0.0
+    ports:
+      - "127.0.0.1:8080:8080"
+```
+
+```shell
+# JSON in, XML out; calculate=true lets the server work out the totals
+curl --data-binary @invoice.json "http://localhost:8080/v1/invoice/xml?calculate=true" -o invoice.xml
+
+# A hybrid PDF with a rendered invoice
+jq -n --slurpfile invoice invoice.json '{render: true, invoice: $invoice[0]}' \
+  | curl --data-binary @- http://localhost:8080/v1/invoice/pdf -o invoice.pdf
+
+# Check an invoice you received, and read it as JSON
+curl --data-binary @incoming.pdf http://localhost:8080/v1/invoice/validate
+curl --data-binary @incoming.pdf http://localhost:8080/v1/invoice/json
+```
+
+| Method and path | Does |
+|---|---|
+| `POST /v1/invoice/xml` | Invoice as JSON in, XML out (CII or UBL) |
+| `POST /v1/invoice/pdf` | Invoice and a PDF/A file (or `render`) in, hybrid PDF out |
+| `POST /v1/invoice/render` | Any invoice in, the drawn invoice as PDF/A-3 out |
+| `POST /v1/invoice/validate` | Any invoice in, the validation result out |
+| `POST /v1/invoice/json` | XML or hybrid PDF in, the invoice as JSON out |
+| `POST /v1/pdf/verify` | A PDF in, the result of the PDF/A check out |
+| `GET /v1/schema`, `GET /health` | The JSON Schema of the invoice format, and a health check |
+
+An invoice that breaks business rules is answered with status 422 and the list of broken rules. The server has no authentication and no TLS: run it next to the program that uses it, or behind a gateway, and do not expose it to the internet. Parameters, errors and limits: [docs/rest-api.md](docs/rest-api.md).
+
+The image tags follow the versions: `1.0.0` is one release, `1.0` and `1` move with the newest release of their line, `latest` is the newest release. The image is built for `linux/amd64` and `linux/arm64`. It contains Ghostscript, so it can also convert an ordinary PDF to PDF/A before embedding (`--convert-pdf`); every converted file is checked with veraPDF.
+
+## Library guide
+
+### The invoice model
 
 `eu.snaketech.faktur4j.core.model` holds the EN16931 semantic model as immutable classes. `Invoice` is the root, and each class stands for a business group (BG-1 to BG-32). The Javadoc of every accessor names its business term and cardinality, so searching for "BT-31" finds the seller VAT identifier.
 
@@ -93,7 +320,7 @@ Invoice invoice = Invoice.builder()
 
 Building does not check cardinalities or business rules, so an incomplete invoice (for example one read from a damaged file) can still be held in the model. Single values are still well-formed: a negative price, for example, is refused by its value type. The business rules are checked separately and report all problems at once.
 
-## Calculation and business rules
+### Calculation and business rules
 
 `InvoiceCalculator.en16931()` fills in what can be derived: missing line net amounts, allowance and charge amounts given as a percentage, the VAT breakdown (one entry per VAT category and rate) and the document totals. Paid amount, rounding amount and exemption reasons are kept.
 
@@ -105,7 +332,7 @@ Building does not check cardinalities or business rules, so an incomplete invoic
 
 `CalculationMode` chooses between calculating the totals (`CALCULATE`), checking the totals as given (`VERIFY`) and taking them as they are (`TRUST`, which skips only the calculation rules). Where the official CEN artefacts accept a rounding difference below 1 (BR-CO-17 and the taxable and tax amounts of the categories S, L and M), so do these rules.
 
-## The visible invoice
+### The visible invoice
 
 `InvoiceRenderer` in `faktur4j-pdf` draws an invoice as an A4 document: letterhead, address window, the references, the lines with their allowances and charges, the totals, the VAT exemption reasons, the payment details and a footer with the details of the seller on every page. It shows what the invoice says and calculates nothing.
 
@@ -121,7 +348,9 @@ byte[] pdf = InvoiceRenderer.create()
 - The font is Liberation Sans, which comes with PDFBox. `fonts(regular, bold)` sets TrueType fonts of your own. A character the font has no glyph for is drawn as a question mark.
 - The same invoice always gives the same file if `creationTime` is set.
 
-## Hybrid PDFs
+### Hybrid PDFs
+
+For a hybrid invoice the visible PDF comes from the library, which renders it from the invoice data, or from you: a PDF created with the tool you already use. Such a PDF has to be PDF/A. An ordinary PDF is refused with a clear message; the command line tool and the Docker image can convert it with Ghostscript first.
 
 `HybridPdfWriter` takes a PDF/A-1, PDF/A-2 or PDF/A-3 file, attaches the XML as Factur-X and ZUGFeRD ask for it, describes it in the metadata and marks the result as PDF/A-3. An invoice that is already embedded is replaced; other attachments stay.
 
@@ -129,27 +358,30 @@ byte[] pdf = InvoiceRenderer.create()
 - The writer trusts the claim of the input. `PdfAValidator` in `faktur4j-verapdf` checks the result with veraPDF where the input is not known to be sound.
 - `HybridPdfReader` finds the invoice by its file name (`factur-x.xml`, `xrechnung.xml`, `zugferd-invoice.xml`), also in files that are not quite valid PDF/A.
 
-## Use without Java
+### The JSON invoice format
 
-The command line tool does everything above from a shell, and `faktur4j serve` offers the same over HTTP. Both take the invoice in the [JSON invoice format](docs/json-format.md).
+The JSON invoice format is the model as JSON, with the same names as the Java accessors (`seller.vatIdentifier`), a version and a JSON Schema. It is what the command line tool and the REST server take and return.
 
-```shell
-./gradlew :faktur4j-cli:installDist
-faktur4j-cli/build/install/faktur4j/bin/faktur4j create docs/examples/invoice.json -o invoice.xml
-faktur4j-cli/build/install/faktur4j/bin/faktur4j create docs/examples/invoice.json --render -o invoice.pdf
-```
+- [docs/json-format.md](docs/json-format.md): the rules of the format
+- [docs/invoice.schema.json](docs/invoice.schema.json): the JSON Schema, for validation and code generation in your language
+- [docs/examples/invoice.json](docs/examples/invoice.json): a valid XRechnung with two VAT rates, an allowance and a charge
 
-```shell
-docker build -t faktur4j .
-docker run --rm -p 8080:8080 faktur4j
-curl --data-binary @docs/examples/invoice.json http://localhost:8080/v1/invoice/xml
-```
+## Modules
 
-- [docs/cli.md](docs/cli.md): the commands, with examples
-- [docs/rest-api.md](docs/rest-api.md): the endpoints of the server
-- [docs/json-format.md](docs/json-format.md): the JSON invoice format, with [its schema](docs/invoice.schema.json) and [an example](docs/examples/invoice.json)
+| Module | Contents | Runtime dependencies |
+|---|---|---|
+| `faktur4j-bom` | Version alignment for all modules | none |
+| `faktur4j-core` | Value types, the EN16931 code lists, the invoice model, the totals calculation, the business rules (EN16931, code lists, XRechnung) | none |
+| `faktur4j-cii` | Reader and writer for CII D16B: ZUGFeRD, Factur-X, XRechnung-CII | core |
+| `faktur4j-ubl` | Reader and writer for UBL 2.1 invoices and credit notes: XRechnung-UBL, Peppol | core |
+| `faktur4j-json` | The JSON invoice format with its JSON Schema, and its own small JSON reader and writer | core |
+| `faktur4j-pdf` | Renders the visible invoice as PDF/A-3, embeds invoice XML in PDF/A and extracts it: hybrid invoices | core, Apache PDFBox 3 |
+| `faktur4j-verapdf` | Checks a PDF against PDF/A with veraPDF. Optional, because veraPDF is licensed under GPLv3+ or MPLv2+ | core, veraPDF |
+| `faktur4j-cli` | The command line tool and REST server. Not on Maven Central: it comes as a download and as the Docker image | all of the above |
 
-The Docker image contains Ghostscript, so it can also convert an ordinary PDF to PDF/A before embedding (`--convert-pdf`). Every converted file is checked with veraPDF, and the tool fails if it is not valid PDF/A-3.
+## Versions
+
+faktur4j follows [Semantic Versioning](https://semver.org/): within one major version the Java API, the JSON invoice format, the commands of the command line tool and the REST endpoints stay compatible. [CHANGELOG.md](CHANGELOG.md) lists what each release brings, and [RELEASING.md](RELEASING.md) describes how a release is made.
 
 ## Building
 
@@ -196,3 +428,5 @@ The Gradle distribution is pinned by checksum in `gradle/wrapper/gradle-wrapper.
 ## Licence
 
 [Apache License 2.0](LICENSE).
+
+The command line tool and the Docker image bundle Apache PDFBox (Apache License 2.0) and veraPDF (GPLv3+ or MPLv2+, used under the MPL). The Docker image also installs Ghostscript from its base image, which is licensed under the AGPL.

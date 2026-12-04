@@ -24,6 +24,17 @@ application {
     mainClass = "eu.snaketech.faktur4j.cli.Main"
 }
 
+// The downloads and the Docker image carry the licence and the changes with them.
+distributions {
+    main {
+        contents {
+            from(rootProject.layout.projectDirectory) {
+                include("LICENSE", "CHANGELOG.md")
+            }
+        }
+    }
+}
+
 tasks.named<Jar>("jar") {
     manifest {
         attributes("Implementation-Version" to project.version)

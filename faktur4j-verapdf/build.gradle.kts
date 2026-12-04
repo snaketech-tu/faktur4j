@@ -1,5 +1,6 @@
 plugins {
     id("faktur4j.java-library")
+    id("faktur4j.publish")
 }
 
 description = "Checks PDF files against PDF/A with veraPDF. Optional: veraPDF is licensed under " +

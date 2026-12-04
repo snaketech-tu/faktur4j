@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to faktur4j are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): within one major version, the Java API, the JSON invoice format, the commands of the command line tool and the REST endpoints stay compatible.
+
+## [Unreleased]
+
+## [1.0.0] - Unreleased
+
+The first release.
+
+### Added
+
+- **Invoice model** (`faktur4j-core`): the EN16931 semantic model as immutable Java classes, with one accessor per business term (BT) and one class per business group (BG), and value types that refuse malformed values.
+- **Code lists** (`faktur4j-core`): the code lists that EN16931 uses, generated from the official genericode files.
+- **Calculation** (`faktur4j-core`): line amounts, allowances and charges, the VAT breakdown and the document totals.
+- **Business rules** (`faktur4j-core`): the EN16931 rules (BR, BR-CO, the rules of the nine VAT categories and the code list rules BR-CL) and the XRechnung rules (BR-DE), reported with rule and place, all problems at once.
+- **CII** (`faktur4j-cii`): reader and writer for UN/CEFACT Cross Industry Invoice D16B, as used by ZUGFeRD, Factur-X and XRechnung.
+- **UBL** (`faktur4j-ubl`): reader and writer for UBL 2.1 invoices and credit notes, as used by XRechnung and Peppol.
+- **JSON invoice format** (`faktur4j-json`): a versioned JSON form of the invoice model with a JSON Schema, for programs in any language.
+- **Hybrid PDFs** (`faktur4j-pdf`): embeds the invoice XML in a PDF/A file as ZUGFeRD and Factur-X ask for it, and extracts it again.
+- **Rendering** (`faktur4j-pdf`): draws the visible invoice as PDF/A-3, in German or English.
+- **PDF/A check** (`faktur4j-verapdf`): checks a PDF against PDF/A with veraPDF. Optional, because veraPDF is licensed under GPLv3+ or MPLv2+.
+- **Command line tool and REST server** (`faktur4j-cli`): create, render, embed, extract, validate and convert invoices without writing Java, also as a Docker image with Ghostscript for the conversion of ordinary PDFs to PDF/A.
+- **Version alignment** (`faktur4j-bom`): a BOM for all modules.
+
+The libraries run on Java 8 and newer. `faktur4j-core`, `faktur4j-cii`, `faktur4j-ubl` and `faktur4j-json` have no runtime dependencies.
+
+[Unreleased]: https://github.com/snaketech-tu/faktur4j/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/snaketech-tu/faktur4j/releases/tag/v1.0.0
