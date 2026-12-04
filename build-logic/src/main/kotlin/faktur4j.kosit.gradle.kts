@@ -25,7 +25,8 @@ val kositValidator = configurations.create("kositValidator") {
 }
 
 dependencies {
-    kositValidator(libs.findLibrary("kosit-validator").get())
+    // The plain jar comes without the libraries it needs; "standalone" is the one that runs.
+    kositValidator(libs.findLibrary("kosit-validator").get().map { "${it.group}:${it.name}:${it.version}:standalone" })
 }
 
 val samplesDirectory = layout.buildDirectory.dir("samples")
