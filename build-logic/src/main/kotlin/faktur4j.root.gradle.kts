@@ -29,3 +29,8 @@ val cleanRoomCheck = tasks.register<CleanRoomCheck>("cleanRoomCheck") {
 tasks.named("check") {
     dependsOn(cleanRoomCheck)
 }
+
+// The build logic has its own tests (code list reader and generator); run them with every check.
+tasks.named("check") {
+    dependsOn(gradle.includedBuild("build-logic").task(":check"))
+}
