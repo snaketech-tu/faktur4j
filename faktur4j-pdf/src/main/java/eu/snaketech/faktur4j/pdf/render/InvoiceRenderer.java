@@ -26,6 +26,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
 import javax.imageio.ImageIO;
+import org.apache.fontbox.ttf.TTFParser;
+import org.apache.fontbox.ttf.TrueTypeFont;
+import org.apache.fontbox.ttf.model.GsubData;
+import org.apache.fontbox.ttf.model.Language;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDDocumentInformation;
 import org.apache.pdfbox.pdmodel.common.PDMetadata;
@@ -111,7 +116,7 @@ public final class InvoiceRenderer {
     /**
      * Returns a renderer like this one that uses your fonts, for a corporate design or for scripts
      * that Liberation Sans does not cover. The fonts are embedded in every rendered invoice, so
-     * their licence has to allow that.
+     * their licence has to allow that. Ligatures of a font of the Latin script are not used.
      *
      * @param regular a TrueType font file ({@code .ttf}, or {@code .otf} with TrueType outlines)
      * @param bold the bold font of the same family, or {@code null} to thicken the regular one
@@ -122,9 +127,9 @@ public final class InvoiceRenderer {
     public InvoiceRenderer fonts(byte[] regular, byte[] bold) {
         Objects.requireNonNull(regular, "Regular font must not be null");
         try (PDDocument probe = new PDDocument()) {
-            PDType0Font.load(probe, new ByteArrayInputStream(regular));
+            font(probe, regular);
             if (bold != null) {
-                PDType0Font.load(probe, new ByteArrayInputStream(bold));
+                font(probe, bold);
             }
         } catch (IOException | RuntimeException e) {
             throw new IllegalArgumentException("The font cannot be used: " + e.getMessage(), e);
@@ -214,15 +219,34 @@ public final class InvoiceRenderer {
 
     private static PDFont font(PDDocument document, byte[] font) throws IOException {
         if (font != null) {
-            return PDType0Font.load(document, new ByteArrayInputStream(font));
+            return font(document, new RandomAccessReadBuffer(font));
         }
         try (InputStream bundled = PDDocument.class.getResourceAsStream(DEFAULT_FONT)) {
             if (bundled == null) {
                 throw new IOException("The font Liberation Sans is missing from the PDFBox library; set fonts "
                         + "with InvoiceRenderer.fonts.");
             }
-            return PDType0Font.load(document, bundled);
+            return font(document, new RandomAccessReadBuffer(bundled));
         }
+    }
+
+    /**
+     * Loads a font for embedding as a subset.
+     *
+     * <p>For a font of the Latin script, glyph substitution is switched off. It would only replace
+     * letter pairs such as "fi" by ligatures, and PDFBox pays for that with a regular expression
+     * that it builds anew for every piece of text, which took two thirds of the time of rendering
+     * an invoice. Fonts of scripts that need substitution to be legible keep it.
+     */
+    private static PDFont font(PDDocument document, RandomAccessReadBuffer bytes) throws IOException {
+        TrueTypeFont font = new TTFParser().parse(bytes);
+        // The font has to stay open until the document is saved; the document closes it.
+        document.registerTrueTypeFontForClosing(font);
+        GsubData substitutions = font.getGsubData();
+        if (substitutions != GsubData.NO_DATA_FOUND && substitutions.getLanguage() == Language.LATIN) {
+            font.setEnableGsub(false);
+        }
+        return PDType0Font.load(document, font, true);
     }
 
     /** Reads an image and puts it on white, so that the PDF needs no transparency. */

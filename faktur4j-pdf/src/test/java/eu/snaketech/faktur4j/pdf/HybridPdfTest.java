@@ -14,8 +14,14 @@ import eu.snaketech.faktur4j.verapdf.PdfAValidator;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSName;
@@ -58,6 +64,25 @@ class HybridPdfTest {
         assertThat(embedded.fileName()).isEqualTo("xrechnung.xml");
         assertThat(embedded.xml()).isEqualTo(XML);
         assertThat(CiiReader.create().read(embedded.xml())).isEqualTo(INVOICE);
+    }
+
+    @Test
+    void manyThreadsEmbedAtOnce() throws Exception {
+        // All calls share the XML factories of the metadata.
+        byte[] pdf = SamplePdfs.pdfA(3);
+        byte[] expected = writer.embed(pdf, XML);
+        ExecutorService threads = Executors.newFixedThreadPool(8);
+        try {
+            List<Future<byte[]>> results = new ArrayList<>();
+            for (int i = 0; i < 64; i++) {
+                results.add(threads.submit(() -> writer.embed(pdf, XML)));
+            }
+            for (Future<byte[]> result : results) {
+                assertThat(Arrays.equals(result.get(), expected)).isTrue();
+            }
+        } finally {
+            threads.shutdownNow();
+        }
     }
 
     @Test
@@ -225,6 +250,10 @@ class HybridPdfTest {
         assertThatThrownBy(() -> writer.embed(null, XML, HybridProfile.BASIC))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> writer.embed(SamplePdfs.pdfA(3), XML, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> writer.embed(null, XML)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> writer.embed(SamplePdfs.pdfA(3), null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> writer.embed(SamplePdfs.pdfA(3), null, HybridProfile.BASIC))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> writer.modificationTime(null)).isInstanceOf(IllegalArgumentException.class);
     }
