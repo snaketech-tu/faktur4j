@@ -1,0 +1,263 @@
+name: Release
+
+# Pushing a tag like v1.0.0 releases that version: the libraries go to Maven Central, the Docker
+# image to the GitHub Container Registry and the command line tool to a GitHub release.
+# RELEASING.md describes the steps and the secrets this needs.
+#
+# A pull request that changes the release pipeline, and a manual run, are rehearsals: they do
+# everything but the publishing itself.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - Dockerfile
+      - scripts/changelog-section.sh
+      - scripts/docker-smoke-test.sh
+      - scripts/publish-to-central.sh
+      - build-logic/src/main/kotlin/faktur4j.publish.gradle.kts
+      - build-logic/src/main/kotlin/faktur4j.root.gradle.kts
+      - build-logic/src/main/kotlin/eu/snaketech/faktur4j/buildlogic/VerifyCentralBundle.kt
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  # Never stop a release half way; a superseded rehearsal can go.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Actions are pinned to full commit hashes; the comment names the release.
+jobs:
+  build:
+    name: Build, check and sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history, to see that the tag is on main.
+          fetch-depth: 0
+      - name: Find the version and the release notes
+        id: version
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            version="${GITHUB_REF_NAME#v}"
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::The tag $GITHUB_REF_NAME is not on main."
+              exit 1
+            fi
+            scripts/changelog-section.sh "$version" > release-notes.md
+          else
+            # A rehearsal takes the version in development.
+            version=$(sed -n 's/^version=\(.*\)-SNAPSHOT$/\1/p' gradle.properties)
+            scripts/changelog-section.sh "$version" --allow-unreleased > release-notes.md \
+              || echo "Rehearsal: CHANGELOG.md has no section for $version yet." > release-notes.md
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
+            echo "::error::\"$version\" is not a version like 1.2.3 or 1.2.3-rc.1."
+            exit 1
+          fi
+          prerelease=false
+          if [[ "$version" == *-* ]]; then
+            prerelease=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          # Gradle takes the version of every later step from here.
+          echo "ORG_GRADLE_PROJECT_version=$version" >> "$GITHUB_ENV"
+          echo "Version $version"
+      - name: Check that the secrets are there
+        if: github.event_name == 'push'
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+        run: |
+          missing=0
+          for name in SIGNING_KEY SIGNING_PASSWORD CENTRAL_USERNAME CENTRAL_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The secret $name is not set. See RELEASING.md."
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # The open-source cache. The default provider is proprietary and has its own terms of use.
+          cache-provider: basic
+          # A release is built from scratch and leaves nothing behind.
+          cache-disabled: ${{ github.event_name == 'push' }}
+      # The tests that convert an ordinary PDF to PDF/A need Ghostscript.
+      - name: Install Ghostscript
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ghostscript
+      # Everything CI checks, then the signed bundle for Maven Central. A rehearsal has no key
+      # and signs nothing.
+      - name: Build, check and sign
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: ./gradlew build kositValidate centralBundle
+      - name: Checksums of the command line tool
+        working-directory: faktur4j-cli/build/distributions
+        run: sha256sum faktur4j-*.zip faktur4j-*.tar > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: central-bundle
+          path: build/distributions/faktur4j-${{ steps.version.outputs.version }}-central-bundle.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: github-release
+          path: |
+            release-notes.md
+            faktur4j-cli/build/distributions/faktur4j-${{ steps.version.outputs.version }}.zip
+            faktur4j-cli/build/distributions/faktur4j-${{ steps.version.outputs.version }}.tar
+            faktur4j-cli/build/distributions/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  docker-test:
+    name: Try the Docker image
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ORG_GRADLE_PROJECT_version: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+          cache-disabled: ${{ github.event_name == 'push' }}
+      - name: Build and try the image
+        run: scripts/docker-smoke-test.sh
+
+  # Nothing is published before everything above has passed. Then one step after the other, the
+  # one that can still be taken back first.
+  maven-central:
+    name: Maven Central
+    needs: [build, docker-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: central-bundle
+      - name: Show the bundle
+        run: unzip -l "faktur4j-$VERSION-central-bundle.zip"
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+      - name: Upload to Maven Central
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          # USER_MANAGED unless the repository variable says AUTOMATIC: the release then waits in
+          # the Central Portal for a press on "Publish".
+          CENTRAL_PUBLISHING_TYPE: ${{ vars.CENTRAL_PUBLISHING_TYPE || 'USER_MANAGED' }}
+        run: scripts/publish-to-central.sh "faktur4j-$VERSION-central-bundle.zip" "faktur4j-$VERSION"
+
+  container-image:
+    name: Container image
+    needs: [build, maven-central]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      PRERELEASE: ${{ needs.build.outputs.prerelease }}
+      ORG_GRADLE_PROJECT_version: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+          cache-disabled: ${{ github.event_name == 'push' }}
+      - name: Build the tool
+        run: ./gradlew :faktur4j-cli:installDist
+      - name: Name the image
+        id: image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tags="$image:$VERSION"
+          if [ "$PRERELEASE" = false ]; then
+            # 1.2.3 also moves 1.2, 1 and latest.
+            tags="$tags,$image:${VERSION%.*},$image:${VERSION%%.*},$image:latest"
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "created=$(git show -s --format=%cI "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+      # The image is built for Intel and ARM processors; the ARM one under emulation.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          # A rehearsal builds both images and throws them away.
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.image.outputs.tags }}
+          labels: |
+            org.opencontainers.image.title=faktur4j
+            org.opencontainers.image.description=Command line tool and REST server for EN16931 e-invoices: ZUGFeRD, Factur-X and XRechnung
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.build.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.image.outputs.created }}
+
+  github-release:
+    name: GitHub release
+    if: github.event_name == 'push'
+    needs: [build, container-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: github-release
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = true ]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "faktur4j $VERSION" --notes-file release-notes.md "${flags[@]}" \
+            faktur4j-cli/build/distributions/*
