@@ -1,0 +1,1086 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:faktur4j:schema:invoice:1.0",
+  "title": "faktur4j invoice, format version 1.0",
+  "type": "object",
+  "description": "An EN16931 invoice. Each property stands for the business term (BT) or business group (BG) named in its description. Decimal values may be given as numbers or as strings.",
+  "properties": {
+    "$schema": {
+      "description": "The schema, for editors.",
+      "type": "string"
+    },
+    "formatVersion": {
+      "description": "The version of this format that the document follows.",
+      "type": "string",
+      "pattern": "^1(\\.[0-9]+)?$"
+    },
+    "number": {
+      "description": "BT-1: Invoice number",
+      "type": "string"
+    },
+    "issueDate": {
+      "description": "BT-2: Invoice issue date",
+      "type": "string",
+      "format": "date"
+    },
+    "typeCode": {
+      "description": "BT-3: Invoice type code (UNTDID 1001), for example 380 for an invoice and 381 for a credit note",
+      "type": "string"
+    },
+    "currency": {
+      "description": "BT-5: Invoice currency code (ISO 4217)",
+      "type": "string"
+    },
+    "vatAccountingCurrency": {
+      "description": "BT-6: VAT accounting currency code (ISO 4217)",
+      "type": "string"
+    },
+    "vatPointDate": {
+      "description": "BT-7: Value added tax point date",
+      "type": "string",
+      "format": "date"
+    },
+    "vatPointDateCode": {
+      "description": "BT-8: Value added tax point date code (UNTDID 2005): 3 invoice date, 35 delivery date, 432 payment date",
+      "type": "string",
+      "enum": [
+        "3",
+        "35",
+        "432"
+      ]
+    },
+    "paymentDueDate": {
+      "description": "BT-9: Payment due date",
+      "type": "string",
+      "format": "date"
+    },
+    "buyerReference": {
+      "description": "BT-10: Buyer reference, in Germany the Leitweg-ID",
+      "type": "string"
+    },
+    "projectReference": {
+      "description": "BT-11: Project reference",
+      "type": "string"
+    },
+    "contractReference": {
+      "description": "BT-12: Contract reference",
+      "type": "string"
+    },
+    "purchaseOrderReference": {
+      "description": "BT-13: Purchase order reference",
+      "type": "string"
+    },
+    "salesOrderReference": {
+      "description": "BT-14: Sales order reference",
+      "type": "string"
+    },
+    "receivingAdviceReference": {
+      "description": "BT-15: Receiving advice reference",
+      "type": "string"
+    },
+    "despatchAdviceReference": {
+      "description": "BT-16: Despatch advice reference",
+      "type": "string"
+    },
+    "tenderOrLotReference": {
+      "description": "BT-17: Tender or lot reference",
+      "type": "string"
+    },
+    "invoicedObjectIdentifier": {
+      "description": "BT-18: Invoiced object identifier",
+      "$ref": "#/$defs/Identifier"
+    },
+    "buyerAccountingReference": {
+      "description": "BT-19: Buyer accounting reference",
+      "type": "string"
+    },
+    "paymentTerms": {
+      "description": "BT-20: Payment terms",
+      "type": "string"
+    },
+    "notes": {
+      "description": "BG-1: Invoice notes",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/InvoiceNote"
+      }
+    },
+    "processControl": {
+      "description": "BG-2: Process control",
+      "$ref": "#/$defs/ProcessControl"
+    },
+    "precedingInvoices": {
+      "description": "BG-3: Preceding invoice references",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PrecedingInvoiceReference"
+      }
+    },
+    "seller": {
+      "description": "BG-4: Seller",
+      "$ref": "#/$defs/Seller"
+    },
+    "buyer": {
+      "description": "BG-7: Buyer",
+      "$ref": "#/$defs/Buyer"
+    },
+    "payee": {
+      "description": "BG-10: Payee",
+      "$ref": "#/$defs/Payee"
+    },
+    "sellerTaxRepresentative": {
+      "description": "BG-11: Seller tax representative party",
+      "$ref": "#/$defs/SellerTaxRepresentative"
+    },
+    "delivery": {
+      "description": "BG-13: Delivery information",
+      "$ref": "#/$defs/DeliveryInformation"
+    },
+    "paymentInstructions": {
+      "description": "BG-16: Payment instructions",
+      "$ref": "#/$defs/PaymentInstructions"
+    },
+    "allowances": {
+      "description": "BG-20: Document level allowances",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DocumentAllowanceCharge"
+      }
+    },
+    "charges": {
+      "description": "BG-21: Document level charges",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DocumentAllowanceCharge"
+      }
+    },
+    "totals": {
+      "description": "BG-22: Document totals",
+      "$ref": "#/$defs/DocumentTotals"
+    },
+    "vatBreakdowns": {
+      "description": "BG-23: VAT breakdown",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/VatBreakdown"
+      }
+    },
+    "additionalDocuments": {
+      "description": "BG-24: Additional supporting documents",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AdditionalDocument"
+      }
+    },
+    "lines": {
+      "description": "BG-25: Invoice lines",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/InvoiceLine"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "AdditionalDocument": {
+      "type": "object",
+      "description": "BG-24: Additional supporting document",
+      "properties": {
+        "reference": {
+          "description": "BT-122: Supporting document reference",
+          "type": "string"
+        },
+        "description": {
+          "description": "BT-123: Supporting document description",
+          "type": "string"
+        },
+        "externalLocation": {
+          "description": "BT-124: External document location",
+          "type": "string"
+        },
+        "attachment": {
+          "description": "BT-125: Attached document",
+          "$ref": "#/$defs/Attachment"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Attachment": {
+      "type": "object",
+      "description": "BT-125: Attached document",
+      "properties": {
+        "content": {
+          "description": "BT-125: The content of the document in Base64",
+          "type": "string",
+          "contentEncoding": "base64"
+        },
+        "mimeCode": {
+          "description": "BT-125-1: Attached document MIME code",
+          "type": "string"
+        },
+        "filename": {
+          "description": "BT-125-2: Attached document file name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "additionalProperties": false
+    },
+    "Buyer": {
+      "type": "object",
+      "description": "BG-7: Buyer",
+      "properties": {
+        "name": {
+          "description": "BT-44: Buyer name",
+          "type": "string"
+        },
+        "tradingName": {
+          "description": "BT-45: Buyer trading name",
+          "type": "string"
+        },
+        "identifier": {
+          "description": "BT-46: Buyer identifier",
+          "$ref": "#/$defs/Identifier"
+        },
+        "legalRegistrationIdentifier": {
+          "description": "BT-47: Buyer legal registration identifier",
+          "$ref": "#/$defs/Identifier"
+        },
+        "vatIdentifier": {
+          "description": "BT-48: Buyer VAT identifier",
+          "type": "string"
+        },
+        "electronicAddress": {
+          "description": "BT-49: Buyer electronic address",
+          "$ref": "#/$defs/ElectronicAddress"
+        },
+        "postalAddress": {
+          "description": "BG-8: Buyer postal address",
+          "$ref": "#/$defs/PostalAddress"
+        },
+        "contact": {
+          "description": "BG-9: Buyer contact",
+          "$ref": "#/$defs/Contact"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Contact": {
+      "type": "object",
+      "description": "BG-6, BG-9: Contact information",
+      "properties": {
+        "contactPoint": {
+          "description": "BT-41, BT-56: Contact point",
+          "type": "string"
+        },
+        "telephone": {
+          "description": "BT-42, BT-57: Contact telephone number",
+          "type": "string"
+        },
+        "email": {
+          "description": "BT-43, BT-58: Contact email address",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CreditTransfer": {
+      "type": "object",
+      "description": "BG-17: Credit transfer",
+      "properties": {
+        "accountIdentifier": {
+          "description": "BT-84: Payment account identifier, such as an IBAN",
+          "type": "string"
+        },
+        "accountName": {
+          "description": "BT-85: Payment account name",
+          "type": "string"
+        },
+        "serviceProviderIdentifier": {
+          "description": "BT-86: Payment service provider identifier, such as a BIC",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DeliveryInformation": {
+      "type": "object",
+      "description": "BG-13: Delivery information",
+      "properties": {
+        "deliverToPartyName": {
+          "description": "BT-70: Deliver to party name",
+          "type": "string"
+        },
+        "deliverToLocationIdentifier": {
+          "description": "BT-71: Deliver to location identifier",
+          "$ref": "#/$defs/Identifier"
+        },
+        "actualDeliveryDate": {
+          "description": "BT-72: Actual delivery date",
+          "type": "string",
+          "format": "date"
+        },
+        "invoicingPeriod": {
+          "description": "BG-14: Invoicing period",
+          "$ref": "#/$defs/Period"
+        },
+        "deliverToAddress": {
+          "description": "BG-15: Deliver to address",
+          "$ref": "#/$defs/PostalAddress"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DirectDebit": {
+      "type": "object",
+      "description": "BG-19: Direct debit",
+      "properties": {
+        "mandateReference": {
+          "description": "BT-89: Mandate reference identifier",
+          "type": "string"
+        },
+        "creditorIdentifier": {
+          "description": "BT-90: Bank assigned creditor identifier",
+          "type": "string"
+        },
+        "debitedAccountIdentifier": {
+          "description": "BT-91: Debited account identifier",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DocumentAllowanceCharge": {
+      "type": "object",
+      "description": "BG-20, BG-21: Document level allowance or charge",
+      "properties": {
+        "amount": {
+          "description": "BT-92, BT-99: Amount without VAT",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "baseAmount": {
+          "description": "BT-93, BT-100: Base amount",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "percentage": {
+          "description": "BT-94, BT-101: Percentage",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "vatCategory": {
+          "description": "BT-95, BT-102: VAT category code (UNTDID 5305)",
+          "type": "string"
+        },
+        "vatRate": {
+          "description": "BT-96, BT-103: VAT rate",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "reason": {
+          "description": "BT-97, BT-104: Reason",
+          "type": "string"
+        },
+        "reasonCode": {
+          "description": "BT-98, BT-105: Reason code (UNTDID 5189 for allowances, UNTDID 7161 for charges)",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DocumentTotals": {
+      "type": "object",
+      "description": "BG-22: Document totals",
+      "properties": {
+        "sumOfLineNetAmounts": {
+          "description": "BT-106: Sum of invoice line net amounts",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "sumOfAllowances": {
+          "description": "BT-107: Sum of allowances on document level",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "sumOfCharges": {
+          "description": "BT-108: Sum of charges on document level",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "totalWithoutVat": {
+          "description": "BT-109: Invoice total amount without VAT",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "totalVat": {
+          "description": "BT-110: Invoice total VAT amount",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "totalVatInAccountingCurrency": {
+          "description": "BT-111: Invoice total VAT amount in accounting currency",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "totalWithVat": {
+          "description": "BT-112: Invoice total amount with VAT",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "paidAmount": {
+          "description": "BT-113: Paid amount",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "roundingAmount": {
+          "description": "BT-114: Rounding amount",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "amountDueForPayment": {
+          "description": "BT-115: Amount due for payment",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ElectronicAddress": {
+      "type": "object",
+      "description": "An electronic address to which business documents are delivered",
+      "properties": {
+        "value": {
+          "description": "The electronic address",
+          "type": "string"
+        },
+        "schemeId": {
+          "description": "The scheme of the address, a code of the EAS list",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "Identifier": {
+      "type": "object",
+      "description": "An identifier with an optional scheme",
+      "properties": {
+        "value": {
+          "description": "The identifier",
+          "type": "string"
+        },
+        "schemeId": {
+          "description": "The identification scheme of the identifier",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "InvoiceLine": {
+      "type": "object",
+      "description": "BG-25: Invoice line",
+      "properties": {
+        "identifier": {
+          "description": "BT-126: Invoice line identifier",
+          "type": "string"
+        },
+        "note": {
+          "description": "BT-127: Invoice line note",
+          "type": "string"
+        },
+        "objectIdentifier": {
+          "description": "BT-128: Invoice line object identifier",
+          "$ref": "#/$defs/Identifier"
+        },
+        "quantity": {
+          "description": "BT-129: Invoiced quantity",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "unitCode": {
+          "description": "BT-130: Invoiced quantity unit of measure code (UN/ECE Rec 20 or 21)",
+          "type": "string"
+        },
+        "netAmount": {
+          "description": "BT-131: Invoice line net amount",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "orderLineReference": {
+          "description": "BT-132: Referenced purchase order line reference",
+          "type": "string"
+        },
+        "buyerAccountingReference": {
+          "description": "BT-133: Invoice line buyer accounting reference",
+          "type": "string"
+        },
+        "period": {
+          "description": "BG-26: Invoice line period",
+          "$ref": "#/$defs/Period"
+        },
+        "allowances": {
+          "description": "BG-27: Invoice line allowances",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LineAllowanceCharge"
+          }
+        },
+        "charges": {
+          "description": "BG-28: Invoice line charges",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LineAllowanceCharge"
+          }
+        },
+        "price": {
+          "description": "BG-29: Price details",
+          "$ref": "#/$defs/PriceDetails"
+        },
+        "vat": {
+          "description": "BG-30: Line VAT information",
+          "$ref": "#/$defs/LineVatInformation"
+        },
+        "item": {
+          "description": "BG-31: Item information",
+          "$ref": "#/$defs/ItemInformation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "InvoiceNote": {
+      "type": "object",
+      "description": "BG-1: Invoice note",
+      "properties": {
+        "text": {
+          "description": "BT-22: Invoice note",
+          "type": "string"
+        },
+        "subjectCode": {
+          "description": "BT-21: Invoice note subject code (UNTDID 4451)",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "ItemAttribute": {
+      "type": "object",
+      "description": "BG-32: Item attribute",
+      "properties": {
+        "name": {
+          "description": "BT-160: Item attribute name",
+          "type": "string"
+        },
+        "value": {
+          "description": "BT-161: Item attribute value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "ItemClassification": {
+      "type": "object",
+      "description": "BT-158: Item classification identifier",
+      "properties": {
+        "code": {
+          "description": "BT-158: Item classification identifier",
+          "type": "string"
+        },
+        "listId": {
+          "description": "BT-158-1: Scheme identifier (UNTDID 7143)",
+          "type": "string"
+        },
+        "listVersionId": {
+          "description": "BT-158-2: Scheme version identifier",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false
+    },
+    "ItemInformation": {
+      "type": "object",
+      "description": "BG-31: Item information",
+      "properties": {
+        "name": {
+          "description": "BT-153: Item name",
+          "type": "string"
+        },
+        "description": {
+          "description": "BT-154: Item description",
+          "type": "string"
+        },
+        "sellersIdentifier": {
+          "description": "BT-155: Item seller's identifier",
+          "type": "string"
+        },
+        "buyersIdentifier": {
+          "description": "BT-156: Item buyer's identifier",
+          "type": "string"
+        },
+        "standardIdentifier": {
+          "description": "BT-157: Item standard identifier",
+          "$ref": "#/$defs/Identifier"
+        },
+        "classifications": {
+          "description": "BT-158: Item classification identifiers",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemClassification"
+          }
+        },
+        "originCountry": {
+          "description": "BT-159: Item country of origin (ISO 3166-1 alpha-2)",
+          "type": "string"
+        },
+        "attributes": {
+          "description": "BG-32: Item attributes",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemAttribute"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "LineAllowanceCharge": {
+      "type": "object",
+      "description": "BG-27, BG-28: Invoice line allowance or charge",
+      "properties": {
+        "amount": {
+          "description": "BT-136, BT-141: Amount without VAT",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "baseAmount": {
+          "description": "BT-137, BT-142: Base amount",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "percentage": {
+          "description": "BT-138, BT-143: Percentage",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "reason": {
+          "description": "BT-139, BT-144: Reason",
+          "type": "string"
+        },
+        "reasonCode": {
+          "description": "BT-140, BT-145: Reason code (UNTDID 5189 for allowances, UNTDID 7161 for charges)",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "LineVatInformation": {
+      "type": "object",
+      "description": "BG-30: Line VAT information",
+      "properties": {
+        "category": {
+          "description": "BT-151: Invoiced item VAT category code (UNTDID 5305)",
+          "type": "string"
+        },
+        "rate": {
+          "description": "BT-152: Invoiced item VAT rate",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        }
+      },
+      "required": [
+        "category"
+      ],
+      "additionalProperties": false
+    },
+    "Payee": {
+      "type": "object",
+      "description": "BG-10: Payee",
+      "properties": {
+        "name": {
+          "description": "BT-59: Payee name",
+          "type": "string"
+        },
+        "identifier": {
+          "description": "BT-60: Payee identifier",
+          "$ref": "#/$defs/Identifier"
+        },
+        "legalRegistrationIdentifier": {
+          "description": "BT-61: Payee legal registration identifier",
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PaymentCard": {
+      "type": "object",
+      "description": "BG-18: Payment card information",
+      "properties": {
+        "primaryAccountNumber": {
+          "description": "BT-87: Payment card primary account number, at most the first six and the last four digits",
+          "type": "string"
+        },
+        "holderName": {
+          "description": "BT-88: Payment card holder name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "primaryAccountNumber"
+      ],
+      "additionalProperties": false
+    },
+    "PaymentInstructions": {
+      "type": "object",
+      "description": "BG-16: Payment instructions",
+      "properties": {
+        "paymentMeansTypeCode": {
+          "description": "BT-81: Payment means type code (UNTDID 4461)",
+          "type": "string"
+        },
+        "paymentMeansText": {
+          "description": "BT-82: Payment means text",
+          "type": "string"
+        },
+        "remittanceInformation": {
+          "description": "BT-83: Remittance information",
+          "type": "string"
+        },
+        "creditTransfers": {
+          "description": "BG-17: Credit transfers",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CreditTransfer"
+          }
+        },
+        "paymentCard": {
+          "description": "BG-18: Payment card information",
+          "$ref": "#/$defs/PaymentCard"
+        },
+        "directDebit": {
+          "description": "BG-19: Direct debit",
+          "$ref": "#/$defs/DirectDebit"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Period": {
+      "type": "object",
+      "description": "BG-14, BG-26: A period of time",
+      "properties": {
+        "startDate": {
+          "description": "BT-73, BT-134: Start date",
+          "type": "string",
+          "format": "date"
+        },
+        "endDate": {
+          "description": "BT-74, BT-135: End date",
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PostalAddress": {
+      "type": "object",
+      "description": "A postal address (BG-5, BG-8, BG-12, BG-15)",
+      "properties": {
+        "addressLine1": {
+          "description": "BT-35, BT-50, BT-64, BT-75: Address line 1",
+          "type": "string"
+        },
+        "addressLine2": {
+          "description": "BT-36, BT-51, BT-65, BT-76: Address line 2",
+          "type": "string"
+        },
+        "addressLine3": {
+          "description": "BT-162, BT-163, BT-164, BT-165: Address line 3",
+          "type": "string"
+        },
+        "city": {
+          "description": "BT-37, BT-52, BT-66, BT-77: City",
+          "type": "string"
+        },
+        "postCode": {
+          "description": "BT-38, BT-53, BT-67, BT-78: Post code",
+          "type": "string"
+        },
+        "countrySubdivision": {
+          "description": "BT-39, BT-54, BT-68, BT-79: Country subdivision",
+          "type": "string"
+        },
+        "countryCode": {
+          "description": "BT-40, BT-55, BT-69, BT-80: Country code (ISO 3166-1 alpha-2)",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PrecedingInvoiceReference": {
+      "type": "object",
+      "description": "BG-3: Preceding invoice reference",
+      "properties": {
+        "number": {
+          "description": "BT-25: Preceding invoice number",
+          "type": "string"
+        },
+        "issueDate": {
+          "description": "BT-26: Preceding invoice issue date",
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "additionalProperties": false
+    },
+    "PriceDetails": {
+      "type": "object",
+      "description": "BG-29: Price details",
+      "properties": {
+        "netPrice": {
+          "description": "BT-146: Item net price",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "discount": {
+          "description": "BT-147: Item price discount",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "grossPrice": {
+          "description": "BT-148: Item gross price",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "baseQuantity": {
+          "description": "BT-149: Item price base quantity",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "baseQuantityUnitCode": {
+          "description": "BT-150: Item price base quantity unit of measure code",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ProcessControl": {
+      "type": "object",
+      "description": "BG-2: Process control",
+      "properties": {
+        "specificationIdentifier": {
+          "description": "BT-24: Specification identifier",
+          "type": "string"
+        },
+        "businessProcessType": {
+          "description": "BT-23: Business process type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "specificationIdentifier"
+      ],
+      "additionalProperties": false
+    },
+    "Seller": {
+      "type": "object",
+      "description": "BG-4: Seller",
+      "properties": {
+        "name": {
+          "description": "BT-27: Seller name",
+          "type": "string"
+        },
+        "tradingName": {
+          "description": "BT-28: Seller trading name",
+          "type": "string"
+        },
+        "identifiers": {
+          "description": "BT-29: Seller identifiers",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "legalRegistrationIdentifier": {
+          "description": "BT-30: Seller legal registration identifier",
+          "$ref": "#/$defs/Identifier"
+        },
+        "vatIdentifier": {
+          "description": "BT-31: Seller VAT identifier",
+          "type": "string"
+        },
+        "taxRegistrationIdentifier": {
+          "description": "BT-32: Seller tax registration identifier",
+          "type": "string"
+        },
+        "additionalLegalInformation": {
+          "description": "BT-33: Seller additional legal information",
+          "type": "string"
+        },
+        "electronicAddress": {
+          "description": "BT-34: Seller electronic address",
+          "$ref": "#/$defs/ElectronicAddress"
+        },
+        "postalAddress": {
+          "description": "BG-5: Seller postal address",
+          "$ref": "#/$defs/PostalAddress"
+        },
+        "contact": {
+          "description": "BG-6: Seller contact",
+          "$ref": "#/$defs/Contact"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SellerTaxRepresentative": {
+      "type": "object",
+      "description": "BG-11: Seller tax representative party",
+      "properties": {
+        "name": {
+          "description": "BT-62: Seller tax representative name",
+          "type": "string"
+        },
+        "vatIdentifier": {
+          "description": "BT-63: Seller tax representative VAT identifier",
+          "type": "string"
+        },
+        "postalAddress": {
+          "description": "BG-12: Seller tax representative postal address",
+          "$ref": "#/$defs/PostalAddress"
+        }
+      },
+      "additionalProperties": false
+    },
+    "VatBreakdown": {
+      "type": "object",
+      "description": "BG-23: VAT breakdown",
+      "properties": {
+        "taxableAmount": {
+          "description": "BT-116: VAT category taxable amount",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "taxAmount": {
+          "description": "BT-117: VAT category tax amount",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "category": {
+          "description": "BT-118: VAT category code (UNTDID 5305)",
+          "type": "string"
+        },
+        "rate": {
+          "description": "BT-119: VAT category rate",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "exemptionReason": {
+          "description": "BT-120: VAT exemption reason text",
+          "type": "string"
+        },
+        "exemptionReasonCode": {
+          "description": "BT-121: VAT exemption reason code (VATEX)",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
