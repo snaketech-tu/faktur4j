@@ -2,7 +2,7 @@
 
 A Java library to read, write and validate EN16931 e-invoices: ZUGFeRD, Factur-X and XRechnung, in CII and UBL syntax, including PDF/A-3 hybrid invoices.
 
-> Status: early development. So far there is the build and the first value types. The API will change.
+> Status: early development. So far there is the build, the first value types and the EN16931 code lists. The API will change.
 
 ## Goals
 
@@ -19,7 +19,7 @@ What the library is being built towards:
 | Module | Contents | Runtime dependencies |
 |---|---|---|
 | `faktur4j-bom` | Version alignment for all modules | none |
-| `faktur4j-core` | Value types (amounts, prices, quantities, percentages, codes); model and rules to follow | none |
+| `faktur4j-core` | Value types (amounts, prices, quantities, percentages, codes), the EN16931 code lists; model and rules to follow | none |
 
 CII, UBL, PDF/A-3, validation and rendering modules follow, as described in the project plan.
 
@@ -39,6 +39,12 @@ The build uses Gradle (wrapper included) and needs JDK 17 or newer to run. The p
 - no reference to the mustangproject code base (`cleanRoomCheck`)
 
 Reports are in `faktur4j-core/build/reports/`.
+
+### Code lists
+
+The code lists in `eu.snaketech.faktur4j.core.codes` (UNTDID 1001, UN/ECE Rec 20, ISO 3166-1 and the others EN16931 uses) are generated at build time from the KoSIT genericode files on [XRepository](https://www.xrepository.de). The files are not part of the repository: the build downloads each one once, checks it against the SHA-256 pinned in [`faktur4j-core/src/codelists/codelists.properties`](faktur4j-core/src/codelists/codelists.properties) and fails if it differs. A build from a clean checkout therefore needs access to www.xrepository.de.
+
+To move a list to a new version, change its `url`, `file` and `sha256` in that file.
 
 To run the tests on another installed JDK, for example Java 8:
 
