@@ -123,17 +123,62 @@ class VisibleContentCheckTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"1070", "1.070", "1 070", "1.070,00"})
-    void wholeAmountsMayBeShownWithoutDecimals(String shown) {
+    @ValueSource(strings = {"1070 €", "1070 EUR", "EUR 1 070", "€1070", "1070 Euro", "1'070 CHF", "Fr. 1070",
+        "SFr. 1070", "1070 kr", "1 070 zł"})
+    void wholeAmountsMayBeShownWithoutDecimalsNextToACurrency(String shown) {
+        assertThat(VisibleText.of("Steuerbetrag " + shown)
+                .containsNextToCurrency(Forms.wholeAmount(new BigDecimal("1070")), "EUR")).as(shown).isTrue();
         assertThat(VisibleText.of("Steuerbetrag " + shown).containsNumber(Forms.amount(new BigDecimal("1070"))))
-                .as(shown).isTrue();
+                .as(shown).isFalse();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"21,31", "121,3", "1.070,50", "21070"})
+    @ValueSource(strings = {"1070", "1070 Stück", "Hausnummer 1070", "1070 %", "Europa 1070", "1070 Eure",
+        "1,070 €/kWh", "1.070 EUR"})
+    void wholeAmountsWithoutDecimalsNeedACurrency(String shown) {
+        assertThat(VisibleText.of(shown).containsNextToCurrency(Forms.wholeAmount(new BigDecimal("1070")), "EUR"))
+                .as(shown).isFalse();
+    }
+
+    @Test
+    void wholeAmountFormsAreOnlyMadeForWholeAmounts() {
+        assertThat(Forms.wholeAmount(new BigDecimal("21.30"))).isEmpty();
+        assertThat(Forms.wholeAmount(new BigDecimal("-1070.00"))).contains("1070", "1 070", "1'070")
+                .doesNotContain("1.070", "1,070");
+        assertThat(VisibleText.of("1070 SEK").containsNextToCurrency(Forms.wholeAmount(new BigDecimal("1070")),
+                "SEK")).isTrue();
+        assertThat(VisibleText.of("1070 SEK").containsNextToCurrency(Forms.wholeAmount(new BigDecimal("1070")),
+                null)).isFalse();
+    }
+
+    @Test
+    void aQuantityIsNotTakenForAWholeTotal() {
+        Invoice invoice = INVOICE.toBuilder().totals(INVOICE.totals().toBuilder()
+                .totalWithVat(Amount.of("7000.00")).amountDueForPayment(Amount.of("7000.00")).build()).build();
+        String text = text(invoice, german(invoice.issueDate()), "120,00")
+                .replace(german(invoice.totals().amountDueForPayment()), "120,00") + "\nLieferung: 7000 Stück";
+
+        // The quantity might be the total: a warning, not an error.
+        ValidationResult wrong = VisibleContentCheck.create().check(invoice, text);
+        assertThat(rules(wrong)).containsExactly("VIS-08", "VIS-09");
+        assertThat(wrong.errors()).isEmpty();
+        assertThat(wrong.warnings().get(0).message()).isEqualTo("The total with VAT 7000.00 is shown, if at all, "
+                + "only as a number without decimals or currency.");
+        // Without such a number, the wrong total is an error.
+        ValidationResult missing = VisibleContentCheck.create().check(invoice, text.replace("7000 Stück", ""));
+        assertThat(missing.errors()).extracting(Issue::ruleId).containsExactly("VIS-08", "VIS-09");
+        // Next to its currency, the whole number counts, for both totals of that amount.
+        assertThat(rules(VisibleContentCheck.create().check(invoice, text.replace("Brutto 120,00", "Brutto 7000"))))
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"21,31", "121,3", "1.070,50", "21070", "21070 €", "1070,5 €"})
     void shortenedFormsStillNeedTheRightDigits(String shown) {
         assertThat(VisibleText.of(shown).containsNumber(Forms.amount(new BigDecimal("21.3")))).as(shown).isFalse();
         assertThat(VisibleText.of(shown).containsNumber(Forms.amount(new BigDecimal("1070")))).as(shown).isFalse();
+        assertThat(VisibleText.of(shown).containsNextToCurrency(Forms.wholeAmount(new BigDecimal("1070")), "EUR"))
+                .as(shown).isFalse();
     }
 
     @ParameterizedTest

@@ -1,5 +1,6 @@
 package eu.snaketech.faktur4j.pdf.check;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -77,6 +78,64 @@ final class VisibleText {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether one of the ways of writing a number is in the text with no digit around it and a
+     * currency right before or after it, such as {@code 70 €}, {@code EUR 70} or {@code SFr. 70}.
+     *
+     * @param forms the ways of writing the number, in lower case
+     * @param currencyCode the currency of the invoice, or {@code null}
+     */
+    boolean containsNextToCurrency(List<String> forms, String currencyCode) {
+        List<String> currencies = new ArrayList<>();
+        for (String mark : CURRENCY_MARKS) {
+            currencies.add(spaced(mark));
+        }
+        if (currencyCode != null && !currencyCode.trim().isEmpty()) {
+            currencies.add(spaced(currencyCode));
+        }
+        for (String form : forms) {
+            String needle = spaced(form);
+            if (nextToCurrency(spaced, needle, currencies) || nextToCurrency(joined, needle, currencies)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Currency signs and codes that commonly stand next to an amount, folded as the text is. */
+    private static final String[] CURRENCY_MARKS = {
+        "€", "eur", "euro", "$", "usd", "£", "gbp", "chf", "fr.", "sfr.", "sfr", "kr", "kr.", "zł", "kč", "¥",
+    };
+
+    private static boolean nextToCurrency(String text, String number, List<String> currencies) {
+        for (int at = text.indexOf(number); at >= 0; at = text.indexOf(number, at + 1)) {
+            int end = at + number.length();
+            if (continuesNumberBefore(text, at) || continuesNumberAfter(text, end) || isPercentage(text, end)) {
+                continue;
+            }
+            int before = at > 0 && text.charAt(at - 1) == ' ' ? at - 1 : at;
+            int after = end < text.length() && text.charAt(end) == ' ' ? end + 1 : end;
+            for (String currency : currencies) {
+                if (endsWithWord(text, before, currency) || startsWithWord(text, after, currency)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean endsWithWord(String text, int end, String word) {
+        int start = end - word.length();
+        return start >= 0 && text.startsWith(word, start)
+                && (start == 0 || !Character.isLetter(text.charAt(start - 1)) || !Character.isLetter(word.charAt(0)));
+    }
+
+    private static boolean startsWithWord(String text, int start, String word) {
+        int end = start + word.length();
+        return text.startsWith(word, start) && (end == text.length() || !Character.isLetter(text.charAt(end))
+                || !Character.isLetter(word.charAt(word.length() - 1)));
     }
 
     private static boolean containsBounded(String text, String needle) {

@@ -30,7 +30,8 @@ import java.util.Objects;
  * }</pre>
  *
  * <p>The check knows the usual ways of writing amounts ({@code 1.234,56}, {@code 1,234.56},
- * {@code 1 234,56}, {@code 1'234.56}) and dates ({@code 05.12.2026}, {@code 2026-12-05},
+ * {@code 1 234,56}, {@code 1'234.56}; a whole amount also as {@code 70,-}, and as {@code 70} next to
+ * a currency such as {@code 70 €} or {@code EUR 70}) and dates ({@code 05.12.2026}, {@code 2026-12-05},
  * {@code 5. Dezember 2026}, {@code December 5, 2026}, {@code 5 décembre 2026} and more). Names,
  * VAT identifiers and IBANs are compared on their letters and digits, so line breaks and spacing
  * do not matter. Signs are ignored, because credit notes print them in many ways. Amounts of zero
@@ -55,6 +56,10 @@ import java.util.Objects;
  * <tr><td>VIS-12</td><td>BT-117 VAT amount of each VAT rate, if there is more than one</td><td>warning</td></tr>
  * <tr><td>VIS-13</td><td>BT-48 buyer VAT identifier</td><td>warning</td></tr>
  * </table>
+ *
+ * <p>A whole amount that is found only as a bare number, such as {@code 70} for 70.00 with no
+ * currency next to it, may as well be a quantity, a house number or a year. The rule then gives a
+ * warning instead of an error.
  *
  * <p>If the visible document has no text, for example because it is a scan, nothing can be
  * compared: the result then has only the warning VIS-00.
@@ -117,13 +122,14 @@ public final class VisibleContentCheck {
             name(text, buyer.name(), "VIS-04", "BT-44", "buyer name", issues);
         }
         DocumentTotals totals = invoice.totals();
+        String currency = invoice.currency() == null ? null : invoice.currency().code();
         if (totals != null) {
-            amount(text, totals.totalWithoutVat(), "VIS-06", Severity.ERROR, "BG-22/BT-109",
+            amount(text, currency, totals.totalWithoutVat(), "VIS-06", Severity.ERROR, "BG-22/BT-109",
                     "total without VAT", issues);
-            amount(text, totals.totalVat(), "VIS-07", Severity.ERROR, "BG-22/BT-110", "total VAT", issues);
-            amount(text, totals.totalWithVat(), "VIS-08", Severity.ERROR, "BG-22/BT-112",
+            amount(text, currency, totals.totalVat(), "VIS-07", Severity.ERROR, "BG-22/BT-110", "total VAT", issues);
+            amount(text, currency, totals.totalWithVat(), "VIS-08", Severity.ERROR, "BG-22/BT-112",
                     "total with VAT", issues);
-            amount(text, totals.amountDueForPayment(), "VIS-09", Severity.ERROR, "BG-22/BT-115",
+            amount(text, currency, totals.amountDueForPayment(), "VIS-09", Severity.ERROR, "BG-22/BT-115",
                     "amount due for payment", issues);
         }
         PaymentInstructions payment = invoice.paymentInstructions();
@@ -141,7 +147,8 @@ public final class VisibleContentCheck {
                 VatBreakdown breakdown = breakdowns.get(i);
                 String rate = breakdown.rate() == null ? "" : " for the rate "
                         + breakdown.rate().toPlainString() + " %";
-                amount(text, breakdown.taxAmount(), "VIS-12", Severity.WARNING, "BG-23[" + (i + 1) + "]/BT-117",
+                amount(text, currency, breakdown.taxAmount(), "VIS-12", Severity.WARNING,
+                        "BG-23[" + (i + 1) + "]/BT-117",
                         "VAT amount", rate, issues);
             }
         }
@@ -175,16 +182,27 @@ public final class VisibleContentCheck {
         }
     }
 
-    private static void amount(VisibleText text, Amount amount, String rule, Severity severity, String path,
-            String what, List<Issue> issues) {
-        amount(text, amount, rule, severity, path, what, "", issues);
+    private static void amount(VisibleText text, String currency, Amount amount, String rule, Severity severity,
+            String path, String what, List<Issue> issues) {
+        amount(text, currency, amount, rule, severity, path, what, "", issues);
     }
 
-    private static void amount(VisibleText text, Amount amount, String rule, Severity severity, String path,
-            String what, String detail, List<Issue> issues) {
-        if (amount != null && !amount.isZero() && !text.containsNumber(Forms.amount(amount.toBigDecimal()))) {
-            issues.add(Issue.of(rule, severity, path, "The " + what + " " + amount.toPlainString() + detail
-                    + " is not shown in the visible document."));
+    private static void amount(VisibleText text, String currency, Amount amount, String rule, Severity severity,
+            String path, String what, String detail, List<Issue> issues) {
+        if (amount == null || amount.isZero() || text.containsNumber(Forms.amount(amount.toBigDecimal()))) {
+            return;
         }
+        List<String> whole = Forms.wholeAmount(amount.toBigDecimal());
+        if (text.containsNextToCurrency(whole, currency)) {
+            return;
+        }
+        if (text.containsNumber(whole)) {
+            // A bare 70 for 70.00 may be the amount, or a quantity or a year that happens to match.
+            issues.add(Issue.of(rule, Severity.WARNING, path, "The " + what + " " + amount.toPlainString() + detail
+                    + " is shown, if at all, only as a number without decimals or currency."));
+            return;
+        }
+        issues.add(Issue.of(rule, severity, path, "The " + what + " " + amount.toPlainString() + detail
+                + " is not shown in the visible document."));
     }
 }

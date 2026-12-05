@@ -14,6 +14,8 @@ import eu.snaketech.faktur4j.core.model.InvoiceLine;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
 import eu.snaketech.faktur4j.core.model.LineVatInformation;
 import eu.snaketech.faktur4j.core.model.PriceDetails;
+import eu.snaketech.faktur4j.core.model.ProcessControl;
+import eu.snaketech.faktur4j.core.model.Specification;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.types.Amount;
@@ -277,5 +279,78 @@ class En16931CalculatorTest {
 
         assertThat(invoice.vatBreakdowns()).hasSize(1);
         assertThat(invoice.vatBreakdowns().get(0).taxableAmount()).isEqualTo(Amount.of("90.00"));
+    }
+
+    @Test
+    void keepsTheTotalsOfProfilesWithoutLines() {
+        for (String specification : new String[] {Specification.FACTUR_X_MINIMUM, Specification.FACTUR_X_BASIC_WL}) {
+            DocumentTotals totals = DocumentTotals.builder()
+                    .totalWithoutVat(Amount.of("100.00"))
+                    .totalVat(Amount.of("19.00"))
+                    .totalWithVat(Amount.of("119.00"))
+                    .amountDueForPayment(Amount.of("119.00"))
+                    .build();
+            Invoice given = header()
+                    .processControl(ProcessControl.of(specification))
+                    .addVatBreakdown(breakdown("100.00", "19.00"))
+                    .addCharge(tenPercentOf50())
+                    .totals(totals)
+                    .build();
+
+            Invoice calculated = CALCULATOR.calculate(given);
+
+            // Without BT-106 nothing can be derived, as in MINIMUM.
+            assertThat(calculated.totals()).as(specification).isEqualTo(totals);
+            assertThat(calculated.vatBreakdowns()).as(specification).containsExactly(breakdown("100.00", "19.00"));
+            assertThat(calculated.charges().get(0).amount()).as(specification).isEqualTo(Amount.of("5.00"));
+        }
+    }
+
+    @Test
+    void derivesTheTotalsOfAnInvoiceWithoutLinesFromBt106AndTheBreakdown() {
+        DocumentTotals given = DocumentTotals.builder()
+                .sumOfLineNetAmounts(Amount.of("100.00"))
+                .paidAmount(Amount.of("10.00"))
+                .build();
+        for (Invoice.Builder header : new Invoice.Builder[] {
+            header().processControl(ProcessControl.of(Specification.FACTUR_X_BASIC_WL)),
+            // No specification identifier, but no lines and totals: written as BASIC WL later.
+            header().processControl(null),
+        }) {
+            Invoice calculated = CALCULATOR.calculate(header
+                    .addVatBreakdown(breakdown("105.00", "19.95"))
+                    .addCharge(tenPercentOf50())
+                    .totals(given)
+                    .build());
+
+            DocumentTotals totals = calculated.totals();
+            assertThat(totals.sumOfLineNetAmounts()).isEqualTo(Amount.of("100.00"));
+            assertThat(totals.sumOfCharges()).isEqualTo(Amount.of("5.00"));
+            assertThat(totals.sumOfAllowances()).isNull();
+            assertThat(totals.totalWithoutVat()).isEqualTo(Amount.of("105.00"));
+            assertThat(totals.totalVat()).isEqualTo(Amount.of("19.95"));
+            assertThat(totals.totalWithVat()).isEqualTo(Amount.of("124.95"));
+            assertThat(totals.amountDueForPayment()).isEqualTo(Amount.of("114.95"));
+            assertThat(calculated.vatBreakdowns()).containsExactly(breakdown("105.00", "19.95"));
+        }
+    }
+
+    private static VatBreakdown breakdown(String taxable, String tax) {
+        return VatBreakdown.builder()
+                .taxableAmount(Amount.of(taxable))
+                .taxAmount(Amount.of(tax))
+                .category(VatCategory.STANDARD_RATE)
+                .rate(Percentage.of("19"))
+                .build();
+    }
+
+    private static DocumentAllowanceCharge tenPercentOf50() {
+        return DocumentAllowanceCharge.builder()
+                .baseAmount(Amount.of("50.00"))
+                .percentage(Percentage.of("10"))
+                .vatCategory(VatCategory.STANDARD_RATE)
+                .vatRate(Percentage.of("19"))
+                .reason("Freight")
+                .build();
     }
 }
