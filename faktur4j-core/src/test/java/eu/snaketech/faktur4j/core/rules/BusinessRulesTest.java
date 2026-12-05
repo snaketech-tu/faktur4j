@@ -388,6 +388,17 @@ class BusinessRulesTest {
     }
 
     @Test
+    void aMissingVatTotalIsAcceptedWhenTheTotalsWithAndWithoutVatAreEqual() {
+        Invoice zero = calculated(header().addLine(line("1", "1", "100", VatCategory.ZERO_RATED, "0")));
+        Invoice withoutVatTotal = zero.toBuilder().totals(zero.totals().toBuilder().totalVat(null).build()).build();
+        Invoice withVatDiffering = withoutVatTotal.toBuilder().totals(withoutVatTotal.totals().toBuilder()
+                .totalWithVat(Amount.of("119")).amountDueForPayment(Amount.of("119")).build()).build();
+
+        assertRules(withoutVatTotal);
+        assertRules(withVatDiffering, "BR-CO-15");
+    }
+
+    @Test
     void taxAmountOfABreakdownAllowsARoundingDifferenceBelowOne() {
         Invoice valid = TestInvoices.valid();
         VatBreakdown breakdown = valid.vatBreakdowns().get(0);

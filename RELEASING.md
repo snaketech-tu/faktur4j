@@ -39,6 +39,7 @@ The workflow refuses a tag that is not on `main`, a version without a dated sect
 - **Before the job `Maven Central`:** nothing is public. Fix the problem on `main`, delete the tag (`git push origin :v1.2.3`, `git tag -d v1.2.3`) and tag again.
 - **In the job `Maven Central`:** Central has refused the upload, and the log says why. Nothing is public. Drop the deployment in the Central Portal if it is listed there, then fix and tag again as above.
 - **After it:** do not press "Publish" yet. Start the failed jobs again ("Re-run failed jobs"); pushing the image a second time is harmless. If that does not help, drop the deployment in the Central Portal, delete the image version and the tag, and start over.
+- **A fault in the release itself, found before "Publish":** drop the deployment in the Central Portal, delete the GitHub release, the image versions and the tag, fix the problem on `main` and tag the same version again. Nothing of the version was final yet.
 - **After "Publish":** the version is taken for good. Fix the problem and release the next patch version.
 
 ## Rehearsals

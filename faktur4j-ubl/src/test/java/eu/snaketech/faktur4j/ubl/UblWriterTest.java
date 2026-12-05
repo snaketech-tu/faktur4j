@@ -8,6 +8,7 @@ import eu.snaketech.faktur4j.core.io.XmlElement;
 import eu.snaketech.faktur4j.core.io.XmlIo;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.Specification;
+import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.rules.BusinessRules;
 import eu.snaketech.faktur4j.core.samples.SampleInvoices;
 import java.io.ByteArrayInputStream;
@@ -89,6 +90,27 @@ class UblWriterTest {
         assertThat(line.textAt("Item", "ClassifiedTaxCategory", "ID")).isEqualTo("S");
         assertThat(line.textAt("Price", "PriceAmount"))
                 .isEqualTo(invoice.lines().get(0).price().netPrice().toPlainString());
+    }
+
+    @Test
+    void aGrossPriceWithoutDiscountGetsTheRequiredDiscountAmountOfZero() {
+        Invoice invoice = SampleInvoices.grossPriceWithoutDiscount();
+
+        XmlElement allowance = write(invoice).find("InvoiceLine", "Price", "AllowanceCharge");
+
+        assertThat(allowance.textAt("Amount")).isEqualTo("0.00");
+        assertThat(allowance.textAt("BaseAmount")).isEqualTo("12.5");
+        assertThat(UblReader.create().read(UblWriter.create().toBytes(invoice))).isEqualTo(invoice);
+    }
+
+    @Test
+    void aMissingVatTotalIsWrittenAsTheSumOfTheBreakdownBecauseUblRequiresIt() {
+        Invoice zero = SampleInvoices.calculated(SampleInvoices.header("2026-2001")
+                .addLine(SampleInvoices.line("1", "1", "10.00", "H87", VatCategory.ZERO_RATED, "0")));
+        Invoice withoutVatTotal = zero.toBuilder().totals(zero.totals().toBuilder().totalVat(null).build()).build();
+
+        assertThat(write(withoutVatTotal).find("TaxTotal", "TaxAmount").text()).isEqualTo("0.00");
+        assertThat(write(withoutVatTotal).find("TaxTotal", "TaxSubtotal")).isNotNull();
     }
 
     @Test

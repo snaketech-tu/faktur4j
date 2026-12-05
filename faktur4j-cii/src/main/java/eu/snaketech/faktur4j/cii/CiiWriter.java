@@ -58,7 +58,8 @@ import java.util.regex.Pattern;
  * invoice that breaks them gives XML that receivers reject.
  *
  * <p>A payment account identifier (BT-84) is written as an IBAN if it has the form of one and as a
- * proprietary identifier otherwise. Instances are immutable and thread-safe.
+ * proprietary identifier otherwise. CII has room for one preceding invoice reference (BG-3) only;
+ * an invoice with more is refused, since UBL can hold them. Instances are immutable and thread-safe.
  */
 public final class CiiWriter {
 
@@ -100,7 +101,8 @@ public final class CiiWriter {
      * @param out where to write; it is flushed but not closed
      * @throws NullPointerException if an argument is {@code null}
      * @throws InvoiceFormatException if a text of the invoice holds a character that XML cannot
-     *     hold, such as a control character
+     *     hold, such as a control character, or if the invoice refers to more than one preceding
+     *     invoice, which CII cannot hold
      * @throws UncheckedIOException if the stream cannot be written
      */
     public void write(Invoice invoice, OutputStream out) {
@@ -114,7 +116,8 @@ public final class CiiWriter {
      * @param invoice the invoice
      * @return the XML document
      * @throws NullPointerException if the invoice is {@code null}
-     * @throws InvoiceFormatException if a text of the invoice holds a character that XML cannot hold
+     * @throws InvoiceFormatException if a text of the invoice holds a character that XML cannot hold,
+     *     or if the invoice refers to more than one preceding invoice
      */
     public byte[] toBytes(Invoice invoice) {
         return XmlIo.toBytes(document(invoice), CiiNames.NAMESPACES, indent);
@@ -127,7 +130,8 @@ public final class CiiWriter {
      * @param invoice the invoice
      * @return the XML document
      * @throws NullPointerException if the invoice is {@code null}
-     * @throws InvoiceFormatException if a text of the invoice holds a character that XML cannot hold
+     * @throws InvoiceFormatException if a text of the invoice holds a character that XML cannot hold,
+     *     or if the invoice refers to more than one preceding invoice
      */
     public String toXml(Invoice invoice) {
         return new String(toBytes(invoice), StandardCharsets.UTF_8);
@@ -432,6 +436,7 @@ public final class CiiWriter {
         settlement.add("ram:InvoiceCurrencyCode", currency);
         payee(settlement, invoice.payee());
         paymentMeans(settlement, payment);
+        boolean first = true;
         for (VatBreakdown breakdown : invoice.vatBreakdowns()) {
             XmlElement tax = settlement.add("ram:ApplicableTradeTax");
             tax.add("ram:CalculatedAmount", plain(breakdown.taxAmount()));
@@ -440,7 +445,8 @@ public final class CiiWriter {
             tax.add("ram:BasisAmount", plain(breakdown.taxableAmount()));
             tax.add("ram:CategoryCode", code(breakdown.category()));
             tax.add("ram:ExemptionReasonCode", breakdown.exemptionReasonCode());
-            if (invoice.vatPointDate() != null) {
+            // The VAT point date belongs to the whole invoice, and the binding allows it only once (CII-SR-461).
+            if (first && invoice.vatPointDate() != null) {
                 tax.add("ram:TaxPointDate").add("udt:DateString", DATE.format(invoice.vatPointDate()))
                         .attribute("format", CiiNames.DATE_FORMAT);
             }
@@ -448,6 +454,7 @@ public final class CiiWriter {
                 tax.add("ram:DueDateTypeCode", invoice.vatPointDateCode().untdid2475Code());
             }
             tax.add("ram:RateApplicablePercent", plain(breakdown.rate()));
+            first = false;
         }
         if (invoice.delivery() != null) {
             period(settlement, invoice.delivery().invoicingPeriod());
@@ -465,6 +472,12 @@ public final class CiiWriter {
             terms.add("ram:DirectDebitMandateID", debit.mandateReference());
         }
         totals(settlement.add("ram:SpecifiedTradeSettlementHeaderMonetarySummation"), invoice, currency);
+        if (invoice.precedingInvoices().size() > 1) {
+            // EN16931 allows several (BG-3), but the CII D16B schema has room for one only.
+            throw new InvoiceFormatException("A Cross Industry Invoice can refer to one preceding invoice (BG-3) "
+                    + "only, but the invoice refers to " + invoice.precedingInvoices().size()
+                    + ". Write it as UBL, or keep one reference.");
+        }
         for (PrecedingInvoiceReference preceding : invoice.precedingInvoices()) {
             XmlElement reference = settlement.add("ram:InvoiceReferencedDocument");
             reference.add("ram:IssuerAssignedID", preceding.number());

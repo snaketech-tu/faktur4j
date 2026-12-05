@@ -63,7 +63,7 @@ faktur4j create invoice.json --render --logo logo.png -o invoice.pdf
 | `--pdf <file>` | Embed the invoice in this PDF/A file and write a hybrid PDF. |
 | `--render` | Draw the visible invoice from the invoice data, embed the invoice in it and write a hybrid PDF. Instead of `--pdf`. |
 | `--language de\|en` | With `--render`: the language of the drawn invoice. Default: German for a seller in Germany, Austria, Switzerland or Liechtenstein, English otherwise. |
-| `--logo <file>` | With `--render`: a PNG or JPEG image for the letterhead. |
+| `--logo <file>` | With `--render`: a PNG or JPEG image of at most 4000 by 4000 pixels for the letterhead. |
 | `--profile <name>` | The profile of the hybrid PDF: `minimum`, `basic-wl`, `basic`, `en16931`, `extended` or `xrechnung`. Default: found from the specification identifier of the invoice. |
 | `--convert-pdf` | With `--pdf`: if the PDF is not PDF/A, convert it with Ghostscript first. The result is always checked with veraPDF. |
 | `--verify-pdf` | Check the hybrid PDF with veraPDF. |

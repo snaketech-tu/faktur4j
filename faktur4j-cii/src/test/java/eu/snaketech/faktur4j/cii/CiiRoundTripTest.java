@@ -32,7 +32,10 @@ class CiiRoundTripTest {
 
     @Test
     void everyBusinessTermSurvivesWritingAndReading() {
-        Invoice invoice = SampleInvoices.everything();
+        Invoice everything = SampleInvoices.everything();
+        // CII has room for one preceding invoice only; the writer refuses more.
+        Invoice invoice = everything.toBuilder()
+                .precedingInvoices(everything.precedingInvoices().subList(0, 1)).build();
 
         Invoice read = CiiReader.create().read(CiiWriter.create().indent(false).toBytes(invoice));
 

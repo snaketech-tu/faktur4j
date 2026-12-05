@@ -25,6 +25,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -33,6 +35,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -317,6 +320,33 @@ class InvoiceRendererTest {
         try (PDDocument document = Loader.loadPDF(png)) {
             assertThat(document.getPage(0).getResources().getXObjectNames()).hasSize(1);
         }
+    }
+
+    @Test
+    void aLogoThatClaimsAHugeSizeIsRefusedBeforeItsPixelsAreDecoded() throws IOException {
+        // 100000 by 100000 pixels would need 40 GB once decoded; the file has a few bytes.
+        byte[] huge = pngHeaderOnly(100_000, 100_000);
+        byte[] largest = pngHeaderOnly(InvoiceRenderer.MAX_LOGO_SIDE + 1, 1);
+
+        assertThatThrownBy(() -> RENDERER.logo(huge)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("The logo is 100000 by 100000 pixels; at most 4000 by 4000 are allowed.");
+        assertThatThrownBy(() -> RENDERER.logo(largest)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("at most 4000 by 4000");
+        assertThatThrownBy(() -> RENDERER.logo(new byte[] {1, 2, 3})).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("use PNG or JPEG");
+    }
+
+    /** A PNG signature and an image header chunk, without any pixel data. */
+    private static byte[] pngHeaderOnly(int width, int height) {
+        ByteBuffer header = ByteBuffer.allocate(17);
+        header.put("IHDR".getBytes(StandardCharsets.US_ASCII)).putInt(width).putInt(height)
+                .put((byte) 8).put((byte) 0).put((byte) 0).put((byte) 0).put((byte) 0);
+        CRC32 crc = new CRC32();
+        crc.update(header.array(), 0, 17);
+        ByteBuffer png = ByteBuffer.allocate(8 + 4 + 17 + 4);
+        png.put(new byte[] {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'});
+        png.putInt(13).put(header.array()).putInt((int) crc.getValue());
+        return png.array();
     }
 
     @Test
