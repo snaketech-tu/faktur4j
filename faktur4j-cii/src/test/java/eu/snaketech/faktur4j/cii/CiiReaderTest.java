@@ -299,4 +299,25 @@ class CiiReaderTest {
         assertThat(invoice.paymentInstructions().paymentMeansText()).isEqualTo("SEPA");
         assertThat(invoice.paymentInstructions().creditTransfers()).hasSize(2);
     }
+
+    @Test
+    void addsNoSecondLineBreakBetweenPaymentTerms() {
+        Invoice invoice = settlement("<ram:SpecifiedTradePaymentTerms><ram:Description>#SKONTO#TAGE=7#PROZENT=2.00#\n"
+                + "</ram:Description></ram:SpecifiedTradePaymentTerms><ram:SpecifiedTradePaymentTerms>"
+                + "<ram:Description>30 Tage netto</ram:Description></ram:SpecifiedTradePaymentTerms>");
+
+        assertThat(invoice.paymentTerms()).isEqualTo("#SKONTO#TAGE=7#PROZENT=2.00#\n30 Tage netto");
+    }
+
+    @Test
+    void neverTakesTheDiscountDeadlineWhileANetTermExists() {
+        Invoice invoice = settlement("<ram:SpecifiedTradePaymentTerms><ram:DueDateDateTime>"
+                + "<udt:DateTimeString format=\"102\">20261210</udt:DateTimeString></ram:DueDateDateTime>"
+                + "<ram:ApplicableTradePaymentDiscountTerms/></ram:SpecifiedTradePaymentTerms>"
+                + "<ram:SpecifiedTradePaymentTerms><ram:Description>30 Tage netto</ram:Description>"
+                + "</ram:SpecifiedTradePaymentTerms>");
+
+        assertThat(invoice.paymentDueDate()).isNull();
+        assertThat(invoice.paymentTerms()).isEqualTo("30 Tage netto");
+    }
 }

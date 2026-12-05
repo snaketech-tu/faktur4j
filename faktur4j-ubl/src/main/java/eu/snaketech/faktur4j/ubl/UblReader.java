@@ -173,7 +173,7 @@ public final class UblReader {
         delivery(root, invoice);
         payment(root, creditNote, parties.creditorIdentifier(), invoice);
         // Line breaks have a meaning in the payment terms of an XRechnung (BR-DE-18).
-        invoice.paymentTerms(root.rawTextAt("PaymentTerms", "Note"));
+        invoice.paymentTerms(paymentTerms(root));
         for (XmlElement element : root.children("AllowanceCharge")) {
             DocumentAllowanceCharge entry = documentAllowanceCharge(element);
             if (isCharge(element)) {
@@ -499,6 +499,28 @@ public final class UblReader {
         if (creditNote) {
             invoice.paymentDueDate(due);
         }
+    }
+
+    /**
+     * The payment terms (BT-20): the notes of all cac:PaymentTerms, one per line, exactly as written,
+     * because XRechnung gives their line breaks a meaning (BR-DE-18). UBL allows several terms and
+     * notes; EN16931 has one text.
+     */
+    private static String paymentTerms(XmlElement root) {
+        StringBuilder text = new StringBuilder();
+        for (XmlElement terms : root.children("PaymentTerms")) {
+            for (XmlElement note : terms.children("Note")) {
+                String value = note.rawText();
+                if (value == null || value.trim().isEmpty()) {
+                    continue;
+                }
+                if (text.length() > 0 && text.charAt(text.length() - 1) != '\n') {
+                    text.append('\n');
+                }
+                text.append(value);
+            }
+        }
+        return text.length() == 0 ? null : text.toString();
     }
 
     // ---- allowances, charges, VAT and totals ----

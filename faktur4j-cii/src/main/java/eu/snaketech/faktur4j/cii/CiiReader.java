@@ -64,12 +64,12 @@ import java.util.function.Function;
  * <p>Texts are read without the white space around them. The payment terms (BT-20) are the
  * exception and are read exactly as written, because XRechnung gives their line breaks a meaning.
  *
- * <p>Where CII allows more than the model holds, the reader combines: the descriptions of several
- * payment terms become one payment terms text (BT-20), one per line; the due date (BT-9) is the
- * latest date of the terms without a cash discount; the mandate (BT-89) is the first one given.
- * EN16931 has one payment means code (BT-81) and text (BT-82); of several
- * SpecifiedTradeSettlementPaymentMeans the first code and text count, and the accounts of all are
- * read.
+ * <p>Where CII allows more than the model holds, the reader combines. Several payment terms, as the
+ * EXTENDED profile uses them for a net term next to a cash discount term, become one payment terms
+ * text (BT-20), one description per line; the due date (BT-9) is the latest date of the terms
+ * without a cash discount (of all terms only when each has a discount); the mandate (BT-89) is the
+ * first one given. Of several SpecifiedTradeSettlementPaymentMeans, the first code and text
+ * (BT-81, BT-82) count, and the accounts of all are read.
  *
  * <p>Input is treated as untrusted, see {@link XmlIo}. Instances are immutable and thread-safe.
  */
@@ -541,13 +541,6 @@ public final class CiiReader {
         invoice.buyerAccountingReference(settlement.textAt("ReceivableSpecifiedTradeAccountingAccount", "ID"));
     }
 
-    /*
-     * EN16931 has one payment terms text (BT-20), one due date (BT-9) and one mandate (BT-89), but
-     * CII allows several SpecifiedTradePaymentTerms, and the EXTENDED profile uses them, for example
-     * a net term next to a cash discount term. Reading only one of them would lose the others or
-     * take the discount deadline for the due date.
-     */
-
     /** The descriptions of all payment terms, one per line, in document order. */
     private static String paymentTerms(List<XmlElement> terms) {
         StringBuilder text = new StringBuilder();
@@ -555,7 +548,9 @@ public final class CiiReader {
             // Line breaks have a meaning in the payment terms of an XRechnung (BR-DE-18).
             String description = entry.rawTextAt("Description");
             if (description != null && !description.trim().isEmpty()) {
-                if (text.length() > 0) {
+                // A description that already ends with a line break, as XRechnung asks for after each
+                // #SKONTO# entry, needs no second one.
+                if (text.length() > 0 && text.charAt(text.length() - 1) != '\n') {
                     text.append('\n');
                 }
                 text.append(description);
@@ -565,23 +560,26 @@ public final class CiiReader {
     }
 
     /**
-     * The due date: the latest date of the terms without a cash discount, or the latest date of
-     * all terms when every term has a discount.
+     * The due date: the latest date of the terms without a cash discount. Only when every term has
+     * a discount, the latest date of all terms. A discount deadline is never taken while there is a
+     * term without a discount, even one without a date.
      */
     private static LocalDate dueDate(List<XmlElement> terms) {
+        boolean netTerm = false;
         LocalDate net = null;
         LocalDate any = null;
         for (XmlElement entry : terms) {
+            boolean discount = entry.child("ApplicableTradePaymentDiscountTerms") != null;
+            netTerm |= !discount;
             LocalDate date = date(entry.child("DueDateDateTime"));
-            if (date == null) {
-                continue;
-            }
-            any = later(any, date);
-            if (entry.child("ApplicableTradePaymentDiscountTerms") == null) {
-                net = later(net, date);
+            if (date != null) {
+                any = later(any, date);
+                if (!discount) {
+                    net = later(net, date);
+                }
             }
         }
-        return net != null ? net : any;
+        return netTerm ? net : any;
     }
 
     private static LocalDate later(LocalDate current, LocalDate candidate) {

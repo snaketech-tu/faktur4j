@@ -70,7 +70,7 @@ The body is a JSON object:
 | `logo` | With `render`: a PNG or JPEG image of at most 4000 by 4000 pixels for the letterhead, in Base64. |
 | `invoice` | The invoice in the JSON invoice format. Give this or `xml`. |
 | `xml` | Finished CII XML, in Base64. It is embedded as it is; the business rules are not checked, only that it is a Cross Industry Invoice. |
-| `profile` | The profile, as for the command line tool. Default: found from the invoice. |
+| `profile` | The profile, as for the command line tool. Default: found from the invoice. A profile that contradicts the invoice is refused. |
 | `calculate`, `validate`, `rules` | As for `/v1/invoice/xml`; they apply to `invoice`. |
 | `convert` | `true` to convert a PDF that is not PDF/A with Ghostscript first. Default: `false`. |
 | `verify` | `true` to check the result with veraPDF. Default: `false`; a converted PDF is always checked. |
