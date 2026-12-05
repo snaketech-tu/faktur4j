@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the Docker image and checks that it works: the REST server answers, and the tool converts
-# an ordinary PDF with Ghostscript, embeds an invoice and produces a valid PDF/A-3 hybrid invoice,
-# also with a visible invoice that it draws itself.
+# an ordinary PDF with Ghostscript, embeds an invoice and produces a PDF/A-3 hybrid invoice (whose
+# visible page does not match the XML, which validate reports), and a valid hybrid invoice with a
+# visible invoice that it draws itself.
 set -euo pipefail
 shopt -s inherit_errexit
 cd "$(git rev-parse --show-toplevel)"
@@ -48,14 +49,25 @@ curl -fsS --data-binary "@$work/invoice.json" "http://127.0.0.1:$PORT/v1/invoice
 grep -q '<rsm:CrossIndustryInvoice' "$work/invoice.xml"
 curl -fsS --data-binary "@$work/invoice.xml" "http://127.0.0.1:$PORT/v1/invoice/validate" | grep -q '"valid": true'
 
-echo "3. The tool converts an ordinary PDF and builds a valid hybrid invoice"
+echo "3. The tool converts an ordinary PDF and embeds the invoice; validate sees the visible page differ"
 docker run --rm -v "$work:/work" --entrypoint gs "$IMAGE" -q -dBATCH -dNOPAUSE -sDEVICE=pdfwrite \
   -sOutputFile=/work/plain.pdf \
   -c "/Helvetica findfont 12 scalefont setfont 72 720 moveto (Invoice 2026-1002) show showpage"
 docker run --rm -v "$work:/work" "$IMAGE" create /work/invoice.json --pdf /work/plain.pdf --convert-pdf \
   -o /work/hybrid.pdf
 docker run --rm -v "$work:/work" "$IMAGE" verify-pdf /work/hybrid.pdf
-docker run --rm -v "$work:/work" "$IMAGE" validate /work/hybrid.pdf
+# The visible page shows only a heading, not the invoice of the XML: the embedding is right, but
+# the comparison of the visible PDF with the XML fails, as it has to.
+if docker run --rm -v "$work:/work" "$IMAGE" validate /work/hybrid.pdf > "$work/hybrid.txt"; then
+  echo "A PDF that does not show the invoice of its XML was accepted." >&2
+  exit 1
+fi
+grep -q 'VIS-08' "$work/hybrid.txt"
+if grep -q 'HYB-' "$work/hybrid.txt"; then
+  echo "The invoice was not embedded as ZUGFeRD and Factur-X ask:" >&2
+  cat "$work/hybrid.txt" >&2
+  exit 1
+fi
 
 echo "4. Without conversion an ordinary PDF is refused"
 if docker run --rm -v "$work:/work" "$IMAGE" create /work/invoice.json --pdf /work/plain.pdf \

@@ -142,7 +142,7 @@ public final class VisibleContentCheck {
                 String rate = breakdown.rate() == null ? "" : " for the rate "
                         + breakdown.rate().toPlainString() + " %";
                 amount(text, breakdown.taxAmount(), "VIS-12", Severity.WARNING, "BG-23[" + (i + 1) + "]/BT-117",
-                        "VAT amount" + rate, issues);
+                        "VAT amount", rate, issues);
             }
         }
         if (buyer != null) {
@@ -177,9 +177,14 @@ public final class VisibleContentCheck {
 
     private static void amount(VisibleText text, Amount amount, String rule, Severity severity, String path,
             String what, List<Issue> issues) {
+        amount(text, amount, rule, severity, path, what, "", issues);
+    }
+
+    private static void amount(VisibleText text, Amount amount, String rule, Severity severity, String path,
+            String what, String detail, List<Issue> issues) {
         if (amount != null && !amount.isZero() && !text.containsNumber(Forms.amount(amount.toBigDecimal()))) {
-            issues.add(Issue.of(rule, severity, path,
-                    "The " + what + " " + amount.toPlainString() + " is not shown in the visible document."));
+            issues.add(Issue.of(rule, severity, path, "The " + what + " " + amount.toPlainString() + detail
+                    + " is not shown in the visible document."));
         }
     }
 }
