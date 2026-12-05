@@ -4,6 +4,8 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-05
+
 ### Added
 
 - **Browser checker** (`faktur4j-web`): a static web page that checks ZUGFeRD and Factur-X invoices entirely in the browser. The faktur4j checks are compiled to JavaScript with TeaVM and pdf.js reads the PDF; the page sends nothing anywhere, which its security policy enforces. It comes as `faktur4j-checker-<version>.zip` with each release.
@@ -50,5 +52,6 @@ The first release.
 
 The libraries run on Java 8 and newer. `faktur4j-core`, `faktur4j-cii`, `faktur4j-ubl` and `faktur4j-json` have no runtime dependencies.
 
-[Unreleased]: https://github.com/snaketech-tu/faktur4j/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/snaketech-tu/faktur4j/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/snaketech-tu/faktur4j/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/snaketech-tu/faktur4j/releases/tag/v1.0.0
