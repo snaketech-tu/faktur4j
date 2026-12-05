@@ -78,7 +78,7 @@ Embeds existing CII XML in a PDF/A file.
 faktur4j embed visual.pdf invoice.xml -o invoice.pdf
 ```
 
-Takes `--profile`, `--convert-pdf` and `--verify-pdf` like `create`. The XML is embedded as it is. It has to be a Cross Industry Invoice, the only syntax a hybrid PDF may carry, but its business rules are not checked; use `validate` for that.
+Takes `--profile`, `--convert-pdf` and `--verify-pdf` like `create`. The XML is embedded as it is, so here `--profile` only names the profile of the hybrid PDF; by default it is found from the specification identifier (BT-24) of the XML, and a profile that contradicts that identifier is refused (an XRechnung may be given as `en16931`). It has to be a Cross Industry Invoice, the only syntax a hybrid PDF may carry, but its business rules are not checked; use `validate` for that.
 
 ### extract
 
@@ -138,10 +138,11 @@ Writes the JSON Schema of the invoice format.
 
 ### serve
 
-Starts the REST server, see [rest-api.md](rest-api.md).
+Starts the REST server. Its options set the address, the limits, the timeouts and a token; see [rest-api.md](rest-api.md).
 
 ```shell
 faktur4j serve --port 8080
+faktur4j serve --host 0.0.0.0 --token-file token.txt --threads 4 --queue 8
 ```
 
 ## Exit codes

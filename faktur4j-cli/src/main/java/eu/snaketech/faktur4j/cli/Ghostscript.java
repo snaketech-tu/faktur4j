@@ -68,7 +68,15 @@ final class Ghostscript {
                         + "' cannot be started. Install Ghostscript, or name the program in the environment "
                         + "variable " + PROGRAM_VARIABLE + ".", e);
             }
-            if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            boolean finished;
+            try {
+                finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                // The REST server interrupts work that takes too long; Ghostscript must not live on.
+                process.destroyForcibly();
+                throw e;
+            }
+            if (!finished) {
                 process.destroyForcibly();
                 throw new InvoiceFormatException("Ghostscript did not finish converting the PDF to PDF/A within "
                         + TIMEOUT_SECONDS + " seconds.");

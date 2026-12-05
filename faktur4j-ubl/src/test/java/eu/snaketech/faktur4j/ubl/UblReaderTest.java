@@ -411,4 +411,13 @@ class UblReaderTest {
         assertThat(second.vat().rate()).isNull();
         assertThat(second.price()).isNull();
     }
+
+    @Test
+    void readsTheNotesOfAllPaymentTerms() {
+        Invoice invoice = invoice("<cac:PaymentTerms><cbc:Note>#SKONTO#TAGE=7#PROZENT=2.00#\n</cbc:Note>"
+                + "<cbc:Note> </cbc:Note></cac:PaymentTerms>"
+                + "<cac:PaymentTerms><cbc:Note>30 Tage netto</cbc:Note></cac:PaymentTerms>");
+
+        assertThat(invoice.paymentTerms()).isEqualTo("#SKONTO#TAGE=7#PROZENT=2.00#\n30 Tage netto");
+    }
 }

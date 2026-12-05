@@ -267,4 +267,15 @@ class En16931CalculatorTest {
         assertThatThrownBy(() -> CALCULATOR.calculate(null)).isInstanceOf(NullPointerException.class);
         assertThat(CALCULATOR).hasToString("En16931Calculator");
     }
+
+    @Test
+    void keepsOneBreakdownForNotSubjectToVatWhenARateOfZeroIsGiven() {
+        Invoice invoice = CALCULATOR.calculate(header()
+                .addLine(line("1", "1", "100.00", VatCategory.NOT_SUBJECT_TO_VAT, null))
+                .addAllowance(documentLevel("10.00", VatCategory.NOT_SUBJECT_TO_VAT, "0"))
+                .build());
+
+        assertThat(invoice.vatBreakdowns()).hasSize(1);
+        assertThat(invoice.vatBreakdowns().get(0).taxableAmount()).isEqualTo(Amount.of("90.00"));
+    }
 }
