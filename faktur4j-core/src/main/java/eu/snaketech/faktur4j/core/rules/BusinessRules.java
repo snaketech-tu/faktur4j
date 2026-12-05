@@ -2,8 +2,9 @@ package eu.snaketech.faktur4j.core.rules;
 
 import eu.snaketech.faktur4j.core.calc.CalculationMode;
 import eu.snaketech.faktur4j.core.model.Invoice;
-import eu.snaketech.faktur4j.core.model.ProcessControl;
-import eu.snaketech.faktur4j.core.model.Specification;
+import eu.snaketech.faktur4j.core.model.Profile;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -31,22 +32,35 @@ import java.util.Objects;
  * BR-CO-17 the CII binding also accepts a difference of exactly 1, the UBL binding and this class do
  * not. The split payment rules (BR-B, category B, used only in Italy) are not part of this set.
  *
+ * <p>The profiles of Factur-X and ZUGFeRD check a part of these rules, see
+ * {@link #forProfile(Profile)}: MINIMUM and BASIC WL have no invoice lines and leave out the rules
+ * on what they do not hold, and EXTENDED allows a rounding difference of 0.01 per amount in the
+ * calculations.
+ *
  * <p>Every rule is checked and every issue is reported; a check never throws because the invoice is
  * incomplete. Instances are immutable and thread-safe.
  */
 public final class BusinessRules {
 
-    private static final BusinessRules ALL = new BusinessRules(true, false);
-    private static final BusinessRules WITHOUT_CALCULATION = new BusinessRules(false, false);
-    private static final BusinessRules XRECHNUNG = new BusinessRules(true, true);
-    private static final BusinessRules XRECHNUNG_WITHOUT_CALCULATION = new BusinessRules(false, true);
+    private static final Map<Profile, BusinessRules> WITH_CALCULATION = new EnumMap<>(Profile.class);
+    private static final Map<Profile, BusinessRules> WITHOUT_CALCULATION = new EnumMap<>(Profile.class);
+
+    static {
+        for (Profile profile : Profile.values()) {
+            WITH_CALCULATION.put(profile, new BusinessRules(true, profile));
+            WITHOUT_CALCULATION.put(profile, new BusinessRules(false, profile));
+        }
+    }
+
+    private static final BusinessRules ALL = WITH_CALCULATION.get(Profile.EN16931);
+    private static final BusinessRules XRECHNUNG = WITH_CALCULATION.get(Profile.XRECHNUNG);
 
     private final boolean calculation;
-    private final boolean xrechnung;
+    private final Profile profile;
 
-    private BusinessRules(boolean calculation, boolean xrechnung) {
+    private BusinessRules(boolean calculation, Profile profile) {
         this.calculation = calculation;
-        this.xrechnung = xrechnung;
+        this.profile = profile;
     }
 
     /**
@@ -76,8 +90,43 @@ public final class BusinessRules {
     }
 
     /**
-     * Returns the business rules that an invoice claims to follow: those of XRechnung if its
-     * specification identifier (BT-24) names XRechnung, otherwise those of EN16931-1.
+     * Returns the business rules of a profile of Factur-X and ZUGFeRD, as its official Schematron
+     * (Factur-X 1.09.2) checks them.
+     *
+     * <ul>
+     *   <li>{@link Profile#MINIMUM} and {@link Profile#BASIC_WL}: the rules on the terms these
+     *       profiles hold. There are no rules on invoice lines, and MINIMUM checks neither the VAT
+     *       breakdown nor the calculations.
+     *   <li>{@link Profile#BASIC}: the rules of EN16931 without those on terms BASIC does not have.
+     *   <li>{@link Profile#EN16931}: all rules of EN16931-1, as {@link #en16931()}.
+     *   <li>{@link Profile#EXTENDED}: the rules of EN16931 as EXTENDED changes them. The
+     *       calculation rules accept a difference of 0.01 per amount that goes into a sum, and the
+     *       changed rules have the names EXTENDED gives them, such as BR-FXEXT-CO-10. A few rules of
+     *       EN16931 are not part of EXTENDED, among them BR-CO-17 and the rules that forbid an
+     *       exemption reason for the categories S and Z. EXTENDED adds BR-CO-25: an invoice
+     *       with an amount due for payment above zero must have a payment due date or payment terms.
+     *   <li>{@link Profile#XRECHNUNG}: the rules of XRechnung, as {@link #xrechnung()}.
+     * </ul>
+     *
+     * <p>The Factur-X profiles follow the CII artefacts of CEN in the VAT category rules BR-x-01
+     * and BR-x-08, while {@link #en16931()} and {@link #xrechnung()} follow the UBL artefacts. For
+     * EXTENDED the rules on the modelled additional terms are checked too: the sub-line rules
+     * BR-FXEXT-06 and 11, and the group sums BR-FXEXT-08 and 12. The code list rules (BR-CL) are
+     * checked for every profile.
+     *
+     * @param profile the profile
+     * @return the shared instance for the profile
+     * @throws NullPointerException if the profile is {@code null}
+     */
+    public static BusinessRules forProfile(Profile profile) {
+        Objects.requireNonNull(profile, "Profile must not be null");
+        return WITH_CALCULATION.get(profile);
+    }
+
+    /**
+     * Returns the business rules that an invoice claims to follow: those of the profile that its
+     * specification identifier (BT-24) names (see {@link #forProfile(Profile)}), or those of
+     * EN16931-1 if it names none.
      *
      * @param invoice the invoice
      * @return the shared instance for the invoice
@@ -85,8 +134,8 @@ public final class BusinessRules {
      */
     public static BusinessRules matching(Invoice invoice) {
         Objects.requireNonNull(invoice, "Invoice must not be null");
-        ProcessControl control = invoice.processControl();
-        return control != null && Specification.isXRechnung(control.specificationIdentifier()) ? XRECHNUNG : ALL;
+        Profile profile = Profile.of(invoice);
+        return profile == null ? ALL : forProfile(profile);
     }
 
     /**
@@ -99,7 +148,7 @@ public final class BusinessRules {
      */
     public static BusinessRules forMode(CalculationMode mode) {
         Objects.requireNonNull(mode, "Calculation mode must not be null");
-        return mode.checksCalculation() ? ALL : WITHOUT_CALCULATION;
+        return mode.checksCalculation() ? ALL : ALL.withoutCalculationRules();
     }
 
     /**
@@ -109,7 +158,7 @@ public final class BusinessRules {
      * @return the rules without the calculation rules
      */
     public BusinessRules withoutCalculationRules() {
-        return xrechnung ? XRECHNUNG_WITHOUT_CALCULATION : WITHOUT_CALCULATION;
+        return WITHOUT_CALCULATION.get(profile);
     }
 
     /**
@@ -127,7 +176,16 @@ public final class BusinessRules {
      * @return {@code true} for the rules of {@link #xrechnung()}
      */
     public boolean checksXRechnung() {
-        return xrechnung;
+        return profile == Profile.XRECHNUNG;
+    }
+
+    /**
+     * Returns the profile whose rules are checked.
+     *
+     * @return the profile; {@link Profile#EN16931} for {@link #en16931()}
+     */
+    public Profile profile() {
+        return profile;
     }
 
     /**
@@ -140,21 +198,40 @@ public final class BusinessRules {
     public ValidationResult check(Invoice invoice) {
         Objects.requireNonNull(invoice, "Invoice must not be null");
         Findings findings = new Findings();
-        InvoiceRules.check(invoice, findings);
-        VatCategoryRules.check(invoice, findings, calculation);
+        boolean extended = profile == Profile.EXTENDED;
+        InvoiceRules.check(invoice, findings, extended);
+        // The Factur-X profiles exist only in CII; EN16931 and XRechnung also in UBL.
+        boolean cii = profile != Profile.EN16931 && profile != Profile.XRECHNUNG;
+        VatCategoryRules.check(invoice, findings, calculation, extended, cii);
         if (calculation) {
-            CalculationRules.check(invoice, findings);
+            CalculationRules.check(invoice, findings, extended);
+        }
+        if (extended) {
+            InvoiceRules.paymentDue(invoice, findings);
         }
         CodeListRules.check(invoice, findings);
-        if (xrechnung) {
+        if (profile == Profile.XRECHNUNG) {
             XRechnungRules.check(invoice, findings);
         }
-        return findings.result();
+        return ValidationResult.of(ProfileRuleSets.apply(profile, findings.issues()));
     }
 
     @Override
     public String toString() {
-        return "BusinessRules[" + (xrechnung ? "XRechnung" : "EN16931")
+        return "BusinessRules[" + profileName()
                 + (calculation ? "]" : " without calculation rules]");
+    }
+
+    private String profileName() {
+        switch (profile) {
+            case EN16931:
+                return "EN16931";
+            case XRECHNUNG:
+                return "XRechnung";
+            case BASIC_WL:
+                return "BASIC WL";
+            default:
+                return profile.name();
+        }
     }
 }

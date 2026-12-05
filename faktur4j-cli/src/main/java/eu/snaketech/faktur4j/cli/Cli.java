@@ -10,6 +10,7 @@ import eu.snaketech.faktur4j.json.InvoiceJsonWriter;
 import eu.snaketech.faktur4j.json.ValidationResultJson;
 import eu.snaketech.faktur4j.pdf.EmbeddedInvoice;
 import eu.snaketech.faktur4j.pdf.HybridPdfReader;
+import eu.snaketech.faktur4j.pdf.HybridProfile;
 import eu.snaketech.faktur4j.pdf.NotPdfAException;
 import eu.snaketech.faktur4j.verapdf.PdfAReport;
 import java.io.ByteArrayOutputStream;
@@ -56,10 +57,13 @@ final class Cli {
             "      --language de|en       The language of the drawn invoice (default: from the",
             "                             country of the seller).",
             "      --logo <file>          A PNG or JPEG image for the letterhead of the drawn invoice.",
-            "      --profile <name>       The profile of the hybrid PDF (default: from the invoice).",
+            "      --profile <name>       Write the CII XML in a profile: minimum, basic-wl, basic,",
+            "                             en16931, extended or xrechnung (default: the one the",
+            "                             invoice names). Also checks the rules of that profile.",
             "      --calculate            Calculate line amounts, VAT breakdown and totals first.",
             "      --no-validate          Write the invoice even if it breaks business rules.",
-            "      --rules auto|en16931|xrechnung   The rules to check (default: auto).",
+            "      --rules <name>         The rules to check: auto or a profile (default: auto, the",
+            "                             profile the invoice names; with --profile, that profile).",
             "      --convert-pdf          Convert a PDF that is not PDF/A with Ghostscript first.",
             "      --verify-pdf           Check the hybrid PDF with veraPDF.",
             "  embed <file.pdf> <invoice.xml>   Embed existing CII XML in a PDF/A file.",
@@ -74,7 +78,7 @@ final class Cli {
             "                             A hybrid PDF is also checked for the way the XML is",
             "                             embedded, and the visible PDF must show the same invoice",
             "                             number, dates, parties, totals and IBAN as the XML.",
-            "      --rules auto|en16931|xrechnung",
+            "      --rules <name>         As for create.",
             "      --calculate            Calculate before checking.",
             "      --json                 Print the result as JSON.",
             "  convert <file> --to json|cii|ubl   Convert an invoice (JSON, CII or UBL XML, or",
@@ -213,8 +217,8 @@ final class Cli {
             throw new UsageException("A hybrid PDF always carries CII; --pdf and --render cannot be combined "
                     + "with --syntax " + syntax + ".");
         }
-        if (!hybrid && (arguments.flag("--verify-pdf") || arguments.value("--profile") != null)) {
-            throw new UsageException("--profile and --verify-pdf need --pdf or --render.");
+        if (!hybrid && arguments.flag("--verify-pdf")) {
+            throw new UsageException("--verify-pdf needs --pdf or --render.");
         }
         if (pdf == null && arguments.flag("--convert-pdf")) {
             throw new UsageException("--convert-pdf needs --pdf.");
@@ -227,15 +231,18 @@ final class Cli {
             throw new UsageException("create takes an invoice in the faktur4j JSON format; use convert or embed "
                     + "for XML and PDF.");
         }
+        String profile = arguments.value("--profile");
+        HybridProfile hybridProfile = Documents.profile(profile);
+        String rules = arguments.value("--rules") == null ? profile : arguments.value("--rules");
         Invoice invoice = Documents.prepare(Documents.read(input), arguments.flag("--calculate"),
-                !arguments.flag("--no-validate"), arguments.value("--rules"));
-        byte[] xml = Documents.xml(invoice, syntax);
+                !arguments.flag("--no-validate"), rules);
+        byte[] xml = Documents.xml(invoice, syntax, hybridProfile == null ? null : hybridProfile.profile());
         if (!hybrid) {
             write(arguments, xml);
         } else {
             byte[] visible = render ? Documents.render(invoice, arguments.value("--language"), logo(arguments))
                     : read(pdf);
-            write(arguments, Documents.hybrid(visible, xml, Documents.profile(arguments.value("--profile")),
+            write(arguments, Documents.hybrid(visible, xml, hybridProfile,
                     arguments.flag("--convert-pdf"), arguments.flag("--verify-pdf")));
         }
         return OK;

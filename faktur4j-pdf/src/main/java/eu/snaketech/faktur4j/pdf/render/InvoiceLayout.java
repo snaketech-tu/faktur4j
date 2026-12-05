@@ -23,6 +23,8 @@ import eu.snaketech.faktur4j.core.model.ItemAttribute;
 import eu.snaketech.faktur4j.core.model.ItemClassification;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
+import eu.snaketech.faktur4j.core.model.LineSubtype;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentInstructions;
 import eu.snaketech.faktur4j.core.model.PostalAddress;
@@ -346,6 +348,10 @@ final class InvoiceLayout {
         for (DocumentAllowanceCharge charge : invoice.charges()) {
             documentAllowanceCharge(charge, true);
         }
+        for (LogisticsServiceCharge charge : invoice.logisticsServiceCharges()) {
+            documentRow(allowanceCharge("charge", charge.description(), null, null, null), charge.vatCategory(),
+                    charge.vatRate(), formats.money(charge.amount()));
+        }
         canvas.onPageStart(null);
     }
 
@@ -385,7 +391,10 @@ final class InvoiceLayout {
         if (line.vat() != null) {
             canvas.textRight(vatShort(line.vat().category(), line.vat().rate()), VAT_RIGHT, BODY);
         }
-        canvas.textRight(formats.money(line.netAmount()), AMOUNT_RIGHT, BODY);
+        String amount = formats.money(line.netAmount());
+        // The amount of a group or information line does not count, so it is shown in brackets.
+        canvas.textRight(LineSubtype.counts(line) || amount == null ? amount : "(" + amount + ")", AMOUNT_RIGHT,
+                BODY);
         canvas.down(BODY.lineHeight());
         flow(rest(name), DESCRIPTION_LEFT, BODY);
         flow(details, DESCRIPTION_LEFT, SMALL);
@@ -395,6 +404,14 @@ final class InvoiceLayout {
     /** What a line tells besides its name, each entry a text of its own below the name. */
     private List<String> lineDetails(InvoiceLine line) {
         List<String> details = new ArrayList<String>();
+        if (line.subtype() == LineSubtype.GROUP) {
+            add(details, labels.get("line.group"));
+        } else if (line.subtype() == LineSubtype.INFORMATION) {
+            add(details, labels.get("line.information"));
+        }
+        if (line.parentIdentifier() != null) {
+            add(details, labels.get("line.parent", line.parentIdentifier()));
+        }
         ItemInformation item = line.item();
         if (item != null) {
             add(details, item.description());
@@ -442,15 +459,20 @@ final class InvoiceLayout {
     }
 
     private void documentAllowanceCharge(DocumentAllowanceCharge entry, boolean charge) throws IOException {
-        String text = allowanceCharge(charge ? "charge" : "allowance", entry.reason(), entry.reasonCode(),
-                entry.percentage(), entry.baseAmount());
+        documentRow(allowanceCharge(charge ? "charge" : "allowance", entry.reason(), entry.reasonCode(),
+                entry.percentage(), entry.baseAmount()), entry.vatCategory(), entry.vatRate(),
+                charge ? formats.money(entry.amount()) : negative(entry.amount()));
+    }
+
+    private void documentRow(String text, VatCategory category, Percentage rate, String amount)
+            throws IOException {
         List<String> lines = canvas.wrap(text, BODY, QUANTITY_RIGHT - DESCRIPTION_LEFT + mm(30));
         canvas.ensure(lines.size() * BODY.lineHeight());
         canvas.text(lines.get(0), DESCRIPTION_LEFT, BODY);
-        if (entry.vatCategory() != null) {
-            canvas.textRight(vatShort(entry.vatCategory(), entry.vatRate()), VAT_RIGHT, BODY);
+        if (category != null) {
+            canvas.textRight(vatShort(category, rate), VAT_RIGHT, BODY);
         }
-        canvas.textRight(charge ? formats.money(entry.amount()) : negative(entry.amount()), AMOUNT_RIGHT, BODY);
+        canvas.textRight(amount, AMOUNT_RIGHT, BODY);
         canvas.down(BODY.lineHeight());
         flow(rest(lines), DESCRIPTION_LEFT, BODY);
         rowEnd();

@@ -18,7 +18,9 @@ import eu.snaketech.faktur4j.core.model.ItemAttribute;
 import eu.snaketech.faktur4j.core.model.ItemClassification;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
+import eu.snaketech.faktur4j.core.model.LineSubtype;
 import eu.snaketech.faktur4j.core.model.LineVatInformation;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.MimeCode;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentCard;
@@ -428,6 +430,11 @@ final class InvoiceShapes {
 
     static final Shape<InvoiceLine> LINE = Shape.<InvoiceLine>named("InvoiceLine", "BG-25", "Invoice line")
             .string("identifier", "BT-126", "Invoice line identifier", InvoiceLine::identifier)
+            .string("parentIdentifier", "BT-X-304", "Identifier of the parent line (Factur-X EXTENDED only)",
+                    InvoiceLine::parentIdentifier)
+            .code("subtype", "BT-X-8", "Line subtype (Factur-X EXTENDED only): DETAIL lines count in the totals, "
+                    + "GROUP and INFORMATION lines do not", InvoiceLine::subtype, LineSubtype::code,
+                    InvoiceShapes::lineSubtype, "DETAIL", "GROUP", "INFORMATION")
             .string("note", "BT-127", "Invoice line note", InvoiceLine::note)
             .object("objectIdentifier", "BT-128", "Invoice line object identifier", IDENTIFIER,
                     InvoiceLine::objectIdentifier)
@@ -447,6 +454,8 @@ final class InvoiceShapes {
             .object("item", "BG-31", "Item information", ITEM, InvoiceLine::item)
             .build(v -> InvoiceLine.builder()
                     .identifier(v.get("identifier"))
+                    .parentIdentifier(v.get("parentIdentifier"))
+                    .subtype(v.get("subtype"))
                     .note(v.get("note"))
                     .objectIdentifier(v.get("objectIdentifier"))
                     .quantity(v.get("quantity"))
@@ -461,6 +470,19 @@ final class InvoiceShapes {
                     .vat(v.get("vat"))
                     .item(v.get("item"))
                     .build());
+
+    static final Shape<LogisticsServiceCharge> LOGISTICS_SERVICE_CHARGE = Shape.<LogisticsServiceCharge>named(
+            "LogisticsServiceCharge", "BT-X-271 to BT-X-274", "Logistics service charge (Factur-X EXTENDED only); "
+                    + "it counts as a document level charge")
+            .string("description", "BT-X-271", "Description of the service", LogisticsServiceCharge::description)
+                    .required()
+            .decimal("amount", "BT-X-272", "Amount without VAT", LogisticsServiceCharge::amount, Amount::of)
+                    .required()
+            .code("vatCategory", "BT-X-273", "VAT category code (UNTDID 5305)", LogisticsServiceCharge::vatCategory,
+                    VatCategory::code, VatCategory::of).required()
+            .decimal("vatRate", "BT-X-274", "VAT rate", LogisticsServiceCharge::vatRate, Percentage::of)
+            .build(v -> LogisticsServiceCharge.of(v.get("description"), v.<Amount>get("amount"),
+                    v.<VatCategory>get("vatCategory"), v.<Percentage>get("vatRate")));
 
     static final Shape<Invoice> INVOICE = Shape.<Invoice>named("Invoice", null, "An EN16931 invoice")
             .string("number", "BT-1", "Invoice number", Invoice::number)
@@ -505,6 +527,8 @@ final class InvoiceShapes {
             .object("paymentInstructions", "BG-16", "Payment instructions", PAYMENT, Invoice::paymentInstructions)
             .list("allowances", "BG-20", "Document level allowances", DOCUMENT_ALLOWANCE_CHARGE, Invoice::allowances)
             .list("charges", "BG-21", "Document level charges", DOCUMENT_ALLOWANCE_CHARGE, Invoice::charges)
+            .list("logisticsServiceCharges", "BT-X-271 to BT-X-274", "Logistics service charges (Factur-X "
+                    + "EXTENDED only)", LOGISTICS_SERVICE_CHARGE, Invoice::logisticsServiceCharges)
             .object("totals", "BG-22", "Document totals", TOTALS, Invoice::totals)
             .list("vatBreakdowns", "BG-23", "VAT breakdown", VAT_BREAKDOWN, Invoice::vatBreakdowns)
             .list("additionalDocuments", "BG-24", "Additional supporting documents", ADDITIONAL_DOCUMENT,
@@ -541,11 +565,21 @@ final class InvoiceShapes {
                     .paymentInstructions(v.get("paymentInstructions"))
                     .allowances(v.<DocumentAllowanceCharge>list("allowances"))
                     .charges(v.<DocumentAllowanceCharge>list("charges"))
+                    .logisticsServiceCharges(v.<LogisticsServiceCharge>list("logisticsServiceCharges"))
                     .totals(v.get("totals"))
                     .vatBreakdowns(v.<VatBreakdown>list("vatBreakdowns"))
                     .additionalDocuments(v.<AdditionalDocument>list("additionalDocuments"))
                     .lines(v.<InvoiceLine>list("lines"))
                     .build());
+
+    private static LineSubtype lineSubtype(String code) {
+        LineSubtype subtype = LineSubtype.forCode(code);
+        if (subtype == null) {
+            throw new IllegalArgumentException("unknown line subtype '" + code
+                    + "', expected DETAIL, GROUP or INFORMATION");
+        }
+        return subtype;
+    }
 
     private InvoiceShapes() {
     }

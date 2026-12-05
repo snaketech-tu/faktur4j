@@ -21,6 +21,7 @@ import eu.snaketech.faktur4j.core.model.ItemAttribute;
 import eu.snaketech.faktur4j.core.model.ItemClassification;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentInstructions;
 import eu.snaketech.faktur4j.core.model.Period;
@@ -28,6 +29,7 @@ import eu.snaketech.faktur4j.core.model.PostalAddress;
 import eu.snaketech.faktur4j.core.model.PrecedingInvoiceReference;
 import eu.snaketech.faktur4j.core.model.PriceDetails;
 import eu.snaketech.faktur4j.core.model.ProcessControl;
+import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
@@ -51,27 +53,39 @@ import java.util.regex.Pattern;
 /**
  * Writes an invoice as Cross Industry Invoice XML (CII D16B) following CEN/TS 16931-3-3.
  *
- * <p>The same XML serves the EN 16931 profile of ZUGFeRD and Factur-X and XRechnung-CII; the
- * specification identifier of the invoice (BT-24) says which one it is. The writer writes every
- * business term that is set and leaves out what is not. It does not check the business rules:
- * check the invoice with {@link eu.snaketech.faktur4j.core.rules.BusinessRules} first, because an
- * invoice that breaks them gives XML that receivers reject.
+ * <p>The same XML serves XRechnung-CII and every profile of ZUGFeRD and Factur-X; the specification
+ * identifier of the invoice (BT-24) says which one it is. The writer writes every business term that
+ * is set and the profile allows, and leaves out what is not set. It does not check the business
+ * rules: check the invoice with {@link eu.snaketech.faktur4j.core.rules.BusinessRules} first, because
+ * an invoice that breaks them gives XML that receivers reject.
+ *
+ * <p>The profiles MINIMUM, BASIC WL and BASIC hold fewer business terms than EN16931. For an invoice
+ * whose specification identifier names one of them, or when a profile is chosen with
+ * {@link #profile(Profile)}, the writer leaves out every element the profile does not allow, so
+ * that the XML matches the schema of the profile. BASIC WL and MINIMUM have no invoice lines, and
+ * MINIMUM not even a VAT breakdown. Sub-lines and logistics service charges belong to EXTENDED; an
+ * invoice with them is refused for every other profile. BASIC and BASIC WL have no rounding amount (BT-114); since
+ * leaving it out would make the amount due wrong, an invoice with one is refused for them.
  *
  * <p>A payment account identifier (BT-84) is written as an IBAN if it has the form of one and as a
- * proprietary identifier otherwise. CII has room for one preceding invoice reference (BG-3) only;
- * an invoice with more is refused, since UBL can hold them. Instances are immutable and thread-safe.
+ * proprietary identifier otherwise. EN16931 and XRechnung in CII have room for one preceding invoice
+ * reference (BG-3) only; for them an invoice with more is refused, since UBL can hold them. The
+ * schemas of the Factur-X profiles BASIC WL, BASIC and EXTENDED allow several. Instances are
+ * immutable and thread-safe.
  */
 public final class CiiWriter {
 
-    private static final CiiWriter INDENTED = new CiiWriter(true);
-    private static final CiiWriter COMPACT = new CiiWriter(false);
+    private static final CiiWriter INDENTED = new CiiWriter(true, null);
+    private static final CiiWriter COMPACT = new CiiWriter(false, null);
     private static final DateTimeFormatter DATE = DateTimeFormatter.BASIC_ISO_DATE;
     private static final Pattern IBAN_FORM = Pattern.compile("[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}");
 
     private final boolean indent;
+    private final Profile profile;
 
-    private CiiWriter(boolean indent) {
+    private CiiWriter(boolean indent, Profile profile) {
         this.indent = indent;
+        this.profile = profile;
     }
 
     /**
@@ -91,7 +105,42 @@ public final class CiiWriter {
      * @return the writer
      */
     public CiiWriter indent(boolean indented) {
-        return indented ? INDENTED : COMPACT;
+        return with(indented, profile);
+    }
+
+    /**
+     * Returns a writer like this one that writes every invoice in a profile, whatever its
+     * specification identifier (BT-24) says.
+     *
+     * <p>The XML gets the specification identifier of the profile, unless the identifier of the
+     * invoice already belongs to it, and only the elements the profile allows. Choosing
+     * {@link Profile#MINIMUM} for a complete invoice, for example, gives the MINIMUM XML of it.
+     * The business rules of the profile still have to be met: check the invoice with
+     * {@link eu.snaketech.faktur4j.core.rules.BusinessRules#forProfile(Profile)}.
+     *
+     * @param chosen the profile, or {@code null} to take it from the specification identifier of
+     *        each invoice, as {@link #create()} does
+     * @return the writer
+     */
+    public CiiWriter profile(Profile chosen) {
+        return with(indent, chosen);
+    }
+
+    private static CiiWriter with(boolean indented, Profile chosen) {
+        if (chosen == null) {
+            return indented ? INDENTED : COMPACT;
+        }
+        return new CiiWriter(indented, chosen);
+    }
+
+    /**
+     * Returns the profile this writer writes every invoice in.
+     *
+     * @return the profile, or {@code null} if it comes from the specification identifier of each
+     *         invoice
+     */
+    public Profile profile() {
+        return profile;
     }
 
     /**
@@ -101,13 +150,13 @@ public final class CiiWriter {
      * @param out where to write; it is flushed but not closed
      * @throws NullPointerException if an argument is {@code null}
      * @throws InvoiceFormatException if a text of the invoice holds a character that XML cannot
-     *     hold, such as a control character, or if the invoice refers to more than one preceding
-     *     invoice, which CII cannot hold
+     *     hold, such as a control character, or if the invoice holds what its profile cannot: more
+     *     than one preceding invoice for EN16931 or XRechnung, a rounding amount for BASIC or BASIC WL
      * @throws UncheckedIOException if the stream cannot be written
      */
     public void write(Invoice invoice, OutputStream out) {
         Objects.requireNonNull(out, "Output must not be null");
-        XmlIo.write(document(invoice), CiiNames.NAMESPACES, indent, out);
+        XmlIo.write(document(invoice, profile), CiiNames.NAMESPACES, indent, out);
     }
 
     /**
@@ -117,10 +166,10 @@ public final class CiiWriter {
      * @return the XML document
      * @throws NullPointerException if the invoice is {@code null}
      * @throws InvoiceFormatException if a text of the invoice holds a character that XML cannot hold,
-     *     or if the invoice refers to more than one preceding invoice
+     *     or if the invoice holds what its profile cannot, as for {@link #write(Invoice, OutputStream)}
      */
     public byte[] toBytes(Invoice invoice) {
-        return XmlIo.toBytes(document(invoice), CiiNames.NAMESPACES, indent);
+        return XmlIo.toBytes(document(invoice, profile), CiiNames.NAMESPACES, indent);
     }
 
     /**
@@ -131,16 +180,32 @@ public final class CiiWriter {
      * @return the XML document
      * @throws NullPointerException if the invoice is {@code null}
      * @throws InvoiceFormatException if a text of the invoice holds a character that XML cannot hold,
-     *     or if the invoice refers to more than one preceding invoice
+     *     or if the invoice holds what its profile cannot, as for {@link #write(Invoice, OutputStream)}
      */
     public String toXml(Invoice invoice) {
         return new String(toBytes(invoice), StandardCharsets.UTF_8);
     }
 
-    private static XmlElement document(Invoice invoice) {
+    private static XmlElement document(Invoice invoice, Profile chosen) {
         Objects.requireNonNull(invoice, "Invoice must not be null");
+        Profile own = Profile.of(invoice);
+        Profile profile = chosen == null ? own : chosen;
+        if (losesExtendedTerms(invoice, profile)) {
+            throw new InvoiceFormatException("Sub-lines (BT-X-8, BT-X-304) and logistics service charges "
+                    + "(BT-X-271 to BT-X-274) belong to the profile EXTENDED, but the invoice is written as "
+                    + (profile == null ? "EN16931" : profile.name()) + ". Write it as EXTENDED.");
+        }
+        if ((profile == Profile.BASIC || profile == Profile.BASIC_WL) && invoice.totals() != null
+                && invoice.totals().roundingAmount() != null && !invoice.totals().roundingAmount().isZero()) {
+            // Left out, the amount due would no longer add up (BR-CO-16), so the XML would be wrong.
+            throw new InvoiceFormatException("The profiles BASIC and BASIC WL have no rounding amount (BT-114), "
+                    + "but the invoice has one. Use the profile EN 16931, or leave the rounding out.");
+        }
         XmlElement root = XmlElement.of("rsm:CrossIndustryInvoice");
-        context(root.add("rsm:ExchangedDocumentContext"), invoice.processControl());
+        String specification = chosen == null || chosen == own
+                ? (invoice.processControl() == null ? null : invoice.processControl().specificationIdentifier())
+                : chosen.specificationIdentifier();
+        context(root.add("rsm:ExchangedDocumentContext"), invoice.processControl(), specification);
         header(root.add("rsm:ExchangedDocument"), invoice);
         XmlElement transaction = root.add("rsm:SupplyChainTradeTransaction");
         for (InvoiceLine line : invoice.lines()) {
@@ -149,17 +214,35 @@ public final class CiiWriter {
         agreement(transaction.add("ram:ApplicableHeaderTradeAgreement"), invoice);
         // The schema requires the delivery element even when it has no content.
         delivery(transaction.add("ram:ApplicableHeaderTradeDelivery").keep(), invoice);
-        settlement(transaction.add("ram:ApplicableHeaderTradeSettlement"), invoice);
-        return root;
+        settlement(transaction.add("ram:ApplicableHeaderTradeSettlement"), invoice, allowsSeveralPreceding(profile));
+        return CiiProfiles.prune(root, profile);
     }
 
-    private static void context(XmlElement context, ProcessControl control) {
+    /**
+     * Tells whether writing in a profile would drop EXTENDED terms that change the amounts. MINIMUM
+     * and BASIC WL have no lines, so sub-lines do not matter there, and MINIMUM has no charges.
+     */
+    private static boolean losesExtendedTerms(Invoice invoice, Profile profile) {
+        if (profile == Profile.EXTENDED || profile == Profile.MINIMUM) {
+            return false;
+        }
+        if (profile == Profile.BASIC_WL) {
+            return !invoice.logisticsServiceCharges().isEmpty();
+        }
+        return Profile.needsExtended(invoice);
+    }
+
+    /** The Factur-X schemas allow several preceding invoices; the CEN binding of EN16931 one only. */
+    private static boolean allowsSeveralPreceding(Profile profile) {
+        return profile != null && profile != Profile.EN16931 && profile != Profile.XRECHNUNG;
+    }
+
+    private static void context(XmlElement context, ProcessControl control, String specification) {
         if (control != null) {
             context.add("ram:BusinessProcessSpecifiedDocumentContextParameter")
                     .add("ram:ID", control.businessProcessType());
-            context.add("ram:GuidelineSpecifiedDocumentContextParameter")
-                    .add("ram:ID", control.specificationIdentifier());
         }
+        context.add("ram:GuidelineSpecifiedDocumentContextParameter").add("ram:ID", specification);
     }
 
     private static void header(XmlElement document, Invoice invoice) {
@@ -178,6 +261,8 @@ public final class CiiWriter {
     private static void line(XmlElement item, InvoiceLine line) {
         XmlElement document = item.add("ram:AssociatedDocumentLineDocument");
         document.add("ram:LineID", line.identifier());
+        document.add("ram:ParentLineID", line.parentIdentifier());
+        document.add("ram:LineStatusReasonCode", line.subtype() == null ? null : line.subtype().code());
         document.add("ram:IncludedNote").add("ram:Content", line.note());
         product(item.add("ram:SpecifiedTradeProduct"), line.item());
 
@@ -187,7 +272,8 @@ public final class CiiWriter {
 
         quantity(item.add("ram:SpecifiedLineTradeDelivery"), "ram:BilledQuantity", line.quantity(), line.unitCode());
 
-        XmlElement settlement = item.add("ram:SpecifiedLineTradeSettlement");
+        // Required even when empty, as for an information line of EXTENDED.
+        XmlElement settlement = item.add("ram:SpecifiedLineTradeSettlement").keep();
         if (line.vat() != null) {
             XmlElement tax = settlement.add("ram:ApplicableTradeTax");
             tax.add("ram:TypeCode", "VAT");
@@ -422,7 +508,7 @@ public final class CiiWriter {
 
     // ---- settlement: payment, VAT, allowances and charges, totals ----
 
-    private static void settlement(XmlElement settlement, Invoice invoice) {
+    private static void settlement(XmlElement settlement, Invoice invoice, boolean severalPreceding) {
         PaymentInstructions payment = invoice.paymentInstructions();
         DirectDebit debit = payment == null ? null : payment.directDebit();
         String currency = invoice.currency() == null ? null : invoice.currency().code();
@@ -465,6 +551,15 @@ public final class CiiWriter {
         for (DocumentAllowanceCharge charge : invoice.charges()) {
             documentAllowanceCharge(settlement, true, charge);
         }
+        for (LogisticsServiceCharge charge : invoice.logisticsServiceCharges()) {
+            XmlElement element = settlement.add("ram:SpecifiedLogisticsServiceCharge");
+            element.add("ram:Description", charge.description());
+            element.add("ram:AppliedAmount", plain(charge.amount()));
+            XmlElement tax = element.add("ram:AppliedTradeTax");
+            tax.add("ram:TypeCode", "VAT");
+            tax.add("ram:CategoryCode", code(charge.vatCategory()));
+            tax.add("ram:RateApplicablePercent", plain(charge.vatRate()));
+        }
         XmlElement terms = settlement.add("ram:SpecifiedTradePaymentTerms");
         terms.add("ram:Description", invoice.paymentTerms());
         dateTime(terms.add("ram:DueDateDateTime"), "udt", invoice.paymentDueDate());
@@ -472,11 +567,11 @@ public final class CiiWriter {
             terms.add("ram:DirectDebitMandateID", debit.mandateReference());
         }
         totals(settlement.add("ram:SpecifiedTradeSettlementHeaderMonetarySummation"), invoice, currency);
-        if (invoice.precedingInvoices().size() > 1) {
+        if (invoice.precedingInvoices().size() > 1 && !severalPreceding) {
             // EN16931 allows several (BG-3), but the CII D16B schema has room for one only.
-            throw new InvoiceFormatException("A Cross Industry Invoice can refer to one preceding invoice (BG-3) "
-                    + "only, but the invoice refers to " + invoice.precedingInvoices().size()
-                    + ". Write it as UBL, or keep one reference.");
+            throw new InvoiceFormatException("A Cross Industry Invoice of EN16931 or XRechnung can refer to one "
+                    + "preceding invoice (BG-3) only, but the invoice refers to " + invoice.precedingInvoices().size()
+                    + ". Write it as UBL, keep one reference, or use a Factur-X profile such as EXTENDED.");
         }
         for (PrecedingInvoiceReference preceding : invoice.precedingInvoices()) {
             XmlElement reference = settlement.add("ram:InvoiceReferencedDocument");

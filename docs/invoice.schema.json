@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:faktur4j:schema:invoice:1.0",
-  "title": "faktur4j invoice, format version 1.0",
+  "$id": "urn:faktur4j:schema:invoice:1.1",
+  "title": "faktur4j invoice, format version 1.1",
   "type": "object",
   "description": "An EN16931 invoice. Each property stands for the business term (BT) or business group (BG) named in its description. Decimal values may be given as numbers or as strings.",
   "properties": {
@@ -152,6 +152,13 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/DocumentAllowanceCharge"
+      }
+    },
+    "logisticsServiceCharges": {
+      "description": "BT-X-271 to BT-X-274: Logistics service charges (Factur-X EXTENDED only)",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LogisticsServiceCharge"
       }
     },
     "totals": {
@@ -534,6 +541,19 @@
           "description": "BT-126: Invoice line identifier",
           "type": "string"
         },
+        "parentIdentifier": {
+          "description": "BT-X-304: Identifier of the parent line (Factur-X EXTENDED only)",
+          "type": "string"
+        },
+        "subtype": {
+          "description": "BT-X-8: Line subtype (Factur-X EXTENDED only): DETAIL lines count in the totals, GROUP and INFORMATION lines do not",
+          "type": "string",
+          "enum": [
+            "DETAIL",
+            "GROUP",
+            "INFORMATION"
+          ]
+        },
         "note": {
           "description": "BT-127: Invoice line note",
           "type": "string"
@@ -764,6 +784,42 @@
       },
       "required": [
         "category"
+      ],
+      "additionalProperties": false
+    },
+    "LogisticsServiceCharge": {
+      "type": "object",
+      "description": "BT-X-271 to BT-X-274: Logistics service charge (Factur-X EXTENDED only); it counts as a document level charge",
+      "properties": {
+        "description": {
+          "description": "BT-X-271: Description of the service",
+          "type": "string"
+        },
+        "amount": {
+          "description": "BT-X-272: Amount without VAT",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "vatCategory": {
+          "description": "BT-X-273: VAT category code (UNTDID 5305)",
+          "type": "string"
+        },
+        "vatRate": {
+          "description": "BT-X-274: VAT rate",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        }
+      },
+      "required": [
+        "description",
+        "amount",
+        "vatCategory"
       ],
       "additionalProperties": false
     },

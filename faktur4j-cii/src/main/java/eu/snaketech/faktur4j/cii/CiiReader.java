@@ -22,7 +22,9 @@ import eu.snaketech.faktur4j.core.model.ItemAttribute;
 import eu.snaketech.faktur4j.core.model.ItemClassification;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
+import eu.snaketech.faktur4j.core.model.LineSubtype;
 import eu.snaketech.faktur4j.core.model.LineVatInformation;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.MimeCode;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentCard;
@@ -191,6 +193,16 @@ public final class CiiReader {
     private static InvoiceLine line(XmlElement item) {
         InvoiceLine.Builder line = InvoiceLine.builder();
         line.identifier(item.textAt("AssociatedDocumentLineDocument", "LineID"));
+        line.parentIdentifier(item.textAt("AssociatedDocumentLineDocument", "ParentLineID"));
+        String subtype = item.textAt("AssociatedDocumentLineDocument", "LineStatusReasonCode");
+        if (subtype != null) {
+            LineSubtype known = LineSubtype.forCode(subtype);
+            if (known == null) {
+                throw new InvoiceFormatException("The line subtype '" + subtype
+                        + "' in <ram:LineStatusReasonCode> is not one of DETAIL, GROUP and INFORMATION.");
+            }
+            line.subtype(known);
+        }
         line.note(item.textAt("AssociatedDocumentLineDocument", "IncludedNote", "Content"));
         XmlElement product = item.child("SpecifiedTradeProduct");
         if (product != null) {
@@ -527,6 +539,9 @@ public final class CiiReader {
                 invoice.addAllowance(entry);
             }
         }
+        for (XmlElement element : settlement.children("SpecifiedLogisticsServiceCharge")) {
+            invoice.addLogisticsServiceCharge(logisticsServiceCharge(element));
+        }
         XmlElement summation = settlement.child("SpecifiedTradeSettlementHeaderMonetarySummation");
         if (summation != null) {
             invoice.totals(totals(summation, currency, taxCurrency));
@@ -539,6 +554,19 @@ public final class CiiReader {
             }
         }
         invoice.buyerAccountingReference(settlement.textAt("ReceivableSpecifiedTradeAccountingAccount", "ID"));
+    }
+
+    /** A logistics service charge of EXTENDED (BT-X-271 to BT-X-274). */
+    private static LogisticsServiceCharge logisticsServiceCharge(XmlElement element) {
+        String description = element.textAt("Description");
+        Amount amount = value(element.child("AppliedAmount"), Amount::of);
+        String category = element.textAt("AppliedTradeTax", "CategoryCode");
+        if (description == null || amount == null || category == null) {
+            throw new InvoiceFormatException("A <ram:SpecifiedLogisticsServiceCharge> needs a description, an "
+                    + "applied amount and a VAT category code.");
+        }
+        return LogisticsServiceCharge.of(description, amount, VatCategory.of(category),
+                value(element.find("AppliedTradeTax", "RateApplicablePercent"), Percentage::of));
     }
 
     /** The descriptions of all payment terms, one per line, in document order. */

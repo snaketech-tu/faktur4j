@@ -28,6 +28,7 @@ import eu.snaketech.faktur4j.core.model.PostalAddress;
 import eu.snaketech.faktur4j.core.model.PrecedingInvoiceReference;
 import eu.snaketech.faktur4j.core.model.PriceDetails;
 import eu.snaketech.faktur4j.core.model.ProcessControl;
+import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
@@ -117,7 +118,8 @@ public final class UblWriter {
      * @throws NullPointerException if an argument is {@code null}
      * @throws InvoiceFormatException if a text of the invoice holds a character that XML cannot
      *     hold, or the invoice is a credit note with a payment due date but without payment
-     *     instructions, which UBL cannot express
+     *     instructions, which UBL cannot express, or it uses terms of the Factur-X profile
+     *     EXTENDED (see {@link Profile#needsExtended})
      * @throws UncheckedIOException if the stream cannot be written
      */
     public void write(Invoice invoice, OutputStream out) {
@@ -163,6 +165,11 @@ public final class UblWriter {
         if (creditNote && invoice.paymentDueDate() != null && payment == null) {
             throw new InvoiceFormatException("A UBL credit note holds the payment due date (BT-9) inside the "
                     + "payment instructions (BG-16), but the invoice has none.");
+        }
+        if (Profile.needsExtended(invoice)) {
+            throw new InvoiceFormatException("Sub-lines (BT-X-8, BT-X-304) and logistics service charges "
+                    + "(BT-X-271 to BT-X-274) belong to the Factur-X profile EXTENDED, which UBL cannot express. "
+                    + "Write the invoice as CII in the profile EXTENDED.");
         }
         XmlElement root = XmlElement.of(creditNote ? "CreditNote" : "Invoice");
         ProcessControl control = invoice.processControl();

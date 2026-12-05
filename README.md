@@ -223,6 +223,8 @@ Invoice fromUbl = UblReader.create().read(ubl);
 
 The specification identifier of the invoice (BT-24) says what it is. `Specification` has the common ones, for example `Specification.XRECHNUNG_3_0` and `Specification.EN16931`. For a hybrid PDF the profile is found from it: an XRechnung is embedded as `xrechnung.xml`, an EN16931 invoice as `factur-x.xml`.
 
+All ZUGFeRD 2.5 / Factur-X 1.09 profiles are supported: MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED and XRECHNUNG. `CiiWriter.create().profile(Profile.BASIC_WL)` writes only what the profile allows and names it in BT-24, and `BusinessRules.forProfile(Profile.BASIC_WL)` checks the rules of that profile, as the official Schematron does. Of the terms that only EXTENDED has, faktur4j models those that change the amounts: sub-lines (BT-X-8, BT-X-304) and logistics service charges (BT-X-271 to BT-X-274).
+
 If your application already holds its invoices as JSON, `InvoiceJsonReader` in `faktur4j-json` reads the [JSON invoice format](docs/json-format.md) into the same model.
 
 ### Through the command line tool
@@ -380,7 +382,8 @@ The JSON invoice format is the model as JSON, with the same names as the Java ac
 
 ### Limits
 
-- The model holds the EN16931 core invoice. When an invoice is read, content beyond it is left out: the additional terms of the Factur-X and ZUGFeRD profile EXTENDED and of the XRechnung extension, such as third party payments. Converting such an invoice drops that content.
+- The model holds the EN16931 core invoice plus the sub-lines and logistics service charges of the profile EXTENDED. When an invoice is read, other content is left out: the remaining terms of EXTENDED (such as further parties and references) and those of the XRechnung extension, such as third party payments. Converting such an invoice drops that content.
+- The official UBL and CII artefacts of EN16931 differ in a few VAT category rules (BR-x-01, BR-x-08). `BusinessRules.en16931()` and `xrechnung()` follow the UBL artefacts there; the Factur-X profiles, which exist only in CII, follow the CII artefacts.
 - CII has room for one preceding invoice reference (BG-3). `CiiWriter` refuses an invoice with more; write it as UBL.
 
 ## Modules
