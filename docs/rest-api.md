@@ -78,7 +78,7 @@ curl --data-binary @invoice.json "http://localhost:8080/v1/invoice/xml?syntax=ub
 | `syntax` | `cii` (default) or `ubl`. |
 | `calculate` | `true` to calculate line amounts, VAT breakdown and totals first. Default: `false`. |
 | `validate` | `false` to get the XML even if the invoice breaks business rules. Default: `true`. |
-| `rules` | `auto` (default), `en16931` or `xrechnung`. |
+| `rules` | `auto` (default) or a profile: `minimum`, `basic-wl`, `basic`, `en16931`, `extended` or `xrechnung`. `auto` takes the profile that the invoice names. |
 
 An invoice that breaks rules is answered with status 422 and the validation result:
 

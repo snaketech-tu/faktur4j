@@ -58,13 +58,13 @@ faktur4j create invoice.json --render --logo logo.png -o invoice.pdf
 |---|---|
 | `--syntax cii\|ubl` | The XML syntax. Default: `cii`. |
 | `--calculate` | Calculate line amounts, VAT breakdown and totals before checking and writing. |
-| `--rules auto\|en16931\|xrechnung` | The business rules to check. Default `auto`: XRechnung if the invoice names it as its specification, EN16931 otherwise. |
+| `--rules <name>` | The business rules to check: `auto` or a profile (`minimum`, `basic-wl`, `basic`, `en16931`, `extended`, `xrechnung`). Default `auto`: the profile that the invoice names as its specification (BT-24), EN16931 if it names none; with `--profile`, that profile. |
 | `--no-validate` | Write the invoice even if it breaks business rules. |
 | `--pdf <file>` | Embed the invoice in this PDF/A file and write a hybrid PDF. |
 | `--render` | Draw the visible invoice from the invoice data, embed the invoice in it and write a hybrid PDF. Instead of `--pdf`. |
 | `--language de\|en` | With `--render`: the language of the drawn invoice. Default: German for a seller in Germany, Austria, Switzerland or Liechtenstein, English otherwise. |
 | `--logo <file>` | With `--render`: a PNG or JPEG image of at most 4000 by 4000 pixels for the letterhead. |
-| `--profile <name>` | The profile of the hybrid PDF: `minimum`, `basic-wl`, `basic`, `en16931`, `extended` or `xrechnung`. Default: found from the specification identifier of the invoice. A profile that contradicts that identifier is refused; an XRechnung may be given as `en16931`. |
+| `--profile <name>` | Write the CII XML in this profile: `minimum`, `basic-wl`, `basic`, `en16931`, `extended` or `xrechnung`. The XML then holds only what the profile allows and names the profile as its specification, and the rules of the profile are checked. Also the profile of a hybrid PDF. Default: the profile the invoice names. Not with `--syntax ubl`. |
 | `--convert-pdf` | With `--pdf`: if the PDF is not PDF/A, convert it with Ghostscript first. The result is always checked with veraPDF. |
 | `--verify-pdf` | Check the hybrid PDF with veraPDF. |
 
@@ -78,7 +78,7 @@ Embeds existing CII XML in a PDF/A file.
 faktur4j embed visual.pdf invoice.xml -o invoice.pdf
 ```
 
-Takes `--profile`, `--convert-pdf` and `--verify-pdf` like `create`. The XML is embedded as it is. It has to be a Cross Industry Invoice, the only syntax a hybrid PDF may carry, but its business rules are not checked; use `validate` for that.
+Takes `--profile`, `--convert-pdf` and `--verify-pdf` like `create`. The XML is embedded as it is, so here `--profile` only names the profile of the hybrid PDF; by default it is found from the specification identifier (BT-24) of the XML, and a profile that contradicts that identifier is refused (an XRechnung may be given as `en16931`). It has to be a Cross Industry Invoice, the only syntax a hybrid PDF may carry, but its business rules are not checked; use `validate` for that.
 
 ### extract
 

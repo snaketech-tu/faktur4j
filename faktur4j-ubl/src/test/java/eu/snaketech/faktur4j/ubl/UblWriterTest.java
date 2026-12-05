@@ -143,6 +143,13 @@ class UblWriterTest {
     }
 
     @Test
+    void refusesTheTermsOfFacturXExtended() {
+        assertThatThrownBy(() -> UblWriter.create().toBytes(SampleInvoices.extendedSubLines()))
+                .isInstanceOf(InvoiceFormatException.class)
+                .hasMessageContaining("EXTENDED");
+    }
+
+    @Test
     void everyBusinessTermIsWritten() {
         Invoice invoice = SampleInvoices.everything();
 

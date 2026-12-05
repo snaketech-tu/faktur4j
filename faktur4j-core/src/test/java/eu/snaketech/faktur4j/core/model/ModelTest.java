@@ -57,6 +57,47 @@ class ModelTest {
         assertThat(invoice.delivery().invoicingPeriod().endDate()).isEqualTo(LocalDate.of(2026, 11, 30));
     }
 
+    @Test
+    void lineSubtypesHaveTheirCodesAndOnlyDetailLinesCount() {
+        assertThat(LineSubtype.forCode(" GROUP ")).isEqualTo(LineSubtype.GROUP);
+        assertThat(LineSubtype.forCode("DETAIL").code()).isEqualTo("DETAIL");
+        assertThat(LineSubtype.forCode("PREMIUM")).isNull();
+        assertThat(LineSubtype.forCode(null)).isNull();
+        InvoiceLine line = InvoiceFixtures.minimal().lines().get(0);
+        assertThat(LineSubtype.counts(line)).isTrue();
+        assertThat(LineSubtype.counts(line.toBuilder().subtype(LineSubtype.DETAIL).build())).isTrue();
+        assertThat(LineSubtype.counts(line.toBuilder().subtype(LineSubtype.GROUP).build())).isFalse();
+        assertThat(LineSubtype.counts(line.toBuilder().subtype(LineSubtype.INFORMATION).build())).isFalse();
+    }
+
+    @Test
+    void aLogisticsServiceChargeNeedsDescriptionAmountAndCategory() {
+        assertThatThrownBy(() -> LogisticsServiceCharge.of(null, Amount.of("1"), VatCategory.EXEMPT, null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> LogisticsServiceCharge.of("Freight", null, VatCategory.EXEMPT, null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> LogisticsServiceCharge.of("Freight", Amount.of("1"), null, null))
+                .isInstanceOf(NullPointerException.class);
+        LogisticsServiceCharge charge = LogisticsServiceCharge.of("Freight", Amount.of("1"), VatCategory.EXEMPT, null);
+        assertThat(charge.vatRate()).isNull();
+        assertThat(charge).isEqualTo(LogisticsServiceCharge.of("Freight", Amount.of("1"), VatCategory.EXEMPT, null));
+        assertThat(charge.toString()).contains("Freight");
+    }
+
+    @Test
+    void anInvoiceNeedsExtendedOnlyForSubLinesAndLogisticsCharges() {
+        Invoice invoice = InvoiceFixtures.minimal();
+        assertThat(Profile.needsExtended(invoice)).isFalse();
+        InvoiceLine line = invoice.lines().get(0);
+        assertThat(Profile.needsExtended(invoice.toBuilder()
+                .lines(Collections.singletonList(line.toBuilder().subtype(LineSubtype.DETAIL).build())).build()))
+                .isTrue();
+        assertThat(Profile.needsExtended(invoice.toBuilder()
+                .lines(Collections.singletonList(line.toBuilder().parentIdentifier("0").build())).build())).isTrue();
+        assertThat(Profile.needsExtended(invoice.toBuilder().addLogisticsServiceCharge(
+                LogisticsServiceCharge.of("Freight", Amount.of("1"), VatCategory.EXEMPT, null)).build())).isTrue();
+    }
+
     /**
      * Walks the full invoice and checks every model object in it: each accessor returns a value
      * (so the fixture sets every term and each setter reaches its field), each list cannot be
@@ -76,7 +117,8 @@ class ModelTest {
                 AdditionalDocument.class, Attachment.class, InvoiceLine.class, LineAllowanceCharge.class,
                 PriceDetails.class, LineVatInformation.class, ItemInformation.class,
                 ItemClassification.class, ItemAttribute.class, Identifier.class, ElectronicAddress.class,
-                InvoiceNote.class, ProcessControl.class, PrecedingInvoiceReference.class);
+                InvoiceNote.class, ProcessControl.class, PrecedingInvoiceReference.class,
+                LogisticsServiceCharge.class);
     }
 
     private static void walk(Object node, Map<Object, Boolean> visited, List<Class<?>> classes)

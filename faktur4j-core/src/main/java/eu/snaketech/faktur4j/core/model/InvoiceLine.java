@@ -17,12 +17,14 @@ import java.util.Objects;
 public final class InvoiceLine extends ModelObject {
 
     private static final String[] NAMES = {
-        "identifier", "note", "objectIdentifier", "quantity", "unitCode", "netAmount",
+        "identifier", "parentIdentifier", "subtype", "note", "objectIdentifier", "quantity", "unitCode", "netAmount",
         "orderLineReference", "buyerAccountingReference", "period", "allowances", "charges",
         "price", "vat", "item"
     };
 
     private final String identifier;
+    private final String parentIdentifier;
+    private final LineSubtype subtype;
     private final String note;
     private final Identifier objectIdentifier;
     private final Quantity quantity;
@@ -39,6 +41,8 @@ public final class InvoiceLine extends ModelObject {
 
     private InvoiceLine(Builder builder) {
         this.identifier = builder.identifier;
+        this.parentIdentifier = builder.parentIdentifier;
+        this.subtype = builder.subtype;
         this.note = builder.note;
         this.objectIdentifier = builder.objectIdentifier;
         this.quantity = builder.quantity;
@@ -71,6 +75,8 @@ public final class InvoiceLine extends ModelObject {
     public Builder toBuilder() {
         Builder builder = new Builder();
         builder.identifier = identifier;
+        builder.parentIdentifier = parentIdentifier;
+        builder.subtype = subtype;
         builder.note = note;
         builder.objectIdentifier = objectIdentifier;
         builder.quantity = quantity;
@@ -94,6 +100,26 @@ public final class InvoiceLine extends ModelObject {
      */
     public String identifier() {
         return identifier;
+    }
+
+    /**
+     * Returns the identifier of the parent line (BT-X-304, 0..1), a term of the profile EXTENDED:
+     * the line identifier (BT-126) of the {@link LineSubtype#GROUP} line this line belongs to.
+     *
+     * @return the parent line identifier, or {@code null} if it is not set
+     */
+    public String parentIdentifier() {
+        return parentIdentifier;
+    }
+
+    /**
+     * Returns the subtype of the line (BT-X-8, 0..1), a term of the profile EXTENDED. Only lines
+     * without a subtype or with {@link LineSubtype#DETAIL} count towards the totals.
+     *
+     * @return the subtype, or {@code null} if it is not set
+     */
+    public LineSubtype subtype() {
+        return subtype;
     }
 
     /**
@@ -223,8 +249,8 @@ public final class InvoiceLine extends ModelObject {
     @Override
     Object[] values() {
         return new Object[] {
-            identifier, note, objectIdentifier, quantity, unitCode, netAmount, orderLineReference,
-            buyerAccountingReference, period, allowances, charges, price, vat, item
+            identifier, parentIdentifier, subtype, note, objectIdentifier, quantity, unitCode, netAmount,
+            orderLineReference, buyerAccountingReference, period, allowances, charges, price, vat, item
         };
     }
 
@@ -242,6 +268,8 @@ public final class InvoiceLine extends ModelObject {
     public static final class Builder {
 
         private String identifier;
+        private String parentIdentifier;
+        private LineSubtype subtype;
         private String note;
         private Identifier objectIdentifier;
         private Quantity quantity;
@@ -267,6 +295,28 @@ public final class InvoiceLine extends ModelObject {
          */
         public Builder identifier(String identifier) {
             this.identifier = identifier;
+            return this;
+        }
+
+        /**
+         * Sets the identifier of the parent line (BT-X-304, 0..1), a term of the profile EXTENDED.
+         *
+         * @param parentIdentifier the line identifier of the parent line, or {@code null} to remove it
+         * @return this builder
+         */
+        public Builder parentIdentifier(String parentIdentifier) {
+            this.parentIdentifier = parentIdentifier;
+            return this;
+        }
+
+        /**
+         * Sets the subtype of the line (BT-X-8, 0..1), a term of the profile EXTENDED.
+         *
+         * @param subtype the subtype, or {@code null} to remove it
+         * @return this builder
+         */
+        public Builder subtype(LineSubtype subtype) {
+            this.subtype = subtype;
             return this;
         }
 

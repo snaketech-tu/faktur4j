@@ -5,6 +5,8 @@ import eu.snaketech.faktur4j.core.model.DocumentTotals;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.InvoiceLine;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
+import eu.snaketech.faktur4j.core.model.LineSubtype;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.PriceDetails;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
@@ -45,6 +47,11 @@ import java.util.Objects;
  *       are kept, since they cannot be derived.
  * </ol>
  *
+ * <p>For Factur-X EXTENDED, only detail lines count: a line whose subtype (BT-X-8) is GROUP or
+ * INFORMATION gets its net amount filled in but stays out of the VAT breakdown and the totals. The
+ * logistics service charges (BT-X-271 to BT-X-274) count as document level charges: they go into
+ * the VAT breakdown and into BT-108 and BT-109.
+ *
  * <p>Values that are missing and cannot be calculated stay missing, so that the business rules
  * report them; the calculator never throws because an invoice is incomplete. It throws
  * {@link ArithmeticException} only if a sum has more than 38 integer digits. A line or an
@@ -68,8 +75,10 @@ public final class En16931Calculator implements InvoiceCalculator {
         }
         List<DocumentAllowanceCharge> allowances = completeDocumentLevel(invoice.allowances());
         List<DocumentAllowanceCharge> charges = completeDocumentLevel(invoice.charges());
-        List<VatBreakdown> breakdowns = vatBreakdowns(lines, allowances, charges, invoice.vatBreakdowns());
-        DocumentTotals totals = totals(invoice.totals(), lines, allowances, charges, breakdowns);
+        List<LogisticsServiceCharge> logistics = invoice.logisticsServiceCharges();
+        List<VatBreakdown> breakdowns = vatBreakdowns(lines, allowances, charges, logistics,
+                invoice.vatBreakdowns());
+        DocumentTotals totals = totals(invoice.totals(), lines, allowances, charges, logistics, breakdowns);
         return invoice.toBuilder()
                 .lines(lines)
                 .allowances(allowances)
@@ -144,10 +153,10 @@ public final class En16931Calculator implements InvoiceCalculator {
 
     private static List<VatBreakdown> vatBreakdowns(List<InvoiceLine> lines,
             List<DocumentAllowanceCharge> allowances, List<DocumentAllowanceCharge> charges,
-            List<VatBreakdown> given) {
+            List<LogisticsServiceCharge> logistics, List<VatBreakdown> given) {
         Map<VatKey, Amount> taxable = new LinkedHashMap<>();
         for (InvoiceLine line : lines) {
-            if (line.vat() != null) {
+            if (LineSubtype.counts(line) && line.vat() != null) {
                 add(taxable, new VatKey(line.vat().category(), line.vat().rate()), line.netAmount());
             }
         }
@@ -161,6 +170,9 @@ public final class En16931Calculator implements InvoiceCalculator {
             if (charge.vatCategory() != null) {
                 add(taxable, new VatKey(charge.vatCategory(), charge.vatRate()), charge.amount());
             }
+        }
+        for (LogisticsServiceCharge charge : logistics) {
+            add(taxable, new VatKey(charge.vatCategory(), charge.vatRate()), charge.amount());
         }
         List<VatBreakdown> result = new ArrayList<>(taxable.size());
         for (Map.Entry<VatKey, Amount> entry : taxable.entrySet()) {
@@ -238,13 +250,18 @@ public final class En16931Calculator implements InvoiceCalculator {
 
     private static DocumentTotals totals(DocumentTotals given, List<InvoiceLine> lines,
             List<DocumentAllowanceCharge> allowances, List<DocumentAllowanceCharge> charges,
-            List<VatBreakdown> breakdowns) {
+            List<LogisticsServiceCharge> logistics, List<VatBreakdown> breakdowns) {
         Amount lineSum = Amount.ZERO;
         for (InvoiceLine line : lines) {
-            lineSum = lineSum.plus(orZero(line.netAmount()));
+            if (LineSubtype.counts(line)) {
+                lineSum = lineSum.plus(orZero(line.netAmount()));
+            }
         }
         Amount allowanceSum = allowances.isEmpty() ? null : sum(allowances);
-        Amount chargeSum = charges.isEmpty() ? null : sum(charges);
+        Amount chargeSum = charges.isEmpty() && logistics.isEmpty() ? null : sum(charges);
+        for (LogisticsServiceCharge charge : logistics) {
+            chargeSum = chargeSum.plus(charge.amount());
+        }
         Amount withoutVat = lineSum.minus(orZero(allowanceSum)).plus(orZero(chargeSum));
         Amount vat = Amount.ZERO;
         for (VatBreakdown breakdown : breakdowns) {

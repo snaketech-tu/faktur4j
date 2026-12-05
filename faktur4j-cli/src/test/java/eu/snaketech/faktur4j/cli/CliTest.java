@@ -171,7 +171,7 @@ class CliTest {
         assertThat(run("create", json, "--pdf", pdfA, "--syntax", "ubl")).isEqualTo(Cli.USAGE);
         assertThat(errors()).contains("A hybrid PDF always carries CII");
         assertThat(run("create", json, "--verify-pdf")).isEqualTo(Cli.USAGE);
-        assertThat(errors()).contains("--profile and --verify-pdf need --pdf or --render.");
+        assertThat(errors()).contains("--verify-pdf needs --pdf or --render.");
         assertThat(run("create", json, "--convert-pdf", "--render")).isEqualTo(Cli.USAGE);
         assertThat(errors()).contains("--convert-pdf needs --pdf.");
         assertThat(run("create", json, "--pdf", pdfA, "--render")).isEqualTo(Cli.USAGE);
@@ -364,7 +364,7 @@ class CliTest {
     @Test
     void schemaVersionAndHelpPrint() throws IOException {
         assertThat(run("schema")).isEqualTo(Cli.OK);
-        assertThat(((Map<?, ?>) Json.parse(output())).get("$id")).isEqualTo("urn:faktur4j:schema:invoice:1.0");
+        assertThat(((Map<?, ?>) Json.parse(output())).get("$id")).isEqualTo("urn:faktur4j:schema:invoice:1.1");
 
         assertThat(run("version")).isEqualTo(Cli.OK);
         assertThat(output()).startsWith("faktur4j ");

@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.pdf.HybridProfile;
 import eu.snaketech.faktur4j.json.InvoiceJsonReader;
 import eu.snaketech.faktur4j.json.InvoiceJsonSchema;
 import eu.snaketech.faktur4j.json.InvoiceJsonWriter;
@@ -450,17 +451,19 @@ final class Server {
             throw new InvoiceFormatException("Give either 'invoice' with the invoice or 'xml' with CII XML in Base64.");
         }
         Invoice read = null;
+        HybridProfile profile = Documents.profile(string(request, "profile"));
         if (invoice != null) {
+            String rules = string(request, "rules") == null ? string(request, "profile") : string(request, "rules");
             read = Documents.prepare(InvoiceJsonReader.create().fromValue(invoice),
-                    flag(request, "calculate", false), flag(request, "validate", true), string(request, "rules"));
-            xml = Documents.xml(read, "cii");
+                    flag(request, "calculate", false), flag(request, "validate", true), rules);
+            xml = Documents.xml(read, "cii", profile == null ? null : profile.profile());
         } else if (render) {
             read = Documents.read(xml);
         }
         if (render) {
             pdf = Documents.render(read, language, logo);
         }
-        return Documents.hybrid(pdf, xml, Documents.profile(string(request, "profile")),
+        return Documents.hybrid(pdf, xml, profile,
                 flag(request, "convert", false), flag(request, "verify", false));
     }
 

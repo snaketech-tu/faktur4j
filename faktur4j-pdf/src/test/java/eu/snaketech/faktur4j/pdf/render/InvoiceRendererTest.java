@@ -155,6 +155,20 @@ class InvoiceRendererTest {
     }
 
     @Test
+    void subLinesAndLogisticsChargesAreShown() throws IOException {
+        byte[] pdf = RENDERER.render(SampleInvoices.extendedSubLines());
+
+        assertValidPdfA3b("extended-sub-lines", pdf);
+        String text = text(pdf).replaceAll("\\s+", " ");
+        assertThat(text).contains("(150,00)", "Summe der Gruppe, nicht in der Rechnungssumme enthalten",
+                "Teil von Position 1", "Zur Information, nicht in der Rechnungssumme enthalten",
+                "Zuschlag: Fracht", "12,50");
+        assertThat(text(RENDERER.locale(Locale.ENGLISH).render(SampleInvoices.extendedSubLines()))
+                .replaceAll("\\s+", " ")).contains("(150.00)", "Group total, not included in the invoice total",
+                "Part of item 1", "Charge: Fracht");
+    }
+
+    @Test
     void theLanguageFollowsTheSellerUnlessALocaleIsSet() throws IOException {
         Seller abroad = STANDARD.seller().toBuilder().postalAddress(STANDARD.seller().postalAddress().toBuilder()
                 .countryCode("fr").build()).build();

@@ -8,10 +8,14 @@ import eu.snaketech.faktur4j.core.io.XmlElement;
 import eu.snaketech.faktur4j.core.model.CreditTransfer;
 import eu.snaketech.faktur4j.core.model.Identifier;
 import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.core.model.LineSubtype;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.PaymentInstructions;
+import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.model.VatPointDateCode;
 import eu.snaketech.faktur4j.core.types.Amount;
 import eu.snaketech.faktur4j.core.types.CurrencyCode;
+import eu.snaketech.faktur4j.core.types.Percentage;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -257,6 +261,35 @@ class CiiReaderTest {
         assertThat(invoice.lines().get(1).price()).isNull();
         assertThat(invoice.delivery().deliverToPartyName()).isEqualTo("Dock");
         assertThat(invoice.delivery().invoicingPeriod()).isNull();
+    }
+
+    @Test
+    void readsSubLinesAndLogisticsCharges() {
+        Invoice invoice = transaction("<ram:IncludedSupplyChainTradeLineItem><ram:AssociatedDocumentLineDocument>"
+                + "<ram:LineID>2</ram:LineID><ram:ParentLineID>1</ram:ParentLineID>"
+                + "<ram:LineStatusReasonCode>INFORMATION</ram:LineStatusReasonCode>"
+                + "</ram:AssociatedDocumentLineDocument></ram:IncludedSupplyChainTradeLineItem>"
+                + "<ram:ApplicableHeaderTradeSettlement><ram:SpecifiedLogisticsServiceCharge>"
+                + "<ram:Description>Fracht</ram:Description><ram:AppliedAmount>12.50</ram:AppliedAmount>"
+                + "<ram:AppliedTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>S</ram:CategoryCode>"
+                + "<ram:RateApplicablePercent>7</ram:RateApplicablePercent></ram:AppliedTradeTax>"
+                + "</ram:SpecifiedLogisticsServiceCharge></ram:ApplicableHeaderTradeSettlement>");
+
+        assertThat(invoice.lines().get(0).parentIdentifier()).isEqualTo("1");
+        assertThat(invoice.lines().get(0).subtype()).isEqualTo(LineSubtype.INFORMATION);
+        assertThat(invoice.logisticsServiceCharges()).containsExactly(LogisticsServiceCharge.of("Fracht",
+                Amount.of("12.50"), VatCategory.STANDARD_RATE, Percentage.of("7")));
+    }
+
+    @Test
+    void refusesUnknownSubtypesAndIncompleteLogisticsCharges() {
+        assertThatThrownBy(() -> transaction("<ram:IncludedSupplyChainTradeLineItem>"
+                + "<ram:AssociatedDocumentLineDocument><ram:LineStatusReasonCode>TOTAL</ram:LineStatusReasonCode>"
+                + "</ram:AssociatedDocumentLineDocument></ram:IncludedSupplyChainTradeLineItem>"))
+                .isInstanceOf(InvoiceFormatException.class).hasMessageContaining("'TOTAL'");
+        assertThatThrownBy(() -> settlement("<ram:SpecifiedLogisticsServiceCharge>"
+                + "<ram:Description>Fracht</ram:Description></ram:SpecifiedLogisticsServiceCharge>"))
+                .isInstanceOf(InvoiceFormatException.class).hasMessageContaining("SpecifiedLogisticsServiceCharge");
     }
 
     @Test
