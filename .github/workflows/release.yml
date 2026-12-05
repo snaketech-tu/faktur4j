@@ -248,16 +248,26 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: github-release
-      - name: Create the release
+      # The release may be there already: made by hand on github.com to create the tag, or left by
+      # an earlier attempt of this run. Then it gets the notes and the files; otherwise it is created.
+      - name: Create or complete the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.build.outputs.version }}
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
-          flags=()
-          if [ "$PRERELEASE" = true ]; then
-            flags+=(--prerelease)
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "faktur4j $VERSION" --notes-file release-notes.md \
+              --draft=false "--prerelease=$PRERELEASE"
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+              faktur4j-cli/build/distributions/*
+          else
+            flags=()
+            if [ "$PRERELEASE" = true ]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "faktur4j $VERSION" --notes-file release-notes.md "${flags[@]}" \
+              faktur4j-cli/build/distributions/*
           fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "faktur4j $VERSION" --notes-file release-notes.md "${flags[@]}" \
-            faktur4j-cli/build/distributions/*

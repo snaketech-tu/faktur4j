@@ -27,6 +27,8 @@ A version with a suffix (`1.1.0-rc.1`, also `-alpha.N` and `-beta.N`) is a pre-r
    git push origin v1.2.3
    ```
 
+   Without a shell, the tag can be made on github.com: "Releases", "Draft a new release", type the tag `v1.2.3` and choose "Create new tag on publish", target `main`, publish. The workflow then fills that release with the notes and the files.
+
 4. Watch the run of the `Release` workflow. When the job `Maven Central` is done, the libraries wait in the [Central Portal](https://central.sonatype.com/publishing/deployments): look at them and press **Publish**. They appear on Maven Central some minutes later.
 5. Set `version` in `gradle.properties` to the next version in development, for example `1.2.4-SNAPSHOT`.
 
