@@ -74,6 +74,9 @@ class ServerProcessTest {
 
     @AfterAll
     static void stop() throws InterruptedException {
+        if (process == null) {
+            return;
+        }
         process.destroy();
         process.waitFor(20, TimeUnit.SECONDS);
     }

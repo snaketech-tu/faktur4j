@@ -149,6 +149,7 @@ class ServerLimitsTest {
         assertThat(busy.retryAfter).isEqualTo("1");
         assertThat(busy.body).contains("\"busy\"");
         assertThat(call("GET", "/health", null, null).status).isEqualTo(200);
+        assertThat(rawRequest("Content-Length: 100000000")).startsWith("HTTP/1.1 413");
 
         release.countDown();
         assertThat(first.get(20, TimeUnit.SECONDS).status).isEqualTo(200);
@@ -201,9 +202,9 @@ class ServerLimitsTest {
         Response timeout = post("/test/sleep", SMALL);
 
         assertThat(timeout.status).isEqualTo(503);
-        assertThat(timeout.body).contains("\"timeout\"").contains("longer than 1 seconds");
+        assertThat(timeout.body).contains("\"timeout\"").contains("processing timeout of 1 seconds");
         assertThat(interrupted.await(20, TimeUnit.SECONDS)).isTrue();
-        assertThat(new String(log.toByteArray(), StandardCharsets.UTF_8)).contains("ran longer than 1 seconds");
+        assertThat(new String(log.toByteArray(), StandardCharsets.UTF_8)).contains("processing timeout of 1 seconds");
         // The worker is free again.
         assertThat(post("/test/echo", SMALL).status).isEqualTo(200);
     }

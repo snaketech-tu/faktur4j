@@ -28,11 +28,13 @@ The environment variable `FAKTUR4J_TOKEN` sets the token as well; `--token-file`
 
 The server protects itself, so it can run without a gateway in front of it:
 
-- **Size:** a body above `--max-body-mb` is refused with 413, if its `Content-Length` says so before it is read.
-- **Slow clients:** a request that has not arrived completely within `--request-timeout`, and an answer that is not taken in time, lose their connection. Idle connections are closed after 30 seconds.
+- **Size:** a body above `--max-body-mb` is refused with 413. When its `Content-Length` already says so, it is refused before it is read, even on a busy server.
+- **Slow clients:** a request that has not arrived completely within `--request-timeout`, and an answer that is not taken in time, lose their connection. Idle connections are closed after 30 seconds. At 30 seconds a body of 32 MB needs about 10 Mbit/s; raise `--request-timeout` if large files come over slow links.
 - **Load:** at most `--threads` requests are worked on at once, and at most `--queue` more wait. A request beyond that is answered at once with 503 `busy` and `Retry-After: 1`, and so is one that has waited `--request-timeout` for a worker. `GET /health` is always answered.
 - **Long work:** work that takes longer than `--processing-timeout` is answered with 503 `timeout` and interrupted. Work that does not stop keeps its worker until it ends, so it still counts against `--threads`. The conversion with Ghostscript ends after 120 seconds in any case.
 - **Callers:** with a token, every request but `GET /health` needs the header `Authorization: Bearer <token>`; without it the answer is 401.
+
+The answers 401, 413 and 503 `busy` come before the body is read. A client that is still sending a large body may then see its connection closed instead of the answer; treat that like a 503 and try again later.
 
 The memory the bodies can take is at most (`--threads` + `--queue`) × `--max-body-mb`, 768 MB with the defaults, plus what the work on them needs. Lower the limits, or give the JVM more memory (`JAVA_OPTS=-Xmx2g`), to match the machine.
 

@@ -110,7 +110,7 @@ final class Server {
     /**
      * Sets the timeouts and the connection limit of the HTTP server of the JDK, where they are not
      * given as system properties. They are in seconds; Java versions that do not know a setting
-     * ignore it ({@code jdk.httpserver.maxConnections} needs Java 21, or a recent update of 11 or 17).
+     * ignore it, as Java 8 does with {@code jdk.httpserver.maxConnections}.
      */
     static void configureJdkServer(ServerLimits limits) {
         setIfAbsent("sun.net.httpserver.maxReqTime", limits.requestTimeoutSeconds);
@@ -281,6 +281,8 @@ final class Server {
      * the processing timeout is answered "timeout".
      */
     private void process(HttpExchange exchange, String type, Work work) throws IOException {
+        // A body that is too large is refused before anything else, as it can never succeed.
+        checkDeclaredLength(exchange);
         if (!admitted.tryAcquire()) {
             throw busy();
         }
@@ -357,9 +359,10 @@ final class Server {
                 return result.get(seconds, TimeUnit.SECONDS);
             } catch (TimeoutException e) {
                 abandon();
-                log.println("A request ran longer than " + seconds + " seconds and was answered with 503; its "
-                        + "worker stays busy until the work ends.");
-                throw new HttpError(503, "timeout", "The request took longer than " + seconds + " seconds.");
+                log.println("A request took longer than the processing timeout of " + seconds + " seconds and was "
+                        + "answered with 503; its worker stays busy until the work ends.");
+                throw new HttpError(503, "timeout", "The request took longer than the processing timeout of " + seconds
+                        + " seconds.");
             } catch (ExecutionException e) {
                 Throwable cause = e.getCause();
                 if (cause instanceof RuntimeException) {
@@ -471,18 +474,23 @@ final class Server {
         }
     }
 
-    private byte[] body(HttpExchange exchange) throws IOException {
-        int maxBody = limits.maxBody;
+    private void checkDeclaredLength(HttpExchange exchange) {
         String length = exchange.getRequestHeaders().getFirst("Content-Length");
         if (length != null) {
+            long declared;
             try {
-                if (Long.parseLong(length.trim()) > maxBody) {
-                    throw tooLarge();
-                }
+                declared = Long.parseLong(length.trim());
             } catch (NumberFormatException e) {
                 throw new HttpError(400, "bad-request", "The Content-Length is not a number.");
             }
+            if (declared > limits.maxBody) {
+                throw tooLarge();
+            }
         }
+    }
+
+    private byte[] body(HttpExchange exchange) throws IOException {
+        int maxBody = limits.maxBody;
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];
         try (InputStream in = exchange.getRequestBody()) {
