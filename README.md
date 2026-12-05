@@ -400,7 +400,7 @@ The [benchmarks](benchmarks/README.md) measure faktur4j against Mustang 2.26.0 w
 | Write a hybrid PDF | 1.4 ms | 15.8 ms |
 | Read a hybrid PDF | 0.35 ms | 20.5 ms |
 
-faktur4j also allocates between 2 and 190 times less memory in these tasks. The numbers for more lines, for validation, rendering and the first call in a new JVM are in [benchmarks/RESULTS.md](benchmarks/RESULTS.md), with what they do and do not say: validation and rendering, for example, are not the same work in the two libraries.
+faktur4j also needs less memory. It allocates between 2 and 190 times less in these tasks, and the smallest heap they run in is 2 to 11 MB for faktur4j and 11 to 19 MB for Mustang; validation and rendering need 5 to 13 MB against 35 to 95 MB. The numbers for more lines, for validation, rendering and the first call in a new JVM are in [benchmarks/RESULTS.md](benchmarks/RESULTS.md), with what they do and do not say: validation and rendering, for example, are not the same work in the two libraries.
 
 The benchmarks are a build of their own and no part of the library:
 

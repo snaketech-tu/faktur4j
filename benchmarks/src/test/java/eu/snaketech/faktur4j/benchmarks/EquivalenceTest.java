@@ -99,6 +99,16 @@ class EquivalenceTest {
     }
 
     @Test
+    void everyTaskOfTheMemoryMeasurementRunsWithBothLibraries() throws Exception {
+        for (Task task : Task.values()) {
+            for (Task.Library library : Task.Library.values()) {
+                assertThat(task.prepare(library, task.lineCounts[0]).run())
+                        .as("%s with %s", task, library).isNotNull();
+            }
+        }
+    }
+
+    @Test
     void theInputsAreTheSameEveryTime() {
         assertThat(Inputs.cii(LINES)).isEqualTo(Inputs.cii(LINES));
         assertThat(Inputs.hybridPdf(LINES)).isEqualTo(Inputs.hybridPdf(LINES));
