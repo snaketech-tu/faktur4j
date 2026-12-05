@@ -33,12 +33,12 @@ in CII and UBL syntax, as plain XML or as a PDF/A-3 hybrid invoice.
 | **Check** | the EN16931 business rules, the code lists and the XRechnung rules, with one finding per problem |
 | **Speak JSON** | a versioned JSON form of the invoice with a JSON Schema, for programs in any language |
 
-```mermaid
-flowchart LR
-    app["Your application"] <-->|"Java model or JSON"| f(["faktur4j<br>calculate · check · render"])
-    f <--> xml["XML<br>XRechnung, CII, UBL"]
-    f <--> pdf["Hybrid PDF<br>ZUGFeRD, Factur-X"]
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/diagram/how-it-works-dark.svg">
+    <img alt="Your application passes an invoice as a Java model or as JSON to faktur4j, which calculates, checks and renders it and writes XML (XRechnung, CII, UBL) or a hybrid PDF (ZUGFeRD, Factur-X). faktur4j reads both back as well." src="docs/diagram/how-it-works.svg" width="100%">
+  </picture>
+</p>
 
 Why faktur4j:
 
