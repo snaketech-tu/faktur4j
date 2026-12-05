@@ -138,10 +138,11 @@ Writes the JSON Schema of the invoice format.
 
 ### serve
 
-Starts the REST server, see [rest-api.md](rest-api.md).
+Starts the REST server. Its options set the address, the limits, the timeouts and a token; see [rest-api.md](rest-api.md).
 
 ```shell
 faktur4j serve --port 8080
+faktur4j serve --host 0.0.0.0 --token-file token.txt --threads 4 --queue 8
 ```
 
 ## Exit codes

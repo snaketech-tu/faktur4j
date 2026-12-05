@@ -21,6 +21,8 @@ import java.io.UnsupportedEncodingException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -29,16 +31,31 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The REST server: the commands of the tool over HTTP, for programs in any language.
  *
- * <p>It keeps no state and no data. It has no authentication of its own and is meant to run next
- * to the program that uses it, or behind a gateway. See {@code docs/rest-api.md} for the endpoints.
+ * <p>It keeps no state and no data. It protects itself without a gateway in front of it: requests
+ * have to arrive within a time limit and below a size limit, only a fixed number of requests are
+ * worked on at once and only a fixed number wait for a worker, the work on one request has a time
+ * limit, the number of open connections is limited, and callers can be asked for a token. It has no
+ * TLS. See {@code docs/rest-api.md} for the endpoints.
+ *
+ * <p>The timeouts for receiving and sending and the connection limit are settings of the HTTP server
+ * of the JDK. The JDK reads them once per process, when the first server is created; they are only
+ * set here if they are not given as system properties already.
  */
 final class Server {
 
@@ -50,28 +67,72 @@ final class Server {
     private static final Set<String> HYBRID_PROPERTIES = new HashSet<String>(Arrays.asList(
             "pdf", "invoice", "xml", "profile", "rules", "calculate", "validate", "convert", "verify", "render",
             "language", "logo"));
+    /**
+     * Threads beyond the workers and the queue that read requests, so that a full server can still
+     * answer "busy" and "health" at once.
+     */
+    private static final int SPARE_CONNECTION_THREADS = 4;
 
     private final HttpServer http;
-    private final ExecutorService executor;
-    private final int maxBody;
+    private final ThreadPoolExecutor connections;
+    private final ThreadPoolExecutor workers;
+    /** A place for each request that is worked on or waits for a worker. */
+    private final Semaphore admitted;
+    /** A place for each request that is worked on; held until its work really ends. */
+    private final Semaphore working;
+    private final ServerLimits limits;
+    private final byte[] tokenDigest;
     private final PrintStream log;
     private final CountDownLatch stopped = new CountDownLatch(1);
+    private final Map<String, Work> extraEndpoints = new ConcurrentHashMap<String, Work>();
 
     /**
      * Creates the server without starting it.
      *
      * @param address where to listen; port 0 picks a free port
-     * @param maxBody the largest request body in bytes
-     * @param threads the number of requests handled at once
+     * @param limits the limits of the server
      * @param log where unexpected failures are reported
      */
-    Server(InetSocketAddress address, int maxBody, int threads, PrintStream log) throws IOException {
-        this.maxBody = maxBody;
+    Server(InetSocketAddress address, ServerLimits limits, PrintStream log) throws IOException {
+        this.limits = limits;
         this.log = log;
+        this.tokenDigest = limits.token == null ? null : sha256(limits.token);
+        this.admitted = new Semaphore(limits.threads + limits.queue);
+        this.working = new Semaphore(limits.threads);
+        configureJdkServer(limits);
+        this.connections = pool("faktur4j-http-", limits.threads + limits.queue + SPARE_CONNECTION_THREADS);
+        this.workers = pool("faktur4j-work-", limits.threads);
         this.http = HttpServer.create(address, 0);
-        this.executor = Executors.newFixedThreadPool(threads);
-        http.setExecutor(executor);
+        http.setExecutor(connections);
         http.createContext("/", this::handle);
+    }
+
+    /**
+     * Sets the timeouts and the connection limit of the HTTP server of the JDK, where they are not
+     * given as system properties. They are in seconds; Java versions that do not know a setting
+     * ignore it ({@code jdk.httpserver.maxConnections} needs Java 21, or a recent update of 11 or 17).
+     */
+    static void configureJdkServer(ServerLimits limits) {
+        setIfAbsent("sun.net.httpserver.maxReqTime", limits.requestTimeoutSeconds);
+        setIfAbsent("sun.net.httpserver.maxRspTime", limits.responseTimeoutSeconds());
+        setIfAbsent("jdk.httpserver.maxConnections", limits.maxConnections);
+    }
+
+    private static void setIfAbsent(String name, int value) {
+        if (System.getProperty(name) == null) {
+            System.setProperty(name, Integer.toString(value));
+        }
+    }
+
+    private static ThreadPoolExecutor pool(final String prefix, int size) {
+        final AtomicInteger number = new AtomicInteger();
+        ThreadFactory threads = runnable -> {
+            Thread thread = new Thread(runnable, prefix + number.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        };
+        return new ThreadPoolExecutor(size, size, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>(),
+                threads);
     }
 
     void start() {
@@ -81,7 +142,8 @@ final class Server {
     /** Stops the server; requests in progress get up to two seconds to finish. */
     void stop() {
         http.stop(2);
-        executor.shutdownNow();
+        connections.shutdownNow();
+        workers.shutdownNow();
         stopped.countDown();
     }
 
@@ -105,6 +167,9 @@ final class Server {
             try {
                 route(exchange);
             } catch (HttpError e) {
+                if (e.retryAfterSeconds > 0) {
+                    exchange.getResponseHeaders().set("Retry-After", Integer.toString(e.retryAfterSeconds));
+                }
                 error(exchange, e.status, e.code, e.getMessage(), null);
             } catch (RulesBrokenException e) {
                 Map<String, Object> details = new LinkedHashMap<String, Object>();
@@ -133,56 +198,210 @@ final class Server {
 
     private void route(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getPath();
-        Map<String, String> query = query(exchange.getRequestURI().getRawQuery());
+        if ("/health".equals(path)) {
+            // Without a token and without a place, so that health checks work on a busy server.
+            method(exchange, "GET");
+            Map<String, Object> health = new LinkedHashMap<String, Object>();
+            health.put("status", "ok");
+            health.put("version", Cli.version());
+            respond(exchange, 200, JSON, json(health));
+            return;
+        }
+        authorize(exchange);
+        final Map<String, String> query = query(exchange.getRequestURI().getRawQuery());
         switch (path) {
-            case "/health":
-                method(exchange, "GET");
-                Map<String, Object> health = new LinkedHashMap<String, Object>();
-                health.put("status", "ok");
-                health.put("version", Cli.version());
-                respond(exchange, 200, JSON, json(health));
-                return;
             case "/v1/schema":
                 method(exchange, "GET");
                 respond(exchange, 200, JSON, InvoiceJsonSchema.toJson().getBytes(StandardCharsets.UTF_8));
                 return;
             case "/v1/invoice/xml":
                 method(exchange, "POST");
-                respond(exchange, 200, XML, Documents.xml(prepared(body(exchange), query), query.get("syntax")));
+                process(exchange, XML, body -> Documents.xml(prepared(body, query), query.get("syntax")));
                 return;
             case "/v1/invoice/json":
                 method(exchange, "POST");
-                respond(exchange, 200, JSON, InvoiceJsonWriter.create()
-                        .toBytes(Documents.prepare(Documents.read(body(exchange)), flag(query, "calculate", false),
-                                false, null)));
+                process(exchange, JSON, body -> InvoiceJsonWriter.create()
+                        .toBytes(Documents.prepare(Documents.read(body), flag(query, "calculate", false), false,
+                                null)));
                 return;
             case "/v1/invoice/render":
                 method(exchange, "POST");
-                respond(exchange, 200, PDF, Documents.render(Documents.prepare(Documents.read(body(exchange)),
+                process(exchange, PDF, body -> Documents.render(Documents.prepare(Documents.read(body),
                         flag(query, "calculate", false), false, null), query.get("language"), null));
                 return;
             case "/v1/invoice/validate":
                 method(exchange, "POST");
-                Invoice invoice = Documents.prepare(Documents.read(body(exchange)), flag(query, "calculate", false),
-                        false, null);
-                respond(exchange, 200, JSON, ValidationResultJson.toJson(Documents.check(invoice, query.get("rules")))
-                        .getBytes(StandardCharsets.UTF_8));
+                process(exchange, JSON, body -> {
+                    Invoice invoice = Documents.prepare(Documents.read(body), flag(query, "calculate", false),
+                            false, null);
+                    return ValidationResultJson.toJson(Documents.check(invoice, query.get("rules")))
+                            .getBytes(StandardCharsets.UTF_8);
+                });
                 return;
             case "/v1/invoice/pdf":
                 method(exchange, "POST");
-                respond(exchange, 200, PDF, hybrid(body(exchange)));
+                process(exchange, PDF, Server::hybrid);
                 return;
             case "/v1/pdf/verify":
                 method(exchange, "POST");
-                PdfAReport report = PdfAValidator.create().validate(body(exchange));
-                Map<String, Object> result = new LinkedHashMap<String, Object>();
-                result.put("compliant", report.isCompliant());
-                result.put("flavour", report.flavour());
-                result.put("failures", new ArrayList<Object>(report.failures()));
-                respond(exchange, 200, JSON, json(result));
+                process(exchange, JSON, body -> {
+                    PdfAReport report = PdfAValidator.create().validate(body);
+                    Map<String, Object> result = new LinkedHashMap<String, Object>();
+                    result.put("compliant", report.isCompliant());
+                    result.put("flavour", report.flavour());
+                    result.put("failures", new ArrayList<Object>(report.failures()));
+                    return json(result);
+                });
                 return;
             default:
-                throw new HttpError(404, "not-found", "There is no " + path + ".");
+                Work extra = extraEndpoints.get(path);
+                if (extra == null) {
+                    throw new HttpError(404, "not-found", "There is no " + path + ".");
+                }
+                method(exchange, "POST");
+                process(exchange, "application/octet-stream", extra);
+        }
+    }
+
+    /** Adds an endpoint that takes a POST and answers with what the work returns; for tests of the limits. */
+    void addEndpoint(String path, Work work) {
+        extraEndpoints.put(path, work);
+    }
+
+    // ---- limits ----
+
+    /** The work on the body of one request. */
+    interface Work {
+        byte[] run(byte[] body);
+    }
+
+    /**
+     * Reads the body and has a worker do the work, within the limits: a request that finds the queue
+     * full, or no worker within the request timeout, is answered "busy"; work that takes longer than
+     * the processing timeout is answered "timeout".
+     */
+    private void process(HttpExchange exchange, String type, Work work) throws IOException {
+        if (!admitted.tryAcquire()) {
+            throw busy();
+        }
+        try {
+            byte[] body = body(exchange);
+            if (!working.tryAcquire(limits.requestTimeoutSeconds, TimeUnit.SECONDS)) {
+                throw busy();
+            }
+            Job job = new Job(work, body);
+            try {
+                workers.execute(job);
+            } catch (RejectedExecutionException e) {
+                working.release();
+                throw new HttpError(503, "busy", "The server is stopping.");
+            }
+            respond(exchange, 200, type, job.await(limits.processingTimeoutSeconds));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new HttpError(503, "busy", "The server is stopping.");
+        } finally {
+            admitted.release();
+        }
+    }
+
+    private static HttpError busy() {
+        HttpError error = new HttpError(503, "busy", "The server is busy. Try again shortly.");
+        error.retryAfterSeconds = 1;
+        return error;
+    }
+
+    /**
+     * The work on one request, run by a worker. Its place among the workers is given back when the
+     * work really ends, even if nobody waits for the answer any more, so that work that runs too long
+     * keeps counting against the limit.
+     */
+    private final class Job implements Runnable {
+
+        private final Work work;
+        private final byte[] body;
+        private final CompletableFuture<byte[]> result = new CompletableFuture<byte[]>();
+        private Thread thread;
+        private boolean abandoned;
+
+        Job(Work work, byte[] body) {
+            this.work = work;
+            this.body = body;
+        }
+
+        @Override
+        public void run() {
+            synchronized (this) {
+                if (abandoned) {
+                    working.release();
+                    return;
+                }
+                thread = Thread.currentThread();
+            }
+            try {
+                result.complete(work.run(body));
+            } catch (Throwable e) {
+                result.completeExceptionally(e);
+            } finally {
+                synchronized (this) {
+                    thread = null;
+                    // An interrupt meant for this work must not reach the next one.
+                    Thread.interrupted();
+                }
+                working.release();
+            }
+        }
+
+        byte[] await(int seconds) throws InterruptedException {
+            try {
+                return result.get(seconds, TimeUnit.SECONDS);
+            } catch (TimeoutException e) {
+                abandon();
+                log.println("A request ran longer than " + seconds + " seconds and was answered with 503; its "
+                        + "worker stays busy until the work ends.");
+                throw new HttpError(503, "timeout", "The request took longer than " + seconds + " seconds.");
+            } catch (ExecutionException e) {
+                Throwable cause = e.getCause();
+                if (cause instanceof RuntimeException) {
+                    throw (RuntimeException) cause;
+                }
+                throw new IllegalStateException(cause);
+            } catch (InterruptedException e) {
+                abandon();
+                throw e;
+            }
+        }
+
+        private synchronized void abandon() {
+            abandoned = true;
+            if (thread != null) {
+                thread.interrupt();
+            }
+        }
+    }
+
+    /** Refuses the request unless it carries the token, if the server has one. */
+    private void authorize(HttpExchange exchange) {
+        if (tokenDigest == null) {
+            return;
+        }
+        String header = exchange.getRequestHeaders().getFirst("Authorization");
+        String prefix = "Bearer ";
+        boolean valid = header != null && header.regionMatches(true, 0, prefix, 0, prefix.length())
+                // Comparing digests takes the same time for every token, whatever its length.
+                && MessageDigest.isEqual(tokenDigest, sha256(header.substring(prefix.length()).trim()));
+        if (!valid) {
+            exchange.getResponseHeaders().set("WWW-Authenticate", "Bearer");
+            throw new HttpError(401, "unauthorized", "Send the token of the server as 'Authorization: Bearer "
+                    + "<token>'.");
+        }
+    }
+
+    private static byte[] sha256(String text) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Every Java has SHA-256.", e);
         }
     }
 
@@ -253,13 +472,23 @@ final class Server {
     }
 
     private byte[] body(HttpExchange exchange) throws IOException {
+        int maxBody = limits.maxBody;
+        String length = exchange.getRequestHeaders().getFirst("Content-Length");
+        if (length != null) {
+            try {
+                if (Long.parseLong(length.trim()) > maxBody) {
+                    throw tooLarge();
+                }
+            } catch (NumberFormatException e) {
+                throw new HttpError(400, "bad-request", "The Content-Length is not a number.");
+            }
+        }
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];
         try (InputStream in = exchange.getRequestBody()) {
             for (int n = in.read(chunk); n >= 0; n = in.read(chunk)) {
                 if (buffer.size() + n > maxBody) {
-                    throw new HttpError(413, "too-large", "The body is larger than " + maxBody / (1024 * 1024)
-                            + " MB.");
+                    throw tooLarge();
                 }
                 buffer.write(chunk, 0, n);
             }
@@ -268,6 +497,11 @@ final class Server {
             throw new HttpError(400, "bad-request", "The request has no body.");
         }
         return buffer.toByteArray();
+    }
+
+    private HttpError tooLarge() {
+        return new HttpError(413, "too-large", "The body is larger than " + limits.maxBody / (1024 * 1024)
+                + " MB.");
     }
 
     private static Map<String, String> query(String raw) {
@@ -362,6 +596,7 @@ final class Server {
 
         private final int status;
         private final String code;
+        private int retryAfterSeconds;
 
         HttpError(int status, String code, String message) {
             super(message);

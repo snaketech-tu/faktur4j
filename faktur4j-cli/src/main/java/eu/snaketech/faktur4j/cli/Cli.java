@@ -27,6 +27,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /** The commands of the tool. Reads files or standard input and writes files or standard output. */
@@ -82,7 +83,16 @@ final class Cli {
             "      --host <address>       The address to listen on (default: 127.0.0.1).",
             "      --port <number>        The port (default: 8080).",
             "      --max-body-mb <n>      The largest request body in MB (default: 32).",
-            "      --threads <n>          The number of requests handled at once (default: 8).",
+            "      --threads <n>          The number of requests worked on at once (default: 8).",
+            "      --queue <n>            The number of requests that may wait for a worker; more",
+            "                             are answered 503 (default: 16).",
+            "      --request-timeout <s>  Seconds for a request to arrive, and again for a free",
+            "                             worker and for the answer to leave (default: 30).",
+            "      --processing-timeout <s>  Seconds for the work on one request (default: 180).",
+            "      --max-connections <n>  The most open connections (default: 256, Java 21).",
+            "      --token-file <file>    Ask callers for the token in this file, as",
+            "                             'Authorization: Bearer <token>'. The environment",
+            "                             variable FAKTUR4J_TOKEN does the same.",
             "  version                    Print the version.",
             "  help                       Print this help.",
             "",
@@ -93,14 +103,23 @@ final class Cli {
             "Exit codes: 0 success, 1 rules broken, 2 wrong usage, 3 input cannot be processed.",
             "");
 
+    /** The environment variable with the token of the REST server. */
+    static final String TOKEN_VARIABLE = "FAKTUR4J_TOKEN";
+
     private final InputStream in;
     private final PrintStream out;
     private final PrintStream err;
+    private final Map<String, String> environment;
 
     Cli(InputStream in, PrintStream out, PrintStream err) {
+        this(in, out, err, System.getenv());
+    }
+
+    Cli(InputStream in, PrintStream out, PrintStream err, Map<String, String> environment) {
         this.in = in;
         this.out = out;
         this.err = err;
+        this.environment = environment;
     }
 
     /** Runs a command and returns the exit code. Never throws. */
@@ -296,22 +315,54 @@ final class Cli {
     }
 
     private int serve(List<String> rest) {
-        Arguments arguments = arguments(rest, 0, set("--host", "--port", "--max-body-mb", "--threads"), set());
+        Arguments arguments = arguments(rest, 0, set("--host", "--port", "--max-body-mb", "--threads", "--queue",
+                "--request-timeout", "--processing-timeout", "--max-connections", "--token-file"), set());
         int port = number(arguments, "--port", 8080, 0, 65535);
-        int megabytes = number(arguments, "--max-body-mb", 32, 1, 1024);
-        int threads = number(arguments, "--threads", 8, 1, 1024);
+        String host = arguments.value("--host", "127.0.0.1");
+        ServerLimits defaults = ServerLimits.defaults();
+        ServerLimits limits = defaults
+                .withMaxBody(number(arguments, "--max-body-mb", defaults.maxBody / (1024 * 1024), 1, 1024) * 1024
+                        * 1024)
+                .withWorkers(number(arguments, "--threads", defaults.threads, 1, 1024),
+                        number(arguments, "--queue", defaults.queue, 0, 10000))
+                .withTimeouts(number(arguments, "--request-timeout", defaults.requestTimeoutSeconds, 1, 3600),
+                        number(arguments, "--processing-timeout", defaults.processingTimeoutSeconds, 1, 86400))
+                .withMaxConnections(number(arguments, "--max-connections", defaults.maxConnections, 1, 100000))
+                .withToken(token(arguments.value("--token-file")));
         Server server;
         try {
-            server = new Server(new InetSocketAddress(arguments.value("--host", "127.0.0.1"), port),
-                    megabytes * 1024 * 1024, threads, err);
+            server = new Server(new InetSocketAddress(host, port), limits, err);
         } catch (IOException e) {
             throw new UncheckedIOException("The server cannot listen on port " + port + ": " + e.getMessage(), e);
         }
         server.start();
         err.println("faktur4j " + version() + " is listening on " + server.address() + ".");
+        if (limits.token == null && !server.address().getAddress().isLoopbackAddress()) {
+            err.println("Warning: the server takes requests from other machines without a token. Set one with "
+                    + "--token-file or FAKTUR4J_TOKEN unless only trusted programs can reach it.");
+        }
         Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "faktur4j-shutdown"));
         server.awaitStop();
         return OK;
+    }
+
+    /** The token of the server: from the file if one is named, else from the environment, else none. */
+    private String token(String file) {
+        String token;
+        if (file != null) {
+            token = new String(read(file), StandardCharsets.UTF_8);
+        } else {
+            token = environment.get(TOKEN_VARIABLE);
+            if (token == null) {
+                return null;
+            }
+        }
+        token = token.trim();
+        if (token.length() < 16 || token.matches(".*\\s.*")) {
+            throw new UsageException("The token needs at least 16 characters and no spaces"
+                    + (file != null ? " (in " + file + ")." : " (in " + TOKEN_VARIABLE + ")."));
+        }
+        return token;
     }
 
     private static int number(Arguments arguments, String name, int fallback, int min, int max) {
