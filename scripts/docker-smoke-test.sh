@@ -9,8 +9,11 @@ cd "$(git rev-parse --show-toplevel)"
 IMAGE="${IMAGE:-faktur4j:smoke-test}"
 PORT="${PORT:-18080}"
 
-"${GRADLE:-./gradlew}" -q :faktur4j-cli:installDist
-docker build -q -t "$IMAGE" . > /dev/null
+# CI builds the image beforehand with the layer cache of GitHub Actions and sets SKIP_BUILD=true.
+if [ "${SKIP_BUILD:-false}" != true ]; then
+  "${GRADLE:-./gradlew}" -q :faktur4j-cli:installDist
+  docker build -q -t "$IMAGE" . > /dev/null
+fi
 
 work=$(mktemp -d)
 container=""
