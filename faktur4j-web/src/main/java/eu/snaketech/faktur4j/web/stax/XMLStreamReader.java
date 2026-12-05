@@ -56,6 +56,14 @@ public interface XMLStreamReader {
     String getAttributeLocalName(int index);
 
     /**
+     * Returns the namespace URI of an attribute.
+     *
+     * @param index the position of the attribute
+     * @return the namespace URI, or {@code null} if the attribute has none
+     */
+    String getAttributeNamespace(int index);
+
+    /**
      * Returns the value of an attribute.
      *
      * @param index the position of the attribute

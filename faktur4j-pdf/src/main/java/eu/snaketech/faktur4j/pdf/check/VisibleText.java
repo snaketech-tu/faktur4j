@@ -11,7 +11,7 @@ import java.util.List;
  */
 final class VisibleText {
 
-    /** Lower case, every run of white space turned into one space. */
+    /** Lower case without accents, every run of white space turned into one space. */
     private final String spaced;
 
     /** As {@link #spaced}, with the spaces next to a decimal or grouping mark between digits removed. */
@@ -130,7 +130,10 @@ final class VisibleText {
         return Character.isLetterOrDigit(c);
     }
 
-    /** Lower case, with every kind of white space collapsed to one ordinary space. */
+    /**
+     * Lower case, without accents and ligatures, with every kind of white space collapsed to one
+     * ordinary space.
+     */
     static String spaced(String text) {
         StringBuilder out = new StringBuilder(text.length());
         boolean space = false;
@@ -138,15 +141,54 @@ final class VisibleText {
             char c = text.charAt(i);
             if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {
                 space = out.length() > 0;
+            } else if (c >= '\u0300' && c <= '\u036f') {
+                // A combining accent, as some extractors give "u" and "\u0308" for "ü": dropped, as
+                // are the accents of letters below, so both spellings compare equal.
+                continue;
             } else {
                 if (space) {
                     out.append(' ');
                     space = false;
                 }
-                out.append(Character.toLowerCase(c));
+                fold(Character.toLowerCase(c), out);
             }
         }
         return out.toString();
+    }
+
+    private static final String ACCENTED = "àáâãäåāăąçćĉċčďđèéêëēĕėęěĝğġģĥħìíîïĩīĭįıĵķĺļľŀłñńņňòóôõöøōŏőŕŗřśŝşšţťŧùúûüũūŭůűųŵýÿŷźżž";
+    private static final String PLAIN = "aaaaaaaaacccccddeeeeeeeeegggghhiiiiiiiiijklllllnnnnooooooooorrrsssstttuuuuuuuuuuwyyyzzz";
+
+    /** Writes a lower case character without its accent; typographic ligatures are written out. */
+    private static void fold(char c, StringBuilder out) {
+        int accented = ACCENTED.indexOf(c);
+        if (accented >= 0) {
+            out.append(PLAIN.charAt(accented));
+            return;
+        }
+        switch (c) {
+            case '\ufb00':
+                out.append("ff");
+                break;
+            case '\ufb01':
+                out.append("fi");
+                break;
+            case '\ufb02':
+                out.append("fl");
+                break;
+            case '\ufb03':
+                out.append("ffi");
+                break;
+            case '\ufb04':
+                out.append("ffl");
+                break;
+            case '\ufb05':
+            case '\ufb06':
+                out.append("st");
+                break;
+            default:
+                out.append(c);
+        }
     }
 
     /** Removes the spaces in "1.234 ,56" or "05. 12. 2026" that some extractors insert. */

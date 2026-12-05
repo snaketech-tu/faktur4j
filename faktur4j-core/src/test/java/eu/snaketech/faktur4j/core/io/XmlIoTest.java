@@ -32,6 +32,19 @@ class XmlIoTest {
     }
 
     @Test
+    void attributesInNamespacesAreToldApart() {
+        String xml = "<d xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" a:part=\"3\" b:part=\"1\" plain=\"x\"/>";
+        XmlElement root = XmlIo.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(root.attributeIn("urn:a", "part")).isEqualTo("3");
+        assertThat(root.attributeIn("urn:b", "part")).isEqualTo("1");
+        assertThat(root.attributeIn("urn:c", "part")).isNull();
+        assertThat(root.attributeIn("urn:a", "plain")).isNull();
+        assertThat(root.attribute("plain")).isEqualTo("x");
+        assertThat(XmlElement.of("e").attributeIn("urn:a", "part")).isNull();
+    }
+
+    @Test
     void writesIndentedAndCompact() {
         XmlElement root = XmlElement.of("a");
         root.add("b", "1").attribute("x", "y");

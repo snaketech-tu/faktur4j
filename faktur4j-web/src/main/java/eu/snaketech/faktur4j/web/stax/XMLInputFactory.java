@@ -94,7 +94,8 @@ public final class XMLInputFactory {
 
     /**
      * Parses with the browser and returns the events, each field followed by U+0000: {@code S}
-     * prefix, local name, namespace, attribute count, then local name and value of each attribute;
+     * prefix, local name, namespace, attribute count, then local name, namespace and value of each
+     * attribute;
      * {@code C} text; {@code X} for an end; {@code D} for a document type declaration. A document
      * that is not well-formed gives {@code E} and the message.
      */
@@ -112,10 +113,10 @@ public final class XMLInputFactory {
             + "      var attributes = [];"
             + "      for (var j = 0; j < child.attributes.length; j++) {"
             + "        var a = child.attributes[j];"
-            + "        if (a.namespaceURI !== 'http://www.w3.org/2000/xmlns/') { attributes.push(a.localName, a.value); }"
+            + "        if (a.namespaceURI !== 'http://www.w3.org/2000/xmlns/') { attributes.push(a.localName, a.namespaceURI || '', a.value); }"
             + "      }"
             + "      out.push('S', child.prefix || '', child.localName, child.namespaceURI || '',"
-            + "          String(attributes.length / 2));"
+            + "          String(attributes.length / 3));"
             + "      for (var k = 0; k < attributes.length; k++) { out.push(attributes[k]); }"
             + "      walk(child);"
             + "      out.push('X');"

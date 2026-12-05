@@ -23,6 +23,8 @@ public final class XmlElement {
     private final String localName;
     private final String namespace;
     private Map<String, String> attributes;
+    /** The attributes read with a namespace, keyed by namespace URI and local name. */
+    private Map<String, String> namespacedAttributes;
     private List<XmlElement> children;
     private String text;
     private boolean kept;
@@ -188,6 +190,32 @@ public final class XmlElement {
      */
     public String attribute(String attributeName) {
         return attributes == null ? null : attributes.get(attributeName);
+    }
+
+    /**
+     * Returns the value of an attribute in a namespace, as read from a document. Unlike
+     * {@link #attribute(String)}, this tells apart attributes with the same local name in different
+     * namespaces, such as {@code pdfaid:part} and {@code pdfuaid:part}.
+     *
+     * @param attributeNamespace the namespace URI of the attribute
+     * @param attributeLocalName the name of the attribute without a prefix
+     * @return the value, or {@code null} if the element was not read with that attribute
+     */
+    public String attributeIn(String attributeNamespace, String attributeLocalName) {
+        return namespacedAttributes == null ? null
+                : namespacedAttributes.get(key(attributeNamespace, attributeLocalName));
+    }
+
+    /** Records an attribute in a namespace; called by the reader, not written. */
+    void namespacedAttribute(String attributeNamespace, String attributeLocalName, String value) {
+        if (namespacedAttributes == null) {
+            namespacedAttributes = new LinkedHashMap<>();
+        }
+        namespacedAttributes.put(key(attributeNamespace, attributeLocalName), value);
+    }
+
+    private static String key(String attributeNamespace, String attributeLocalName) {
+        return attributeNamespace + '\u0000' + attributeLocalName;
     }
 
     /**

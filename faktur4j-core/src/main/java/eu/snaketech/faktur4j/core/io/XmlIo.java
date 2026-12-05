@@ -150,6 +150,11 @@ public final class XmlIo {
         XmlElement element = XmlElement.of(name, namespace == null || namespace.isEmpty() ? null : namespace);
         for (int i = 0; i < reader.getAttributeCount(); i++) {
             element.attribute(reader.getAttributeLocalName(i), reader.getAttributeValue(i));
+            String attributeNamespace = reader.getAttributeNamespace(i);
+            if (attributeNamespace != null && !attributeNamespace.isEmpty()) {
+                element.namespacedAttribute(attributeNamespace, reader.getAttributeLocalName(i),
+                        reader.getAttributeValue(i));
+            }
         }
         return element;
     }

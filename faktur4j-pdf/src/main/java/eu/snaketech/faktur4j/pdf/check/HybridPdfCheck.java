@@ -272,15 +272,21 @@ public final class HybridPdfCheck {
             }
         }
         if ("Description".equals(name)) {
-            for (Map.Entry<String, String> attribute : element.attributes().entrySet()) {
-                String key = attribute.getKey();
-                if ("part".equals(key) || PROPERTIES.contains(key)) {
-                    found.putIfAbsent(key, attribute.getValue().trim());
+            putIfPresent(found, "part", element.attributeIn(PDFA_ID, "part"));
+            for (String namespace : INVOICE_NAMESPACES) {
+                for (String property : PROPERTIES) {
+                    putIfPresent(found, property, element.attributeIn(namespace, property));
                 }
             }
         }
         for (XmlElement child : element.children()) {
             collect(child, found);
+        }
+    }
+
+    private static void putIfPresent(Map<String, String> found, String key, String value) {
+        if (value != null) {
+            found.putIfAbsent(key, value.trim());
         }
     }
 

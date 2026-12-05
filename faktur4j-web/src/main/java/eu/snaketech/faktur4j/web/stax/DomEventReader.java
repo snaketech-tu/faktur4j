@@ -30,7 +30,7 @@ final class DomEventReader implements XMLStreamReader {
                 localName = fields[position++];
                 namespace = fields[position++];
                 int count = Integer.parseInt(fields[position++]);
-                attributes = new String[count * 2];
+                attributes = new String[count * 3];
                 for (int i = 0; i < attributes.length; i++) {
                     attributes[i] = fields[position++];
                 }
@@ -69,17 +69,22 @@ final class DomEventReader implements XMLStreamReader {
 
     @Override
     public int getAttributeCount() {
-        return attributes.length / 2;
+        return attributes.length / 3;
     }
 
     @Override
     public String getAttributeLocalName(int index) {
-        return attributes[index * 2];
+        return attributes[index * 3];
+    }
+
+    @Override
+    public String getAttributeNamespace(int index) {
+        return attributes[index * 3 + 1].isEmpty() ? null : attributes[index * 3 + 1];
     }
 
     @Override
     public String getAttributeValue(int index) {
-        return attributes[index * 2 + 1];
+        return attributes[index * 3 + 2];
     }
 
     @Override

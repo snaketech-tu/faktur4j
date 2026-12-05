@@ -155,11 +155,33 @@ final class Forms {
                 forms.add(name + " " + d + ", " + yyyy);
                 forms.add(name + " " + d + " " + yyyy);
             }
+            String ordinal = day + ordinalSuffix(date.getDayOfMonth());
+            forms.add(ordinal + " " + name + " " + yyyy);
+            forms.add(ordinal + " of " + name + " " + yyyy);
+            forms.add(name + " " + ordinal + ", " + yyyy);
+            forms.add(name + " " + ordinal + " " + yyyy);
             if (date.getDayOfMonth() == 1) {
                 forms.add("1er " + name + " " + yyyy);
             }
         }
         return new ArrayList<>(forms);
+    }
+
+    /** The English ordinal suffix: 1st, 2nd, 3rd, 4th, 11th, 21st. */
+    private static String ordinalSuffix(int day) {
+        if (day >= 11 && day <= 13) {
+            return "th";
+        }
+        switch (day % 10) {
+            case 1:
+                return "st";
+            case 2:
+                return "nd";
+            case 3:
+                return "rd";
+            default:
+                return "th";
+        }
     }
 
     private static String twoDigits(int value) {

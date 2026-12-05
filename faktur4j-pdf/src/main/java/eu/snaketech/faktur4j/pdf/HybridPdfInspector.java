@@ -78,8 +78,8 @@ public final class HybridPdfInspector {
     }
 
     /**
-     * Returns the name of a file: the first of its names in the name tree, {@code /UF} and
-     * {@code /F} that is the name of an invoice, or else {@code /UF}, {@code /F} or the key.
+     * Returns the name of a file: the first of {@code /UF}, {@code /F} and its key in the name tree
+     * that is the name of an invoice, or else the first of them that is set.
      */
     private static String name(String key, PDComplexFileSpecification spec) {
         String[] names = {spec.getFileUnicode(), spec.getFile(), key};

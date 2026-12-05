@@ -139,7 +139,8 @@ public final class VisibleContentCheck {
         if (breakdowns.size() > 1) {
             for (int i = 0; i < breakdowns.size(); i++) {
                 VatBreakdown breakdown = breakdowns.get(i);
-                String rate = breakdown.rate() == null ? "" : " for the rate " + breakdown.rate().toPlainString() + " %";
+                String rate = breakdown.rate() == null ? "" : " for the rate "
+                        + breakdown.rate().toPlainString() + " %";
                 amount(text, breakdown.taxAmount(), "VIS-12", Severity.WARNING, "BG-23[" + (i + 1) + "]/BT-117",
                         "VAT amount" + rate, issues);
             }

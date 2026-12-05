@@ -167,6 +167,28 @@ class VisibleContentCheckTest {
     }
 
     @Test
+    void englishOrdinalDatesAreFound() {
+        assertThat(VisibleText.of("Date: 22nd March 2027").containsNumber(Forms.date(LocalDate.of(2027, 3, 22))))
+                .isTrue();
+        assertThat(VisibleText.of("December 1st, 2026").containsNumber(Forms.date(LocalDate.of(2026, 12, 1))))
+                .isTrue();
+        assertThat(VisibleText.of("the 11th of May 2027").containsNumber(Forms.date(LocalDate.of(2027, 5, 11))))
+                .isTrue();
+        assertThat(VisibleText.of("December 21st, 2026").containsNumber(Forms.date(LocalDate.of(2026, 12, 1))))
+                .isFalse();
+    }
+
+    @Test
+    void accentsAndLigaturesDoNotMatter() {
+        // "u" followed by a combining diaeresis, and the ligature fi, as some extractors give them.
+        VisibleText text = VisibleText.of("Mu\u0308ller Pro\ufb01 Bu\u0308robedarf, Société Générale");
+        assertThat(text.containsLetters("Müller Profi Bürobedarf")).isTrue();
+        assertThat(text.containsLetters("Societe Generale")).isTrue();
+        assertThat(text.containsToken("société")).isTrue();
+        assertThat(text.containsLetters("Möller")).isFalse();
+    }
+
+    @Test
     void namesIgnoreCaseSpacingAndPunctuation() {
         VisibleText text = VisibleText.of("MUSTER-\nLIEFERANT  GmbH & Co.KG");
         assertThat(text.containsLetters("Muster Lieferant GmbH & Co. KG")).isTrue();

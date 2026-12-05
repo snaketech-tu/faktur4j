@@ -151,7 +151,9 @@ class HybridPdfCheckTest {
     @Test
     void propertiesWrittenAsAttributesAndOldSpellingsCount() {
         String xmp = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
-                + "<rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" pdfaid:part=\"3\""
+                + "<rdf:Description rdf:about=\"\" xmlns:pdfuaid=\"http://www.aiim.org/pdfua/ns/id/\" pdfuaid:part=\"1\""
+                + " xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" pdfaid:part=\"3\" pdfaid:conformance=\"B\""
+                + " xmlns:other=\"urn:other\" other:DocumentType=\"ORDER\""
                 + " xmlns:zf=\"urn:zugferd:pdfa:CrossIndustryDocument:invoice:2p0#\" zf:DocumentFileName=\"zugferd-invoice.xml\""
                 + " zf:DocumentType=\"INVOICE\" zf:Version=\"2p0\" zf:ConformanceLevel=\"x-rechnung\"/>"
                 + "</rdf:RDF></x:xmpmeta>";
