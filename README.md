@@ -31,7 +31,7 @@ in CII and UBL syntax, as plain XML or as a PDF/A-3 hybrid invoice.
 | **Embed** | the XML in a PDF/A file, which gives a ZUGFeRD or Factur-X hybrid invoice, and extract it again |
 | **Calculate** | line amounts, the VAT breakdown and the totals |
 | **Check** | the EN16931 business rules, the code lists and the XRechnung rules, with one finding per problem; for a hybrid PDF also the embedding and whether the visible PDF shows the same invoice as the XML |
-| **Check in the browser** | ZUGFeRD and Factur-X PDFs on a static web page that sends nothing anywhere, see [the browser checker](docs/browser-checker.md) |
+| **Check in the browser** | ZUGFeRD and Factur-X PDFs on a static web page that sends nothing anywhere: [check.snaketech.eu](https://check.snaketech.eu/), or on your own server, see [the browser checker](docs/browser-checker.md) |
 | **Speak JSON** | a versioned JSON form of the invoice with a JSON Schema, for programs in any language |
 
 <p align="center">
