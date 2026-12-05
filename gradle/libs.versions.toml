@@ -9,6 +9,7 @@ verapdf = "1.30.4"
 kosit-validator = "1.5.0"
 # Runs the official Factur-X Schematron in the tests of faktur4j-cii; 13.x needs Java 17.
 saxon = "12.10"
+teavm = "0.17.1"
 
 [libraries]
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
@@ -19,3 +20,8 @@ pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
 verapdf-validation = { module = "org.verapdf:validation-model", version.ref = "verapdf" }
 kosit-validator = { module = "de.kosit:validationtool", version.ref = "kosit-validator" }
 saxon-he = { module = "net.sf.saxon:Saxon-HE", version.ref = "saxon" }
+teavm-extension-apis = { module = "org.teavm:teavm-extension-apis", version.ref = "teavm" }
+teavm-extension-spi = { module = "org.teavm:teavm-extension-spi", version.ref = "teavm" }
+
+[plugins]
+teavm = { id = "org.teavm", version.ref = "teavm" }

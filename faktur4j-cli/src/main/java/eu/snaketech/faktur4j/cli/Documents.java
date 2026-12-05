@@ -9,18 +9,24 @@ import eu.snaketech.faktur4j.core.io.XmlIo;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.rules.BusinessRules;
+import eu.snaketech.faktur4j.core.rules.Issue;
 import eu.snaketech.faktur4j.core.rules.ValidationResult;
 import eu.snaketech.faktur4j.json.InvoiceJsonReader;
+import eu.snaketech.faktur4j.pdf.HybridPdfInspector;
 import eu.snaketech.faktur4j.pdf.HybridPdfReader;
 import eu.snaketech.faktur4j.pdf.HybridPdfWriter;
 import eu.snaketech.faktur4j.pdf.HybridProfile;
 import eu.snaketech.faktur4j.pdf.NotPdfAException;
+import eu.snaketech.faktur4j.pdf.check.HybridPdfCheck;
+import eu.snaketech.faktur4j.pdf.check.HybridPdfReport;
 import eu.snaketech.faktur4j.pdf.render.InvoiceRenderer;
 import eu.snaketech.faktur4j.ubl.UblReader;
 import eu.snaketech.faktur4j.ubl.UblWriter;
 import eu.snaketech.faktur4j.verapdf.PdfAReport;
 import eu.snaketech.faktur4j.verapdf.PdfAValidator;
 import java.io.ByteArrayInputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /** What the command line tool and the server do with documents, in one place for both. */
@@ -109,15 +115,46 @@ final class Documents {
      *        {@code null} for the rules that the specification identifier of the invoice names
      */
     static ValidationResult check(Invoice invoice, String rules) {
+        Profile profile = rulesProfile(rules);
+        return profile == null ? BusinessRules.matching(invoice).check(invoice)
+                : BusinessRules.forProfile(profile).check(invoice);
+    }
+
+    /** Returns the profile whose rules are asked for, {@code null} for auto, or refuses an unknown name. */
+    private static Profile rulesProfile(String rules) {
         if (rules == null || "auto".equalsIgnoreCase(rules.trim())) {
-            return BusinessRules.matching(invoice).check(invoice);
+            return null;
         }
         Profile profile = findProfile(rules);
         if (profile == null) {
             throw new UsageException("Unknown rules '" + rules
                     + "': use auto, minimum, basic-wl, basic, en16931, extended or xrechnung.");
         }
-        return BusinessRules.forProfile(profile).check(invoice);
+        return profile;
+    }
+
+    /**
+     * Checks the business rules of an invoice. A hybrid PDF is checked as a whole: how the XML is
+     * embedded, its business rules, and whether the visible PDF shows the same invoice.
+     *
+     * @param calculate whether to calculate before checking; a hybrid PDF is then only checked
+     *        for its business rules, because the visible PDF shows the invoice before the calculation
+     * @param rules as for {@link #check(Invoice, String)}
+     */
+    static ValidationResult validate(byte[] data, boolean calculate, String rules) {
+        if (calculate || kind(data) != Kind.PDF) {
+            return check(prepare(read(data), calculate, false, null), rules);
+        }
+        Profile profile = rulesProfile(rules);
+        HybridPdfReport report = HybridPdfCheck.create(root -> CiiReader.create().read(root))
+                .check(HybridPdfInspector.create().inspect(data));
+        if (report.invoice() == null || profile == null) {
+            return ValidationResult.of(report.issues());
+        }
+        List<Issue> issues = new ArrayList<>(report.embedding().issues());
+        issues.addAll(BusinessRules.forProfile(profile).check(report.invoice()).issues());
+        issues.addAll(report.visibleContent().issues());
+        return ValidationResult.of(issues);
     }
 
     /**

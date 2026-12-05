@@ -75,6 +75,9 @@ final class Cli {
             "      --calculate            Calculate first.",
             "  validate <file>            Check the business rules of an invoice (JSON, CII or UBL",
             "                             XML, or hybrid PDF). Exit code 1 if it breaks rules.",
+            "                             A hybrid PDF is also checked for the way the XML is",
+            "                             embedded, and the visible PDF must show the same invoice",
+            "                             number, dates, parties, totals and IBAN as the XML.",
             "      --rules <name>         As for create.",
             "      --calculate            Calculate before checking.",
             "      --json                 Print the result as JSON.",
@@ -277,9 +280,8 @@ final class Cli {
 
     private int validate(List<String> rest) {
         Arguments arguments = arguments(rest, 1, set("--output", "--rules"), set("--calculate", "--json"));
-        Invoice invoice = Documents.prepare(Documents.read(read(arguments.positional().get(0))),
-                arguments.flag("--calculate"), false, null);
-        ValidationResult result = Documents.check(invoice, arguments.value("--rules"));
+        ValidationResult result = Documents.validate(read(arguments.positional().get(0)),
+                arguments.flag("--calculate"), arguments.value("--rules"));
         if (arguments.flag("--json")) {
             write(arguments, (ValidationResultJson.toJson(result) + "\n").getBytes(StandardCharsets.UTF_8));
         } else {

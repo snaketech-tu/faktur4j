@@ -14,6 +14,7 @@ dependencies {
     testFixturesImplementation(libs.pdfbox)
     testImplementation(libs.pdfbox)
     testImplementation(project(":faktur4j-cii"))
+    testImplementation(project(":faktur4j-ubl"))
     testImplementation(project(":faktur4j-verapdf"))
     testImplementation(testFixtures(project(":faktur4j-core")))
 }

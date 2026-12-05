@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Nothing may leave the browser: no requests to other hosts, no forms, no frames. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>faktur4j checker: ZUGFeRD and Factur-X</title>
+<link rel="icon" href="faktur4j-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <img src="faktur4j-icon.svg" alt="" width="40" height="40">
+  <div>
+    <h1>faktur4j checker</h1>
+    <p data-text="subtitle">Checks ZUGFeRD and Factur-X invoices in your browser.</p>
+  </div>
+  <button type="button" id="language" aria-label="Sprache / language">DE</button>
+</header>
+
+<main>
+  <section class="privacy">
+    <strong data-text="privacy-title">Your invoice stays on this computer.</strong>
+    <span data-text="privacy-text">The check runs entirely in this browser. The page sends nothing anywhere, and its security policy would not even allow it to. Once the page is loaded, checking needs no network connection.</span>
+  </section>
+
+  <label id="drop" class="drop" tabindex="0">
+    <input type="file" id="files" accept="application/pdf,.pdf" multiple hidden>
+    <span class="drop-title" data-text="drop-title">Drop PDF invoices here</span>
+    <span class="drop-hint" data-text="drop-hint">or click to choose files</span>
+  </label>
+
+  <div id="results" aria-live="polite"></div>
+
+  <section class="about">
+    <h2 data-text="about-title">What is checked</h2>
+    <ul>
+      <li data-text="about-embedding">How the XML is embedded: the file name, the Factur-X metadata (XMP), the declared PDF/A-3 and the profile.</li>
+      <li data-text="about-rules">The business rules of EN 16931 and, for XRechnung, of XRechnung, on the embedded XML.</li>
+      <li data-text="about-visible">Whether the visible PDF shows the same invoice as the XML: invoice number, dates, seller and buyer, VAT identifier, totals, VAT amounts and IBAN.</li>
+    </ul>
+    <p data-text="about-limits">Not checked here: full PDF/A conformance (use <code>faktur4j verify-pdf</code>, which runs veraPDF) and the relationship and MIME type of the embedded file, which pdf.js cannot see (<code>faktur4j validate</code> checks them).</p>
+  </section>
+</main>
+
+<footer>
+  <span data-text="footer">faktur4j is open source under the Apache License 2.0. PDF reading by pdf.js (Apache License 2.0).</span>
+  <a href="LICENSE">LICENSE</a> · <a href="pdfjs/LICENSE">pdf.js LICENSE</a>
+</footer>
+
+<template id="report">
+  <article class="report">
+    <header class="report-head">
+      <span class="verdict"></span>
+      <div>
+        <h2 class="file"></h2>
+        <p class="summary"></p>
+      </div>
+    </header>
+    <dl class="invoice"></dl>
+    <div class="sections"></div>
+    <div class="actions"></div>
+  </article>
+</template>
+</body>
+</html>

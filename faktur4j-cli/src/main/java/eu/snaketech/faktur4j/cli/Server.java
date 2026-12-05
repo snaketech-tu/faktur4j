@@ -232,12 +232,8 @@ final class Server {
                 return;
             case "/v1/invoice/validate":
                 method(exchange, "POST");
-                process(exchange, JSON, body -> {
-                    Invoice invoice = Documents.prepare(Documents.read(body), flag(query, "calculate", false),
-                            false, null);
-                    return ValidationResultJson.toJson(Documents.check(invoice, query.get("rules")))
-                            .getBytes(StandardCharsets.UTF_8);
-                });
+                process(exchange, JSON, body -> ValidationResultJson.toJson(Documents.validate(body,
+                        flag(query, "calculate", false), query.get("rules"))).getBytes(StandardCharsets.UTF_8));
                 return;
             case "/v1/invoice/pdf":
                 method(exchange, "POST");
