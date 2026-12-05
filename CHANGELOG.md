@@ -4,8 +4,13 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **REST server protection** (`faktur4j-cli`): `faktur4j serve` no longer needs a gateway in front of it. Requests have to arrive within `--request-timeout`, the work on one request is limited by `--processing-timeout`, at most `--threads` requests are worked on and `--queue` more wait (the rest get 503 with `Retry-After`), a declared body above the limit is refused before it is read, the number of connections is limited (`--max-connections`, Java 21), and callers can be asked for a token (`--token-file` or `FAKTUR4J_TOKEN`, `Authorization: Bearer`).
+
 ### Fixed
 
+- The Ghostscript process is stopped when the work that waits for it is interrupted.
 - `CiiReader` reads all `SpecifiedTradePaymentTerms`, not only the first: their descriptions become the payment terms (BT-20), one per line; the due date (BT-9) is the latest date of the terms without a cash discount, never a discount deadline while such a term exists; the direct debit mandate (BT-89) is taken from whichever term gives it.
 - `UblReader` reads the notes of all `cac:PaymentTerms`, one per line, not only the first.
 - `CiiReader` takes the payment means code and text (BT-81, BT-82) from the first payment means instead of the last.
