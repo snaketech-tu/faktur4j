@@ -3,7 +3,9 @@ package eu.snaketech.faktur4j.core.rules;
 import eu.snaketech.faktur4j.core.calc.CalculationMode;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.Profile;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -36,6 +38,13 @@ import java.util.Objects;
  * {@link #forProfile(Profile)}: MINIMUM and BASIC WL have no invoice lines and leave out the rules
  * on what they do not hold, and EXTENDED allows a rounding difference of 0.01 per amount in the
  * calculations.
+ *
+ * <p>Sub-lines (BT-X-8, BT-X-304) and logistics service charges (BT-X-271 to BT-X-274) exist only
+ * in EXTENDED. An invoice that uses them and is checked with the rules of another profile gets the
+ * error PROFILE-01, a rule of this library: the schemas of the other profiles do not allow them, and
+ * their amounts would be counted differently. MINIMUM, which has neither lines nor charges, and
+ * BASIC WL, which has no lines, only report the terms they could hold. For XRechnung PROFILE-01 is
+ * a warning, as the official artefacts only warn about sub-lines (BR-DEX-15).
  *
  * <p>Every rule is checked and every issue is reported; a check never throws because the invoice is
  * incomplete. Instances are immutable and thread-safe.
@@ -213,7 +222,28 @@ public final class BusinessRules {
         if (profile == Profile.XRECHNUNG) {
             XRechnungRules.check(invoice, findings);
         }
-        return ValidationResult.of(ProfileRuleSets.apply(profile, findings.issues()));
+        List<Issue> issues = new ArrayList<>(ProfileRuleSets.apply(profile, findings.issues()));
+        if (usesTermsOfExtended(invoice, profile)) {
+            issues.add(Issue.of("PROFILE-01", profile == Profile.XRECHNUNG ? Severity.WARNING : Severity.ERROR,
+                    "BT-24", "The invoice uses sub-lines (BT-X-8, "
+                    + "BT-X-304) or logistics service charges (BT-X-271 to BT-X-274), which only the profile "
+                    + "EXTENDED has, but it is checked as " + profileName() + ". Give it the specification "
+                    + "identifier of EXTENDED (BT-24)."));
+        }
+        return ValidationResult.of(issues);
+    }
+
+    /** Whether the invoice holds EXTENDED terms that the profile cannot hold, as CiiWriter sees it. */
+    private static boolean usesTermsOfExtended(Invoice invoice, Profile profile) {
+        switch (profile) {
+            case EXTENDED:
+            case MINIMUM:
+                return false;
+            case BASIC_WL:
+                return !invoice.logisticsServiceCharges().isEmpty();
+            default:
+                return Profile.needsExtended(invoice);
+        }
     }
 
     @Override

@@ -232,6 +232,70 @@ class ServerLimitsTest {
         assertThat(rawRequest("Content-Length: lots")).startsWith("HTTP/1.1 400");
     }
 
+    @Test
+    void slowClientsDoNotStarveTheOthers() throws Exception {
+        start(ServerLimits.defaults().withWorkers(1, 1));
+        // More clients than workers and queue places that send the start of a request and then nothing:
+        // the JDK server reads the head on a thread of its own, which each of them holds.
+        java.util.List<Socket> slow = new java.util.ArrayList<>();
+        try {
+            for (int i = 0; i < 40; i++) {
+                Socket socket = new Socket(InetAddress.getLoopbackAddress(), server.address().getPort());
+                socket.getOutputStream().write("POST /v1/invoice/validate HTTP/1.1\r\nHost: local"
+                        .getBytes(StandardCharsets.US_ASCII));
+                socket.getOutputStream().flush();
+                slow.add(socket);
+            }
+            Future<Response> health = clients.submit(() -> call("GET", "/health", null, null));
+            assertThat(health.get(10, TimeUnit.SECONDS).status).isEqualTo(200);
+            Future<Response> work = clients.submit(() -> post("/v1/invoice/validate", JSON));
+            assertThat(work.get(20, TimeUnit.SECONDS).status).isEqualTo(200);
+        } finally {
+            for (Socket socket : slow) {
+                socket.close();
+            }
+        }
+    }
+
+    @Test
+    void theConnectionPoolGrowsOnlyWhileEveryThreadIsBusy() throws Exception {
+        java.util.concurrent.ThreadPoolExecutor pool = Server.growingPool("test-", 2, 5);
+        try {
+            // One task after the other does not make the pool grow to its maximum. (A task counts until
+            // its thread has finished with it, a moment after its result is there, so one extra thread
+            // may start.)
+            for (int i = 0; i < 50; i++) {
+                pool.submit(() -> { }).get(10, TimeUnit.SECONDS);
+            }
+            assertThat(pool.getPoolSize()).isLessThanOrEqualTo(3);
+
+            CountDownLatch go = new CountDownLatch(1);
+            CountDownLatch started = new CountDownLatch(5);
+            java.util.List<Future<?>> tasks = new java.util.ArrayList<>();
+            for (int i = 0; i < 7; i++) {
+                tasks.add(pool.submit(() -> {
+                    started.countDown();
+                    go.await();
+                    return null;
+                }));
+            }
+            // Five run at once on five threads, the other two wait in the queue.
+            assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(pool.getPoolSize()).isEqualTo(5);
+            assertThat(pool.getActiveCount()).isEqualTo(5);
+            assertThat(pool.getQueue()).hasSize(2);
+            go.countDown();
+            for (Future<?> task : tasks) {
+                task.get(10, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> pool.execute(() -> { }))
+                .isInstanceOf(java.util.concurrent.RejectedExecutionException.class);
+    }
+
     /** Sends the head of a POST with the given header and no body, and returns the status line of the answer. */
     private String rawRequest(String header) throws IOException {
         try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), server.address().getPort())) {

@@ -51,13 +51,14 @@ import java.util.function.Function;
  *     Version and ConformanceLevel</td><td>error</td></tr>
  * <tr><td>HYB-06</td><td>DocumentFileName is the name of the embedded file</td><td>error</td></tr>
  * <tr><td>HYB-07</td><td>DocumentType is INVOICE</td><td>error</td></tr>
- * <tr><td>HYB-08</td><td>ConformanceLevel is the profile that the XML names</td><td>error</td></tr>
+ * <tr><td>HYB-08</td><td>ConformanceLevel is the profile that the XML names; an XRechnung may be
+ *     declared as EN 16931, as {@code HybridPdfWriter} allows</td><td>error</td></tr>
  * <tr><td>HYB-09</td><td>the file has the relationship Data, Source or Alternative</td><td>error</td></tr>
  * <tr><td>HYB-10</td><td>the relationship is the one the profile asks for: Data for MINIMUM and BASIC WL,
  *     Alternative for the others (France also allows Data and Source there)</td><td>warning</td></tr>
  * <tr><td>HYB-11</td><td>the MIME type of the file is text/xml, as Factur-X 1.09 asks</td><td>warning</td></tr>
  * <tr><td>HYB-12</td><td>the file has the name of its profile: xrechnung.xml for XRECHNUNG, factur-x.xml
- *     for the others</td><td>warning</td></tr>
+ *     for the others and for an XRechnung declared as EN 16931</td><td>warning</td></tr>
  * </table>
  *
  * <p>The visible content is compared by {@link VisibleContentCheck}.
@@ -137,11 +138,14 @@ public final class HybridPdfCheck {
         }
         HybridProfile profile = root == null ? null : HybridProfile.forSpecification(
                 root.textAt("ExchangedDocumentContext", "GuidelineSpecifiedDocumentContextParameter", "ID"));
-        metadata(facts, file, profile, structure);
-        if (profile != null && !profile.fileName().equalsIgnoreCase(file.name().trim())) {
+        String level = metadata(facts, file, profile, structure);
+        // An XRechnung also conforms to EN 16931, and HybridPdfWriter lets it be embedded as that.
+        HybridProfile declared = profile == HybridProfile.XRECHNUNG && level != null
+                && sameLevel(level, HybridProfile.EN16931) ? HybridProfile.EN16931 : profile;
+        if (declared != null && !declared.fileName().equalsIgnoreCase(file.name().trim())) {
             structure.add(Issue.of("HYB-12", Severity.WARNING, file.name(),
                     "The embedded invoice is named " + file.name() + "; for the profile "
-                            + profile.conformanceLevel() + " ZUGFeRD and Factur-X name it " + profile.fileName()
+                            + declared.conformanceLevel() + " ZUGFeRD and Factur-X name it " + declared.fileName()
                             + "."));
         }
         relationship(file, profile, structure);
@@ -191,19 +195,20 @@ public final class HybridPdfCheck {
         return out.append(')').toString();
     }
 
-    private static void metadata(HybridPdfFacts facts, HybridPdfFacts.EmbeddedFile file, HybridProfile profile,
+    /** Checks the XMP metadata and returns the conformance level it gives, or null. */
+    private static String metadata(HybridPdfFacts facts, HybridPdfFacts.EmbeddedFile file, HybridProfile profile,
             List<Issue> issues) {
         if (facts.xmp() == null) {
             issues.add(Issue.of("HYB-03", Severity.ERROR, "XMP",
                     "The PDF has no XMP metadata, so it is neither PDF/A nor a ZUGFeRD or Factur-X invoice."));
-            return;
+            return null;
         }
         XmlElement xmp;
         try {
             xmp = XmlIo.parse(new ByteArrayInputStream(facts.xmp()));
         } catch (InvoiceFormatException e) {
             issues.add(Issue.of("HYB-03", Severity.ERROR, "XMP", "The XMP metadata cannot be read: " + e.getMessage()));
-            return;
+            return null;
         }
         Map<String, String> found = new LinkedHashMap<>();
         collect(xmp, found);
@@ -237,11 +242,13 @@ public final class HybridPdfCheck {
                     "The XMP metadata gives the document type " + type + " instead of INVOICE."));
         }
         String level = found.get("ConformanceLevel");
-        if (profile != null && level != null && !sameLevel(level, profile)) {
+        if (profile != null && level != null && !sameLevel(level, profile)
+                && !(profile == HybridProfile.XRECHNUNG && sameLevel(level, HybridProfile.EN16931))) {
             issues.add(Issue.of("HYB-08", Severity.ERROR, "XMP/fx:ConformanceLevel",
                     "The XMP metadata gives the profile " + level + ", but the embedded invoice is "
                             + profile.conformanceLevel() + "."));
         }
+        return level;
     }
 
     /** ZUGFeRD 2.0 wrote some levels differently, such as BASIC-WL or EN16931. */

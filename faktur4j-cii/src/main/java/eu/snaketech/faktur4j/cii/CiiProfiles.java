@@ -83,7 +83,12 @@ final class CiiProfiles {
             }
         }
         if (copy.isEmpty()) {
-            // The original is written although it has no content (it was kept), so the copy is too.
+            if (!element.isKept()) {
+                // All its content is in elements the profile does not allow: leave it out, as the
+                // writer would have left it out without that content.
+                return null;
+            }
+            // The schema requires it even without content, so the writer kept it.
             copy.keep();
         }
         return copy;

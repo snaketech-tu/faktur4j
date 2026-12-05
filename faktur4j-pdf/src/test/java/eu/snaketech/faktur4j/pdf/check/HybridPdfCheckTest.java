@@ -102,6 +102,29 @@ class HybridPdfCheckTest {
     }
 
     @Test
+    void anXRechnungEmbeddedAsEn16931PassesTheCheck() {
+        byte[] hybrid = HybridPdfWriter.create().embed(SamplePdfs.pdfA(3), XML, HybridProfile.EN16931);
+
+        HybridPdfReport report = CHECK.check(HybridPdfInspector.create().inspect(hybrid));
+
+        assertThat(report.embedding().issues()).isEmpty();
+        assertThat(report.fileName()).isEqualTo("factur-x.xml");
+        assertThat(report.profile()).isEqualTo(HybridProfile.XRECHNUNG);
+
+        // Declared as EN 16931, the file has the name of that profile.
+        HybridPdfReport named = CHECK.check(facts("xrechnung.xml", XML,
+                xmp("xrechnung.xml", "INVOICE", "EN 16931", "3")).build());
+        assertThat(rules(named.embedding().issues())).containsExactly("HYB-12");
+        assertThat(named.embedding().issues().get(0).message()).isEqualTo("The embedded invoice is named "
+                + "xrechnung.xml; for the profile EN 16931 ZUGFeRD and Factur-X name it factur-x.xml.");
+
+        // Any other profile still contradicts an XRechnung.
+        HybridPdfReport extended = CHECK.check(facts("factur-x.xml", XML,
+                xmp("factur-x.xml", "INVOICE", "EXTENDED", "3")).build());
+        assertThat(rules(extended.embedding().issues())).containsExactly("HYB-08", "HYB-12");
+    }
+
+    @Test
     void aPdfWithoutInvoiceIsReported() {
         HybridPdfReport report = CHECK.check(HybridPdfInspector.create().inspect(SamplePdfs.pdfA(3)));
 

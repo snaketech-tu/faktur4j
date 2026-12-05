@@ -39,6 +39,15 @@ dependencies {
     // CodeListResources and StaxSubstitution run inside the TeaVM compiler.
     compileOnly(libs.teavm.extension.spi)
     compileOnly(libs.teavm.extension.apis)
+    // Tests of the parts that run on the JVM as well, such as the decoding of the XML.
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.assertj.core)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 teavm {
