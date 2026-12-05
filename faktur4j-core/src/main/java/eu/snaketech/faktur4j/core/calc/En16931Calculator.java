@@ -285,7 +285,9 @@ public final class En16931Calculator implements InvoiceCalculator {
 
         VatKey(VatCategory category, Percentage rate) {
             this.category = category;
-            this.rate = rate;
+            // Category O has no rate (BR-O-05 to BR-O-07); a 0 % given anyway must not split its breakdown.
+            this.rate = category.equals(VatCategory.NOT_SUBJECT_TO_VAT) && rate != null
+                    && rate.toBigDecimal().signum() == 0 ? null : rate;
         }
 
         @Override

@@ -7,6 +7,7 @@ import eu.snaketech.faktur4j.cii.CiiReader;
 import eu.snaketech.faktur4j.cii.CiiWriter;
 import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.core.model.ProcessControl;
 import eu.snaketech.faktur4j.core.samples.SampleInvoices;
 import eu.snaketech.faktur4j.pdf.samples.SamplePdfs;
 import eu.snaketech.faktur4j.verapdf.PdfAReport;
@@ -107,7 +108,9 @@ class HybridPdfTest {
 
     @Test
     void theFileIsAttachedAsFacturXAsksForIt() throws Exception {
-        byte[] hybrid = writer.embed(SamplePdfs.pdfA(3), XML, HybridProfile.BASIC_WL);
+        byte[] xml = CiiWriter.create().toBytes(INVOICE.toBuilder()
+                .processControl(ProcessControl.of(HybridProfile.BASIC_WL.specificationIdentifier())).build());
+        byte[] hybrid = writer.embed(SamplePdfs.pdfA(3), xml, HybridProfile.BASIC_WL);
 
         try (PDDocument document = Loader.loadPDF(hybrid)) {
             Map<String, PDComplexFileSpecification> files = EmbeddedFiles.all(document.getDocumentCatalog());
@@ -118,7 +121,7 @@ class HybridPdfTest {
             assertThat(file.getCOSObject().getNameAsString("AFRelationship")).isEqualTo("Data");
             PDEmbeddedFile embedded = file.getEmbeddedFile();
             assertThat(embedded.getSubtype()).isEqualTo("text/xml");
-            assertThat(embedded.getSize()).isEqualTo(XML.length);
+            assertThat(embedded.getSize()).isEqualTo(xml.length);
             Calendar modified = embedded.getModDate();
             assertThat(modified.toInstant()).isEqualTo(TIME);
             COSArray associated = document.getDocumentCatalog().getCOSObject().getCOSArray(COSName.getPDFName("AF"));
@@ -238,6 +241,23 @@ class HybridPdfTest {
             assertThat(document.getDocumentCatalog().getCOSObject().getCOSArray(COSName.getPDFName("AF")).size())
                     .isEqualTo(1);
         }
+    }
+
+    @Test
+    void refusesAProfileThatContradictsTheInvoice() {
+        assertThatThrownBy(() -> writer.embed(SamplePdfs.pdfA(3), XML, HybridProfile.BASIC))
+                .isInstanceOf(InvoiceFormatException.class)
+                .hasMessageContaining("names the profile XRECHNUNG")
+                .hasMessageContaining("BASIC was given");
+    }
+
+    @Test
+    void takesTheGivenProfileWhenTheInvoiceNamesNone() throws Exception {
+        byte[] xml = CiiWriter.create().toBytes(INVOICE.toBuilder()
+                .processControl(ProcessControl.of("urn:example:cius")).build());
+        byte[] hybrid = writer.embed(SamplePdfs.pdfA(3), xml, HybridProfile.EN16931);
+
+        assertThat(reader.extract(hybrid).fileName()).isEqualTo("factur-x.xml");
     }
 
     @Test

@@ -4,6 +4,13 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- `CiiReader` reads all `SpecifiedTradePaymentTerms`, not only the first: their descriptions become the payment terms (BT-20), one per line; the due date (BT-9) is the latest date of the terms without a cash discount; the direct debit mandate (BT-89) is taken from whichever term gives it.
+- `CiiReader` takes the payment means code and text (BT-81, BT-82) from the first payment means instead of the last.
+- `HybridPdfWriter.embed` with a profile refuses one that contradicts the specification identifier (BT-24) of the invoice, so the PDF metadata and the file name cannot disagree with the XML. An XRechnung may still be declared as EN 16931.
+- The calculator keeps one VAT breakdown for category O when a rate of 0 % is given for some entries and none for others.
+
 ## [1.0.0] - 2026-12-05
 
 The first release.

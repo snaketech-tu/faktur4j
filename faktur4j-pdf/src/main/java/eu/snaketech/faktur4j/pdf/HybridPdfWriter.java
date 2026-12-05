@@ -1,6 +1,7 @@
 package eu.snaketech.faktur4j.pdf;
 
 import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
+import eu.snaketech.faktur4j.core.io.XmlElement;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -132,7 +133,20 @@ public final class HybridPdfWriter {
         if (pdf == null || xml == null || profile == null || out == null) {
             throw new IllegalArgumentException("The PDF, the XML, the profile and the output must not be null.");
         }
-        HybridProfile.crossIndustryInvoice(xml);
+        XmlElement root = HybridProfile.crossIndustryInvoice(xml);
+        // The profile goes into the XMP metadata and names the attached file; it must not contradict
+        // the specification identifier (BT-24) of the invoice. An XRechnung also conforms to EN 16931, so
+        // it may be declared as that. An identifier of no known profile, such as that of another CIUS,
+        // leaves the choice to the caller.
+        String identifier = root.textAt("ExchangedDocumentContext", "GuidelineSpecifiedDocumentContextParameter",
+                "ID");
+        HybridProfile named = HybridProfile.forSpecification(identifier);
+        if (named != null && named != profile
+                && !(named == HybridProfile.XRECHNUNG && profile == HybridProfile.EN16931)) {
+            throw new InvoiceFormatException("The invoice names the profile " + named + " in its specification "
+                    + "identifier '" + identifier.trim() + "', but the profile " + profile + " was given. "
+                    + "Leave the profile out, or change the specification identifier of the invoice.");
+        }
         write(pdf, xml, profile, out);
     }
 
