@@ -15,9 +15,40 @@ The image tags follow the versions: `1.0.0` is one release, `1.0` and `1` move w
 | `--host <address>` | The address to listen on. Default: `127.0.0.1`, which only accepts requests from the same machine. The Docker image uses `0.0.0.0`. |
 | `--port <number>` | The port. Default: 8080. |
 | `--max-body-mb <n>` | The largest request body in MB. Default: 32. |
-| `--threads <n>` | The number of requests handled at once. Default: 8. |
+| `--threads <n>` | The number of requests worked on at once. Default: 8. |
+| `--queue <n>` | The number of requests that may wait for a free worker. Default: 16. |
+| `--request-timeout <seconds>` | The time a request has to arrive completely, head and body. The same time again is the longest wait for a free worker and for the answer to be taken. Default: 30. |
+| `--processing-timeout <seconds>` | The longest work on one request. Default: 180. |
+| `--max-connections <n>` | The most open connections; more are closed at once. Default: 256. Needs Java 21 (the Docker image has it); older Java versions may ignore it. |
+| `--token-file <file>` | Ask every caller for the token in this file. |
 
-The server has no authentication and no TLS. Run it next to the program that uses it, or put it behind a gateway; do not expose it to the internet.
+The environment variable `FAKTUR4J_TOKEN` sets the token as well; `--token-file` wins. A token has at least 16 characters and no spaces.
+
+## Protection
+
+The server protects itself, so it can run without a gateway in front of it:
+
+- **Size:** a body above `--max-body-mb` is refused with 413. When its `Content-Length` already says so, it is refused before it is read, even on a busy server.
+- **Slow clients:** a request that has not arrived completely within `--request-timeout`, and an answer that is not taken in time, lose their connection. Idle connections are closed after 30 seconds. At 30 seconds a body of 32 MB needs about 10 Mbit/s; raise `--request-timeout` if large files come over slow links.
+- **Load:** at most `--threads` requests are worked on at once, and at most `--queue` more wait. A request beyond that is answered at once with 503 `busy` and `Retry-After: 1`, and so is one that has waited `--request-timeout` for a worker. `GET /health` is always answered.
+- **Long work:** work that takes longer than `--processing-timeout` is answered with 503 `timeout` and interrupted. Work that does not stop keeps its worker until it ends, so it still counts against `--threads`. The conversion with Ghostscript ends after 120 seconds in any case.
+- **Callers:** with a token, every request but `GET /health` needs the header `Authorization: Bearer <token>`; without it the answer is 401.
+
+The answers 401, 413 and 503 `busy` come before the body is read. A client that is still sending a large body may then see its connection closed instead of the answer; treat that like a 503 and try again later.
+
+The memory the bodies can take is at most (`--threads` + `--queue`) × `--max-body-mb`, 768 MB with the defaults, plus what the work on them needs. Lower the limits, or give the JVM more memory (`JAVA_OPTS=-Xmx2g`), to match the machine.
+
+```shell
+openssl rand -hex 32 > token.txt
+faktur4j serve --host 0.0.0.0 --token-file token.txt
+curl -H "Authorization: Bearer $(cat token.txt)" --data-binary @invoice.json http://localhost:8080/v1/invoice/validate
+
+docker run --rm -p 8080:8080 -e FAKTUR4J_TOKEN="$(cat token.txt)" ghcr.io/snaketech-tu/faktur4j
+```
+
+The receive and send timeouts and the connection limit are settings of the HTTP server built into Java (`sun.net.httpserver.maxReqTime`, `sun.net.httpserver.maxRspTime` and `jdk.httpserver.maxConnections`); a value given as a system property wins over the option.
+
+The server has no TLS. Inside a private network or a cluster it can be reached directly; over the internet, put a TLS terminating proxy or load balancer in front of it.
 
 ## Endpoints
 
@@ -121,8 +152,11 @@ Every error is a JSON object with a code and a message:
 | 400 | `unreadable` | The body cannot be read: broken JSON or XML, an unknown property of the invoice, a file that is not a PDF, a logo that is not an image. |
 | 404 | `not-found` | No such endpoint. |
 | 405 | `method-not-allowed` | The wrong HTTP method. |
+| 401 | `unauthorized` | The server has a token, and the request does not carry it. |
 | 413 | `too-large` | The body is larger than the limit. |
 | 422 | `invalid-invoice` | The invoice breaks business rules; `validation` has the result. |
 | 422 | `not-pdfa` | The PDF is not PDF/A and `convert` is not set. |
 | 422 | `invalid-pdf` | The checked hybrid PDF is not valid PDF/A; `failures` lists the broken rules. |
 | 500 | `internal-error` | An unexpected failure; the log of the server has the details. |
+| 503 | `busy` | All workers and places in the queue are taken; try again after `Retry-After` seconds. |
+| 503 | `timeout` | The work took longer than `--processing-timeout`. |

@@ -4,6 +4,14 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **REST server protection** (`faktur4j-cli`): `faktur4j serve` no longer needs a gateway in front of it. Requests have to arrive within `--request-timeout`, the work on one request is limited by `--processing-timeout`, at most `--threads` requests are worked on and `--queue` more wait (the rest get 503 with `Retry-After`), a declared body above the limit is refused before it is read, the number of connections is limited (`--max-connections`, Java 21), and callers can be asked for a token (`--token-file` or `FAKTUR4J_TOKEN`, `Authorization: Bearer`).
+
+### Fixed
+
+- The Ghostscript process is stopped when the work that waits for it is interrupted.
+
 ## [1.0.0] - 2026-12-05
 
 The first release.

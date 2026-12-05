@@ -6,7 +6,8 @@
 #   ./gradlew :faktur4j-cli:installDist
 #   docker build -t faktur4j .
 #
-# Without arguments the container runs the REST server on port 8080. Any other command of the tool
+# Without arguments the container runs the REST server on port 8080; set FAKTUR4J_TOKEN to have
+# it ask callers for a token (docs/rest-api.md). Any other command of the tool
 # works as well, for example:
 #   docker run --rm -v "$PWD:/work" faktur4j create /work/invoice.json -o /work/invoice.xml
 #
