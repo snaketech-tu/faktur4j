@@ -18,6 +18,24 @@ public final class Specification {
     public static final String XRECHNUNG_3_0_EXTENSION =
             XRECHNUNG_3_0 + "#conformant#urn:xeinkauf.de:kosit:extension:xrechnung_3.0";
 
+    /**
+     * The MINIMUM profile of Factur-X and ZUGFeRD. Its invoices are not complete invoices in the
+     * sense of EN16931: they carry the data for booking only, and the PDF is the invoice.
+     */
+    public static final String FACTUR_X_MINIMUM = "urn:factur-x.eu:1p0:minimum";
+
+    /**
+     * The BASIC WL profile of Factur-X and ZUGFeRD: the header of the BASIC profile without invoice
+     * lines. Like MINIMUM, it is not a complete invoice in the sense of EN16931.
+     */
+    public static final String FACTUR_X_BASIC_WL = "urn:factur-x.eu:1p0:basicwl";
+
+    /** The BASIC profile of Factur-X and ZUGFeRD, a subset of EN16931. */
+    public static final String FACTUR_X_BASIC = EN16931 + "#compliant#urn:factur-x.eu:1p0:basic";
+
+    /** The EXTENDED profile of Factur-X and ZUGFeRD, EN16931 with further business terms. */
+    public static final String FACTUR_X_EXTENDED = EN16931 + "#conformant#urn:factur-x.eu:1p0:extended";
+
     /** Peppol BIS Billing 3.0. */
     public static final String PEPPOL_BIS_BILLING_3 =
             EN16931 + "#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0";

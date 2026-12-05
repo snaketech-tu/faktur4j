@@ -183,8 +183,12 @@ final class InvoiceFixtures {
                         .attachment(Attachment.of("hours".getBytes(StandardCharsets.US_ASCII), MimeCode.CSV,
                                 "timesheet.csv"))
                         .build())
+                .addLogisticsServiceCharge(LogisticsServiceCharge.of("Freight", Amount.of("5"),
+                        VatCategory.STANDARD_RATE, Percentage.of("19")))
                 .addLine(InvoiceLine.builder()
                         .identifier("1")
+                        .parentIdentifier("0")
+                        .subtype(LineSubtype.DETAIL)
                         .note("Line note")
                         .objectIdentifier(Identifier.of("OBJ-128", "AWV"))
                         .quantity(Quantity.of("2"))

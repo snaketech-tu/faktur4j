@@ -7,6 +7,7 @@ import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import eu.snaketech.faktur4j.core.io.XmlElement;
 import eu.snaketech.faktur4j.core.io.XmlIo;
 import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.rules.BusinessRules;
 import eu.snaketech.faktur4j.core.rules.ValidationResult;
 import eu.snaketech.faktur4j.json.InvoiceJsonReader;
@@ -103,21 +104,20 @@ final class Documents {
     /**
      * Checks the business rules.
      *
-     * @param rules {@code en16931}, {@code xrechnung}, or {@code auto} or {@code null} for the rules
-     *        that the specification identifier of the invoice names
+     * @param rules the name of a profile ({@code minimum}, {@code basic-wl}, {@code basic},
+     *        {@code en16931}, {@code extended} or {@code xrechnung}), or {@code auto} or
+     *        {@code null} for the rules that the specification identifier of the invoice names
      */
     static ValidationResult check(Invoice invoice, String rules) {
-        String name = rules == null ? "auto" : rules.toLowerCase(Locale.ROOT);
-        switch (name) {
-            case "auto":
-                return BusinessRules.matching(invoice).check(invoice);
-            case "en16931":
-                return BusinessRules.en16931().check(invoice);
-            case "xrechnung":
-                return BusinessRules.xrechnung().check(invoice);
-            default:
-                throw new UsageException("Unknown rules '" + rules + "': use auto, en16931 or xrechnung.");
+        if (rules == null || "auto".equalsIgnoreCase(rules.trim())) {
+            return BusinessRules.matching(invoice).check(invoice);
         }
+        Profile profile = findProfile(rules);
+        if (profile == null) {
+            throw new UsageException("Unknown rules '" + rules
+                    + "': use auto, minimum, basic-wl, basic, en16931, extended or xrechnung.");
+        }
+        return BusinessRules.forProfile(profile).check(invoice);
     }
 
     /**
@@ -126,10 +126,23 @@ final class Documents {
      * @param syntax {@code cii}, {@code ubl}, or {@code null} for CII
      */
     static byte[] xml(Invoice invoice, String syntax) {
+        return xml(invoice, syntax, null);
+    }
+
+    /**
+     * Writes an invoice as XML in a profile.
+     *
+     * @param syntax {@code cii}, {@code ubl}, or {@code null} for CII
+     * @param profile the profile of the CII XML, or {@code null} for the one the invoice names
+     */
+    static byte[] xml(Invoice invoice, String syntax, Profile profile) {
         String name = syntax == null ? "cii" : syntax.toLowerCase(Locale.ROOT);
+        if (profile != null && !name.equals("cii")) {
+            throw new UsageException("A profile can be chosen for CII only; UBL has no profiles.");
+        }
         switch (name) {
             case "cii":
-                return CiiWriter.create().toBytes(invoice);
+                return CiiWriter.create().profile(profile).toBytes(invoice);
             case "ubl":
                 return UblWriter.create().toBytes(invoice);
             default:
@@ -147,14 +160,23 @@ final class Documents {
         if (name == null) {
             return null;
         }
-        String wanted = name.trim().replace('-', '_').replace(' ', '_').toUpperCase(Locale.ROOT);
-        for (HybridProfile profile : HybridProfile.values()) {
-            if (profile.name().equals(wanted) || profile.name().replace("_", "").equals(wanted.replace("_", ""))) {
+        Profile profile = findProfile(name);
+        if (profile == null) {
+            throw new UsageException("Unknown profile '" + name
+                    + "': use minimum, basic-wl, basic, en16931, extended or xrechnung.");
+        }
+        return HybridProfile.of(profile);
+    }
+
+    /** Finds a profile by a name such as {@code basic-wl}, {@code BASIC WL} or {@code basicwl}. */
+    private static Profile findProfile(String name) {
+        String wanted = name.trim().replace("-", "").replace("_", "").replace(" ", "").toUpperCase(Locale.ROOT);
+        for (Profile profile : Profile.values()) {
+            if (profile.name().replace("_", "").equals(wanted)) {
                 return profile;
             }
         }
-        throw new UsageException("Unknown profile '" + name
-                + "': use minimum, basic-wl, basic, en16931, extended or xrechnung.");
+        return null;
     }
 
     /**

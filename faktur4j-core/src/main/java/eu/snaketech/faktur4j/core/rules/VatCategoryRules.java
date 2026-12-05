@@ -8,6 +8,8 @@ import eu.snaketech.faktur4j.core.model.DeliveryInformation;
 import eu.snaketech.faktur4j.core.model.DocumentAllowanceCharge;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.InvoiceLine;
+import eu.snaketech.faktur4j.core.model.LineSubtype;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.Period;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
@@ -23,6 +25,19 @@ import java.util.Objects;
 /**
  * The rules of the nine VAT categories, BR-S-01 to BR-IP-10, plus BR-IC-11, BR-IC-12 and BR-O-11 to
  * BR-O-14. The rules numbered 08 and 09 are calculation rules.
+ *
+ * <p>The official UBL and CII artefacts of EN16931 differ in rule 08: in UBL the taxable amount of
+ * S, L and M may differ from the sum by less than 1 and that of the other categories must equal
+ * it; in CII it is the other way round, and rule 01 of Z, E, AE, K, G and O also refuses a
+ * breakdown of a category that nothing uses. The rules of EN16931 and XRechnung follow UBL here; the
+ * Factur-X profiles, which exist only in CII, follow CII.
+ *
+ * <p>For the profile EXTENDED of Factur-X, rule 08 of every category and rule 09 of S accept a
+ * difference of 0.01 for each line, allowance and charge of the category, as the rules
+ * BR-FXEXT-..-08b and BR-FXEXT-S-09b do. Rule 08 matches every category but O by rate, only
+ * detail lines (BT-X-8 DETAIL or not given) count, and the logistics service charges (BT-X-272)
+ * count as charges of their category. Rule 01 accepts several breakdowns of a category. The issues
+ * keep the names of EN16931 here; {@link ProfileRuleSets} gives them the names of EXTENDED.
  */
 final class VatCategoryRules {
 
@@ -124,16 +139,28 @@ final class VatCategoryRules {
     private VatCategoryRules() {
     }
 
-    static void check(Invoice invoice, Findings findings, boolean calculation) {
+    /**
+     * Checks the rules of the categories.
+     *
+     * @param calculation whether to check the rules 08 and 09
+     * @param extended whether to check them as the profile EXTENDED of Factur-X does
+     * @param cii whether to follow the CII artefacts where the official UBL and CII artefacts
+     *        differ, as for the Factur-X profiles; otherwise the UBL artefacts are followed
+     */
+    static void check(Invoice invoice, Findings findings, boolean calculation, boolean extended, boolean cii) {
         for (Spec spec : SPECS) {
-            category(invoice, spec, findings, calculation);
+            category(invoice, spec, findings, calculation, extended, cii);
         }
         intraCommunitySupply(invoice, findings);
         notSubjectToVat(invoice, findings);
     }
 
-    private static void category(Invoice invoice, Spec spec, Findings findings, boolean calculation) {
+    private static void category(Invoice invoice, Spec spec, Findings findings, boolean calculation,
+            boolean extended, boolean cii) {
+        // The official rules of EXTENDED (BR-FXEXT-..-01) mean to count detail lines only, but their
+        // test counts every line, so every line counts here too.
         boolean inLines = usedInLines(invoice.lines(), spec.category);
+        boolean inLogistics = extended && usedInLogistics(invoice.logisticsServiceCharges(), spec.category);
         boolean inAllowances = usedIn(invoice.allowances(), spec.category);
         boolean inCharges = usedIn(invoice.charges(), spec.category);
         int breakdowns = 0;
@@ -142,8 +169,8 @@ final class VatCategoryRules {
                 breakdowns++;
             }
         }
-        boolean used = inLines || inAllowances || inCharges;
-        if (spec.perRate) {
+        boolean used = inLines || inAllowances || inCharges || inLogistics;
+        if (spec.perRate || extended) {
             if (used != (breakdowns > 0)) {
                 findings.error(spec.rule("01"), "BG-23", used
                         ? "The invoice uses the VAT category '" + spec.name + "' (" + spec.category
@@ -155,6 +182,10 @@ final class VatCategoryRules {
             findings.error(spec.rule("01"), "BG-23", "The invoice uses the VAT category '" + spec.name + "' ("
                     + spec.category + "), so the VAT breakdown must contain it exactly once, not "
                     + breakdowns + " times.");
+        } else if (cii && !used && breakdowns > 0) {
+            // The CII artefacts also refuse a breakdown of a category that nothing uses.
+            findings.error(spec.rule("01"), "BG-23", "The VAT breakdown contains the category '" + spec.name
+                    + "' (" + spec.category + "), but no line, allowance or charge uses it.");
         }
         String partiesPath = partiesProblem(invoice, spec.parties);
         if (partiesPath != null) {
@@ -177,8 +208,8 @@ final class VatCategoryRules {
             }
             String path = at("BG-23", i);
             if (calculation) {
-                taxableAmount(invoice, spec, breakdown, path, findings);
-                taxAmount(spec, breakdown, path, findings);
+                int entries = taxableAmount(invoice, spec, breakdown, path, extended, cii, findings);
+                taxAmount(spec, breakdown, path, extended ? entries : -1, findings);
             }
             boolean hasReason = !blank(breakdown.exemptionReason()) || !blank(breakdown.exemptionReasonCode());
             if (spec.exempt && !hasReason) {
@@ -216,57 +247,110 @@ final class VatCategoryRules {
         }
     }
 
-    /** Rule 08: the taxable amount is the sum of what the lines, allowances and charges put into the category. */
-    private static void taxableAmount(Invoice invoice, Spec spec, VatBreakdown breakdown, String path,
-            Findings findings) {
-        if (breakdown.taxableAmount() == null || (spec.perRate && breakdown.rate() == null)) {
-            return;
-        }
-        Percentage rate = spec.perRate ? breakdown.rate() : null;
-        BigDecimal expected = BigDecimal.ZERO;
-        boolean found = false;
+    /**
+     * Rule 08: the taxable amount is the sum of what the lines, allowances and charges put into the
+     * category.
+     *
+     * @return the number of lines, allowances and charges that put something into the breakdown
+     */
+    private static int taxableAmount(Invoice invoice, Spec spec, VatBreakdown breakdown, String path,
+            boolean extended, boolean cii, Findings findings) {
+        // EXTENDED (BR-FXEXT-..-08b) matches every category but O by rate as well.
+        boolean byRate = spec.perRate || extended && !spec.category.equals(VatCategory.NOT_SUBJECT_TO_VAT);
+        Percentage rate = byRate ? breakdown.rate() : null;
+        BigDecimal lineSum = BigDecimal.ZERO;
+        BigDecimal chargeSum = BigDecimal.ZERO;
+        BigDecimal allowanceSum = BigDecimal.ZERO;
+        int entries = 0;
         for (InvoiceLine line : invoice.lines()) {
-            if (line.vat() != null && matches(spec, rate, line.vat().category(), line.vat().rate())) {
-                expected = expected.add(value(line.netAmount()));
-                found = true;
+            if ((!extended || LineSubtype.counts(line)) && line.vat() != null
+                    && matches(spec, byRate, rate, line.vat().category(), line.vat().rate())) {
+                lineSum = lineSum.add(value(line.netAmount()));
+                entries++;
             }
         }
         for (DocumentAllowanceCharge charge : invoice.charges()) {
-            if (matches(spec, rate, charge.vatCategory(), charge.vatRate())) {
-                expected = expected.add(value(charge.amount()));
-                found = true;
+            if (matches(spec, byRate, rate, charge.vatCategory(), charge.vatRate())) {
+                chargeSum = chargeSum.add(value(charge.amount()));
+                entries++;
+            }
+        }
+        if (extended) {
+            for (LogisticsServiceCharge charge : invoice.logisticsServiceCharges()) {
+                if (matches(spec, byRate, rate, charge.vatCategory(), charge.vatRate())) {
+                    chargeSum = chargeSum.add(value(charge.amount()));
+                    entries++;
+                }
             }
         }
         for (DocumentAllowanceCharge allowance : invoice.allowances()) {
-            if (matches(spec, rate, allowance.vatCategory(), allowance.vatRate())) {
-                expected = expected.subtract(value(allowance.amount()));
-                found = true;
+            if (matches(spec, byRate, rate, allowance.vatCategory(), allowance.vatRate())) {
+                allowanceSum = allowanceSum.add(value(allowance.amount()));
+                entries++;
             }
         }
+        BigDecimal expected = lineSum.add(chargeSum).subtract(allowanceSum);
+        if (breakdown.taxableAmount() == null) {
+            return entries;
+        }
+        if (byRate && breakdown.rate() == null) {
+            if (extended) {
+                // The official rule cannot compare without a rate and fails.
+                findings.error(spec.rule("08"), path + "/BT-119", "The VAT breakdown of the category '"
+                        + spec.name + "' needs a rate (BT-119) to check its taxable amount.");
+            }
+            return entries;
+        }
+        boolean found = entries > 0;
         BigDecimal stated = breakdown.taxableAmount().toBigDecimal();
+        BigDecimal difference = stated.subtract(expected);
         boolean ok;
-        if (spec.perRate) {
-            ok = stated.subtract(expected).abs().compareTo(ONE) < 0;
+        if (extended) {
+            ok = difference.abs().compareTo(Findings.CENT.multiply(BigDecimal.valueOf(entries))) <= 0;
+        } else if (cii) {
+            // The CII artefacts compare the sums of lines, charges and allowances, each rounded.
+            expected = cent(lineSum).add(cent(chargeSum)).subtract(cent(allowanceSum));
+            difference = stated.subtract(expected);
+            if (spec.perRate || spec.category.equals(VatCategory.NOT_SUBJECT_TO_VAT)) {
+                ok = difference.signum() == 0;
+            } else {
+                // -1 < difference <= 1
+                ok = difference.compareTo(ONE) <= 0 && difference.compareTo(ONE.negate()) > 0;
+            }
+        } else if (spec.perRate) {
+            ok = difference.abs().compareTo(ONE) < 0;
             // The official rule for S also requires a line, allowance or charge with this rate.
             ok = ok && (found || !spec.category.equals(VatCategory.STANDARD_RATE));
         } else {
-            ok = stated.compareTo(expected) == 0;
+            ok = difference.signum() == 0;
         }
         if (!ok) {
-            String scope = spec.perRate ? "with the rate " + breakdown.rate() : "of this category";
+            String scope = byRate ? "with the rate " + breakdown.rate() : "of this category";
             findings.error(spec.rule("08"), path + "/BT-116", "The taxable amount " + stated.toPlainString()
                     + " of the category '" + spec.name + "' must equal the line net amounts plus charges minus "
                     + "allowances " + scope + ", which is " + Amount.rounded(expected) + ".");
         }
+        return entries;
     }
 
-    /** Tells whether an entry counts towards a breakdown: same category, and for S, L and M the same rate. */
-    private static boolean matches(Spec spec, Percentage rate, VatCategory category, Percentage itemRate) {
-        return spec.category.equals(category) && (!spec.perRate || Objects.equals(rate, itemRate));
+    /** Rounds to cents as XPath {@code round} does: halves go towards positive infinity. */
+    private static BigDecimal cent(BigDecimal value) {
+        return value.movePointRight(2).add(new BigDecimal("0.5")).setScale(0, RoundingMode.FLOOR).movePointLeft(2);
     }
 
-    /** Rule 09: the tax amount is zero, or for S, L and M the taxable amount times the rate. */
-    private static void taxAmount(Spec spec, VatBreakdown breakdown, String path, Findings findings) {
+    /** Tells whether an entry counts towards a breakdown: same category, and if by rate, the same rate. */
+    private static boolean matches(Spec spec, boolean byRate, Percentage rate, VatCategory category,
+            Percentage itemRate) {
+        return spec.category.equals(category) && (!byRate || Objects.equals(rate, itemRate));
+    }
+
+    /**
+     * Rule 09: the tax amount is zero, or for S, L and M the taxable amount times the rate.
+     *
+     * @param entries for EXTENDED, the number of lines, allowances and charges of the breakdown:
+     *        for S the tax may differ by 0.01 for each; -1 for the rule of EN16931
+     */
+    private static void taxAmount(Spec spec, VatBreakdown breakdown, String path, int entries, Findings findings) {
         if (breakdown.taxAmount() == null) {
             return;
         }
@@ -279,6 +363,20 @@ final class VatCategoryRules {
             return;
         }
         if (breakdown.rate() == null || breakdown.taxableAmount() == null) {
+            return;
+        }
+        if (entries >= 0 && spec.category.equals(VatCategory.STANDARD_RATE)) {
+            // BR-FXEXT-S-09b: taxable × rate ÷ 100 rounded as XPath rounds, with the sign kept.
+            BigDecimal exact = breakdown.taxableAmount().toBigDecimal().multiply(breakdown.rate().toBigDecimal())
+                    .movePointLeft(2);
+            BigDecimal rounded = exact.movePointRight(2).add(new BigDecimal("0.5")).setScale(0, RoundingMode.FLOOR)
+                    .movePointLeft(2);
+            if (tax.subtract(rounded).abs().compareTo(Findings.CENT.multiply(BigDecimal.valueOf(entries))) > 0) {
+                findings.error(spec.rule("09"), path + "/BT-117", "The tax amount " + tax.toPlainString()
+                        + " of the category '" + spec.name + "' must equal the taxable amount times the rate, "
+                        + rounded.toPlainString() + ", give or take 0.01 for each line, allowance and charge "
+                        + "with this rate.");
+            }
             return;
         }
         BigDecimal expected = expectedTax(breakdown.taxableAmount(), breakdown.rate());
@@ -354,6 +452,15 @@ final class VatCategoryRules {
     private static boolean hasBreakdown(Invoice invoice, VatCategory category) {
         for (VatBreakdown breakdown : invoice.vatBreakdowns()) {
             if (category.equals(breakdown.category())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean usedInLogistics(List<LogisticsServiceCharge> charges, VatCategory category) {
+        for (LogisticsServiceCharge charge : charges) {
+            if (category.equals(charge.vatCategory())) {
                 return true;
             }
         }

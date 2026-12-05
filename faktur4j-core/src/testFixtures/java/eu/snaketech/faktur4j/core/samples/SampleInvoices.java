@@ -19,7 +19,9 @@ import eu.snaketech.faktur4j.core.model.ItemAttribute;
 import eu.snaketech.faktur4j.core.model.ItemClassification;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
+import eu.snaketech.faktur4j.core.model.LineSubtype;
 import eu.snaketech.faktur4j.core.model.LineVatInformation;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.MimeCode;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentCard;
@@ -462,6 +464,44 @@ public final class SampleInvoices {
                         .item(ItemInformation.builder().name("Sample").build())
                         .build())
                 .build();
+    }
+
+    /**
+     * A Factur-X EXTENDED invoice with sub-lines and a logistics service charge: a GROUP line
+     * with two DETAIL lines under it, an INFORMATION line, and a freight charge at 7 %. Only the
+     * detail lines and the charge count in the totals. It is not in {@link #valid()}, since only
+     * CII in the profile EXTENDED can hold it.
+     *
+     * @return the calculated invoice
+     */
+    public static Invoice extendedSubLines() {
+        InvoiceLine group = InvoiceLine.builder()
+                .identifier("1")
+                .subtype(LineSubtype.GROUP)
+                .quantity(Quantity.of("1"))
+                .unitCode("C62")
+                .netAmount(Amount.of("150.00"))
+                .item(ItemInformation.builder().name("Büroset").build())
+                .build();
+        InvoiceLine info = InvoiceLine.builder()
+                .identifier("1.3")
+                .parentIdentifier("1")
+                .subtype(LineSubtype.INFORMATION)
+                .note("Aufbau inklusive")
+                .item(ItemInformation.builder().name("Hinweis").build())
+                .build();
+        return calculated(header("2026-1101")
+                .processControl(ProcessControl.of(Specification.FACTUR_X_EXTENDED))
+                .paymentDueDate(LocalDate.of(2027, 1, 3))
+                .addLine(group)
+                .addLine(line("1.1", "1", "100.00", "H87", VatCategory.STANDARD_RATE, "19").toBuilder()
+                        .parentIdentifier("1").subtype(LineSubtype.DETAIL).build())
+                .addLine(line("1.2", "2", "25.00", "H87", VatCategory.STANDARD_RATE, "19").toBuilder()
+                        .parentIdentifier("1").subtype(LineSubtype.DETAIL).build())
+                .addLine(info)
+                .addLine(line("2", "3", "10.00", "H87", VatCategory.STANDARD_RATE, "7"))
+                .addLogisticsServiceCharge(LogisticsServiceCharge.of("Fracht", Amount.of("12.50"),
+                        VatCategory.STANDARD_RATE, Percentage.of("7"))));
     }
 
     /** The header of a valid XRechnung without lines: a German seller and buyer, SEPA credit transfer. */

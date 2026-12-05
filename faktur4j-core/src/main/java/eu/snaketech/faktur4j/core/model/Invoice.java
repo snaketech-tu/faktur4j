@@ -31,7 +31,7 @@ public final class Invoice extends ModelObject {
         "invoicedObjectIdentifier", "buyerAccountingReference", "paymentTerms", "notes",
         "processControl", "precedingInvoices", "seller", "buyer", "payee",
         "sellerTaxRepresentative", "delivery", "paymentInstructions", "allowances", "charges",
-        "totals", "vatBreakdowns", "additionalDocuments", "lines"
+        "logisticsServiceCharges", "totals", "vatBreakdowns", "additionalDocuments", "lines"
     };
 
     private final String number;
@@ -64,6 +64,7 @@ public final class Invoice extends ModelObject {
     private final PaymentInstructions paymentInstructions;
     private final List<DocumentAllowanceCharge> allowances;
     private final List<DocumentAllowanceCharge> charges;
+    private final List<LogisticsServiceCharge> logisticsServiceCharges;
     private final DocumentTotals totals;
     private final List<VatBreakdown> vatBreakdowns;
     private final List<AdditionalDocument> additionalDocuments;
@@ -100,6 +101,7 @@ public final class Invoice extends ModelObject {
         this.paymentInstructions = builder.paymentInstructions;
         this.allowances = copy(builder.allowances);
         this.charges = copy(builder.charges);
+        this.logisticsServiceCharges = copy(builder.logisticsServiceCharges);
         this.totals = builder.totals;
         this.vatBreakdowns = copy(builder.vatBreakdowns);
         this.additionalDocuments = copy(builder.additionalDocuments);
@@ -152,6 +154,7 @@ public final class Invoice extends ModelObject {
         builder.paymentInstructions = paymentInstructions;
         builder.allowances.addAll(allowances);
         builder.charges.addAll(charges);
+        builder.logisticsServiceCharges.addAll(logisticsServiceCharges);
         builder.totals = totals;
         builder.vatBreakdowns.addAll(vatBreakdowns);
         builder.additionalDocuments.addAll(additionalDocuments);
@@ -450,6 +453,16 @@ public final class Invoice extends ModelObject {
     }
 
     /**
+     * Returns the logistics service charges (BT-X-271 to BT-X-274, 0..n), a term of the profile
+     * EXTENDED of Factur-X and ZUGFeRD. They count like document level charges.
+     *
+     * @return the logistics service charges, never {@code null}; the list cannot be modified
+     */
+    public List<LogisticsServiceCharge> logisticsServiceCharges() {
+        return logisticsServiceCharges;
+    }
+
+    /**
      * Returns the document totals (BG-22, 1..1).
      *
      * @return the document totals, or {@code null} if it is not set
@@ -496,7 +509,7 @@ public final class Invoice extends ModelObject {
             despatchAdviceReference, tenderOrLotReference, invoicedObjectIdentifier,
             buyerAccountingReference, paymentTerms, notes, processControl, precedingInvoices,
             seller, buyer, payee, sellerTaxRepresentative, delivery, paymentInstructions,
-            allowances, charges, totals, vatBreakdowns, additionalDocuments, lines
+            allowances, charges, logisticsServiceCharges, totals, vatBreakdowns, additionalDocuments, lines
         };
     }
 
@@ -543,6 +556,7 @@ public final class Invoice extends ModelObject {
         private PaymentInstructions paymentInstructions;
         private final List<DocumentAllowanceCharge> allowances = new ArrayList<>();
         private final List<DocumentAllowanceCharge> charges = new ArrayList<>();
+        private final List<LogisticsServiceCharge> logisticsServiceCharges = new ArrayList<>();
         private DocumentTotals totals;
         private final List<VatBreakdown> vatBreakdowns = new ArrayList<>();
         private final List<AdditionalDocument> additionalDocuments = new ArrayList<>();
@@ -981,6 +995,36 @@ public final class Invoice extends ModelObject {
             }
             this.charges.clear();
             this.charges.addAll(entries);
+            return this;
+        }
+
+        /**
+         * Adds a logistics service charge (EXTENDED, BT-X-271 to BT-X-274, 0..n).
+         *
+         * @param charge the charge to add
+         * @return this builder
+         * @throws NullPointerException if the charge is {@code null}
+         */
+        public Builder addLogisticsServiceCharge(LogisticsServiceCharge charge) {
+            logisticsServiceCharges.add(Objects.requireNonNull(charge,
+                    "Logistics service charges must not contain null"));
+            return this;
+        }
+
+        /**
+         * Replaces the logistics service charges (EXTENDED, BT-X-271 to BT-X-274, 0..n).
+         *
+         * @param charges the new entries, in order; the collection is copied
+         * @return this builder
+         * @throws NullPointerException if the collection or one of its entries is {@code null}
+         */
+        public Builder logisticsServiceCharges(Collection<? extends LogisticsServiceCharge> charges) {
+            List<LogisticsServiceCharge> entries = new ArrayList<>(charges);
+            for (LogisticsServiceCharge entry : entries) {
+                Objects.requireNonNull(entry, "Logistics service charges must not contain null");
+            }
+            this.logisticsServiceCharges.clear();
+            this.logisticsServiceCharges.addAll(entries);
             return this;
         }
 

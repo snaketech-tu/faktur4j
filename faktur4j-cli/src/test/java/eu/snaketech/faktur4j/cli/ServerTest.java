@@ -123,7 +123,7 @@ class ServerTest {
 
         Response schema = call("GET", "/v1/schema", null);
         assertThat(schema.status).isEqualTo(200);
-        assertThat(schema.json().get("$id")).isEqualTo("urn:faktur4j:schema:invoice:1.0");
+        assertThat(schema.json().get("$id")).isEqualTo("urn:faktur4j:schema:invoice:1.1");
     }
 
     @Test

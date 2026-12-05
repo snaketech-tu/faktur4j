@@ -17,6 +17,7 @@ import eu.snaketech.faktur4j.core.model.ItemAttribute;
 import eu.snaketech.faktur4j.core.model.ItemClassification;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
+import eu.snaketech.faktur4j.core.model.LineSubtype;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentInstructions;
 import eu.snaketech.faktur4j.core.model.Period;
@@ -26,7 +27,10 @@ import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
+import eu.snaketech.faktur4j.core.types.Amount;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** The rules BR-01 to BR-65 and the BR-CO rules that are not calculations. */
 final class InvoiceRules {
@@ -40,7 +44,7 @@ final class InvoiceRules {
     private InvoiceRules() {
     }
 
-    static void check(Invoice invoice, Findings findings) {
+    static void check(Invoice invoice, Findings findings, boolean extended) {
         header(invoice, findings);
         seller(invoice.seller(), findings);
         buyer(invoice.buyer(), findings);
@@ -54,7 +58,85 @@ final class InvoiceRules {
         totals(invoice, findings);
         vatBreakdowns(invoice.vatBreakdowns(), findings);
         additionalDocuments(invoice.additionalDocuments(), findings);
-        lines(invoice.lines(), findings);
+        lines(invoice.lines(), extended, findings);
+        if (extended) {
+            subLines(invoice.lines(), findings);
+        }
+    }
+
+    /**
+     * BR-FXEXT-06, 08, 11 and 12 of Factur-X EXTENDED: a line with a parent line (BT-X-304) has a
+     * subtype (BT-X-8), and the parent is a line of the invoice. The net amount of a GROUP line, if
+     * given, is the sum of the net amounts of its DETAIL and GROUP sub-lines, and its GROUP
+     * sub-lines then have a net amount.
+     */
+    private static void subLines(List<InvoiceLine> lines, Findings findings) {
+        Set<String> identifiers = new HashSet<>();
+        for (InvoiceLine line : lines) {
+            if (!blank(line.identifier())) {
+                identifiers.add(line.identifier().trim());
+            }
+        }
+        for (int i = 0; i < lines.size(); i++) {
+            InvoiceLine line = lines.get(i);
+            if (blank(line.parentIdentifier())) {
+                continue;
+            }
+            String path = at("BG-25", i);
+            if (line.subtype() == null) {
+                findings.error("BR-FXEXT-06", path + "/BT-X-8", "A line with a parent line (BT-X-304) must have a "
+                        + "line subtype (BT-X-8).");
+            }
+            if (!identifiers.contains(line.parentIdentifier().trim())) {
+                findings.error("BR-FXEXT-11", path + "/BT-X-304", "The parent line '" + line.parentIdentifier()
+                        + "' must be the identifier (BT-126) of a line of the invoice.");
+            }
+        }
+        for (int i = 0; i < lines.size(); i++) {
+            InvoiceLine group = lines.get(i);
+            if (group.subtype() == LineSubtype.GROUP && group.netAmount() != null && !blank(group.identifier())) {
+                groupSum(group, at("BG-25", i), lines, findings);
+            }
+        }
+    }
+
+    private static void groupSum(InvoiceLine group, String path, List<InvoiceLine> lines, Findings findings) {
+        Amount sum = Amount.ZERO;
+        boolean complete = true;
+        for (InvoiceLine child : lines) {
+            if (child.parentIdentifier() == null || !child.parentIdentifier().trim().equals(group.identifier().trim())
+                    || (child.subtype() != LineSubtype.DETAIL && child.subtype() != LineSubtype.GROUP)) {
+                continue;
+            }
+            if (child.netAmount() == null) {
+                complete = false;
+                if (child.subtype() == LineSubtype.GROUP) {
+                    findings.error("BR-FXEXT-12", path + "/BT-131", "The group line '" + group.identifier()
+                            + "' has a net amount, so its group sub-line '" + child.identifier()
+                            + "' must have one too.");
+                }
+            } else {
+                sum = sum.plus(child.netAmount());
+            }
+        }
+        if (!complete || !sum.equals(group.netAmount())) {
+            findings.error("BR-FXEXT-08", path + "/BT-131", "The net amount " + group.netAmount()
+                    + " of the group line '" + group.identifier() + "' must equal the sum of the net amounts of "
+                    + "its DETAIL and GROUP sub-lines" + (complete ? ", which is " + sum : "") + ".");
+        }
+    }
+
+    /**
+     * BR-CO-25, which the Schematron of Factur-X EXTENDED checks: an amount due above zero needs a
+     * payment due date (BT-9) or payment terms (BT-20).
+     */
+    static void paymentDue(Invoice invoice, Findings findings) {
+        DocumentTotals totals = invoice.totals();
+        if (totals != null && totals.amountDueForPayment() != null && totals.amountDueForPayment().signum() > 0
+                && invoice.paymentDueDate() == null && blank(invoice.paymentTerms())) {
+            findings.error("BR-CO-25", "BT-9", "An invoice with an amount due for payment above zero must have a "
+                    + "payment due date (BT-9) or payment terms (BT-20).");
+        }
     }
 
     private static void header(Invoice invoice, Findings findings) {
@@ -331,23 +413,31 @@ final class InvoiceRules {
         }
     }
 
-    private static void lines(List<InvoiceLine> lines, Findings findings) {
+    private static void lines(List<InvoiceLine> lines, boolean extended, Findings findings) {
         for (int i = 0; i < lines.size(); i++) {
             InvoiceLine line = lines.get(i);
             String path = at("BG-25", i);
             if (blank(line.identifier())) {
                 findings.error("BR-21", path + "/BT-126", "An invoice line must have an identifier.");
             }
+            if (extended && !LineSubtype.counts(line)) {
+                // EXTENDED requires quantity, unit, net amount, net price and VAT category only of
+                // detail lines; a group or information line keeps the other line rules.
+                item(line.item(), path, extended, findings);
+                lineRest(line, path, findings);
+                continue;
+            }
             if (line.quantity() == null) {
                 findings.error("BR-22", path + "/BT-129", "An invoice line must have an invoiced quantity.");
             }
-            if (blank(line.unitCode())) {
+            // In CII the unit code is an attribute of the quantity; EXTENDED checks it there.
+            if (blank(line.unitCode()) || extended && line.quantity() == null) {
                 findings.error("BR-23", path + "/BT-130", "An invoice line must have a unit of measure code.");
             }
             if (line.netAmount() == null) {
                 findings.error("BR-24", path + "/BT-131", "An invoice line must have a net amount.");
             }
-            item(line.item(), path, findings);
+            item(line.item(), path, extended, findings);
             if (line.price() == null || line.price().netPrice() == null) {
                 findings.error("BR-26", path + "/BG-29/BT-146", "An invoice line must have an item net price.");
             }
@@ -355,15 +445,19 @@ final class InvoiceRules {
                 findings.error("BR-CO-04", path + "/BG-30/BT-151",
                         "An invoice line must have an invoiced item VAT category code.");
             }
-            period(line.period(), path + "/BG-26", "BT-134", "BT-135", "BR-30", "BR-CO-20", findings);
-            lineLevel(line.allowances(), path + "/BG-27", "BT-136", "BT-139", "BR-41", "BR-42", "BR-CO-23",
-                    "allowance", findings);
-            lineLevel(line.charges(), path + "/BG-28", "BT-141", "BT-144", "BR-43", "BR-44", "BR-CO-24",
-                    "charge", findings);
+            lineRest(line, path, findings);
         }
     }
 
-    private static void item(ItemInformation item, String linePath, Findings findings) {
+    private static void lineRest(InvoiceLine line, String path, Findings findings) {
+        period(line.period(), path + "/BG-26", "BT-134", "BT-135", "BR-30", "BR-CO-20", findings);
+        lineLevel(line.allowances(), path + "/BG-27", "BT-136", "BT-139", "BR-41", "BR-42", "BR-CO-23",
+                "allowance", findings);
+        lineLevel(line.charges(), path + "/BG-28", "BT-141", "BT-144", "BR-43", "BR-44", "BR-CO-24",
+                "charge", findings);
+    }
+
+    private static void item(ItemInformation item, String linePath, boolean extended, Findings findings) {
         if (item == null || blank(item.name())) {
             findings.error("BR-25", linePath + "/BG-31/BT-153", "An invoice line must have an item name.");
         }
@@ -384,9 +478,19 @@ final class InvoiceRules {
         List<ItemAttribute> attributes = item.attributes();
         for (int i = 0; i < attributes.size(); i++) {
             ItemAttribute attribute = attributes.get(i);
-            if (blank(attribute.name()) || blank(attribute.value())) {
-                findings.error("BR-54", linePath + "/BG-31/" + at("BG-32", i),
-                        "An item attribute must have a name and a value.");
+            String path = linePath + "/BG-31/" + at("BG-32", i);
+            if (!extended) {
+                if (blank(attribute.name()) || blank(attribute.value())) {
+                    findings.error("BR-54", path, "An item attribute must have a name and a value.");
+                }
+                continue;
+            }
+            // EXTENDED splits BR-54 into a rule on the name and one on the value.
+            if (blank(attribute.name())) {
+                findings.error("BR-FXEXT-BR-54-1", path + "/BT-160", "An item attribute must have a name.");
+            }
+            if (blank(attribute.value())) {
+                findings.error("BR-FXEXT-BR-54-2", path + "/BT-161", "An item attribute must have a value.");
             }
         }
     }

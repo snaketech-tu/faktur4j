@@ -4,6 +4,16 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **All ZUGFeRD / Factur-X profiles**: MINIMUM, BASIC WL and BASIC besides EN 16931, EXTENDED and XRECHNUNG. `Profile` names them; `CiiWriter.profile(Profile)` writes an invoice in a profile and leaves out what its schema does not allow; `BusinessRules.forProfile(Profile)` checks the rules of the profile, with the rule names and tolerances of the official Factur-X 1.09.2 Schematron (including BR-FXEXT for EXTENDED). The command line tool and the REST server take these profiles in `--profile` and `--rules`.
+- **EXTENDED sub-lines and logistics service charges**: line subtype (BT-X-8) and parent line (BT-X-304), and logistics service charges (BT-X-271 to BT-X-274), in the model, CII, the calculator, the rules, the JSON format and the rendered invoice. All 61 example invoices of the ZUGFeRD 2.5.2 package are read, pass the rules of their profile and are written again valid against the official schema and Schematron.
+
+### Changed
+
+- The JSON invoice format is now version 1.1, with the new optional properties `parentIdentifier` and `subtype` of a line and `logisticsServiceCharges`. Documents of version 1.0 stay valid.
+- `UblWriter` refuses an invoice with sub-lines or logistics service charges, which UBL cannot hold.
+
 ## [1.0.0] - 2026-12-05
 
 The first release.

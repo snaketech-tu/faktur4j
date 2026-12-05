@@ -4,7 +4,7 @@ package eu.snaketech.faktur4j.json;
 public final class InvoiceJson {
 
     /** The version of the format that this library writes. */
-    public static final String VERSION = "1.0";
+    public static final String VERSION = "1.1";
 
     /** The major version of {@link #VERSION}; the reader accepts every document of this major version. */
     public static final int MAJOR_VERSION = 1;
@@ -13,7 +13,7 @@ public final class InvoiceJson {
     public static final String VERSION_PROPERTY = "formatVersion";
 
     /** The identifier of the JSON Schema of the format ({@code $id}). */
-    public static final String SCHEMA_ID = "urn:faktur4j:schema:invoice:1.0";
+    public static final String SCHEMA_ID = "urn:faktur4j:schema:invoice:1.1";
 
     /** The media type for documents in the format. */
     public static final String MEDIA_TYPE = "application/json";

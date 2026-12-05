@@ -3,6 +3,7 @@ package eu.snaketech.faktur4j.pdf;
 import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import eu.snaketech.faktur4j.core.io.XmlElement;
 import eu.snaketech.faktur4j.core.io.XmlIo;
+import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.model.Specification;
 import java.io.ByteArrayInputStream;
 
@@ -15,21 +16,19 @@ import java.io.ByteArrayInputStream;
 public enum HybridProfile {
 
     /** The MINIMUM profile: not a complete invoice, only the data for booking. */
-    MINIMUM("MINIMUM", "urn:factur-x.eu:1p0:minimum", "factur-x.xml", "1.0", "Data"),
+    MINIMUM("MINIMUM", Specification.FACTUR_X_MINIMUM, "factur-x.xml", "1.0", "Data"),
 
     /** The BASIC WL profile: BASIC without the invoice lines, not a complete invoice. */
-    BASIC_WL("BASIC WL", "urn:factur-x.eu:1p0:basicwl", "factur-x.xml", "1.0", "Data"),
+    BASIC_WL("BASIC WL", Specification.FACTUR_X_BASIC_WL, "factur-x.xml", "1.0", "Data"),
 
     /** The BASIC profile: a subset of EN16931. */
-    BASIC("BASIC", Specification.EN16931 + "#compliant#urn:factur-x.eu:1p0:basic", "factur-x.xml", "1.0",
-            "Alternative"),
+    BASIC("BASIC", Specification.FACTUR_X_BASIC, "factur-x.xml", "1.0", "Alternative"),
 
     /** The EN 16931 profile: the complete core invoice model, called COMFORT in ZUGFeRD. */
     EN16931("EN 16931", Specification.EN16931, "factur-x.xml", "1.0", "Alternative"),
 
     /** The EXTENDED profile: EN16931 with extensions. */
-    EXTENDED("EXTENDED", Specification.EN16931 + "#conformant#urn:factur-x.eu:1p0:extended", "factur-x.xml",
-            "1.0", "Alternative"),
+    EXTENDED("EXTENDED", Specification.FACTUR_X_EXTENDED, "factur-x.xml", "1.0", "Alternative"),
 
     /** The XRECHNUNG profile of ZUGFeRD: an XRechnung 3.0 invoice inside the PDF. */
     XRECHNUNG("XRECHNUNG", Specification.XRECHNUNG_3_0, "xrechnung.xml", "3.0", "Alternative");
@@ -95,25 +94,35 @@ public enum HybridProfile {
     }
 
     /**
-     * Finds the profile for a specification identifier (BT-24).
+     * Returns the profile of the invoice model that this profile embeds.
+     *
+     * @return the profile of the same name
+     */
+    public Profile profile() {
+        return Profile.valueOf(name());
+    }
+
+    /**
+     * Returns the hybrid profile for a profile of the invoice model.
+     *
+     * @param profile the profile
+     * @return the hybrid profile of the same name
+     * @throws NullPointerException if the profile is {@code null}
+     */
+    public static HybridProfile of(Profile profile) {
+        return valueOf(profile.name());
+    }
+
+    /**
+     * Finds the profile for a specification identifier (BT-24), as
+     * {@link Profile#forSpecification(String)} does.
      *
      * @param specificationIdentifier the specification identifier, or {@code null}
      * @return the profile, or {@code null} if the identifier belongs to none
      */
     public static HybridProfile forSpecification(String specificationIdentifier) {
-        if (specificationIdentifier == null) {
-            return null;
-        }
-        String identifier = specificationIdentifier.trim();
-        if (Specification.isXRechnung(identifier)) {
-            return XRECHNUNG;
-        }
-        for (HybridProfile profile : values()) {
-            if (profile.specificationIdentifier.equals(identifier)) {
-                return profile;
-            }
-        }
-        return null;
+        Profile profile = Profile.forSpecification(specificationIdentifier);
+        return profile == null ? null : of(profile);
     }
 
     /**
