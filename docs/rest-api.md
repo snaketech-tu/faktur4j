@@ -67,7 +67,7 @@ The body is a JSON object:
 | `pdf` | The PDF/A file, in Base64. Give this or `render`. |
 | `render` | `true` to have the visible invoice drawn from the invoice data, instead of `pdf`. |
 | `language` | With `render`: `de` or `en`. Default: German for a seller in Germany, Austria, Switzerland or Liechtenstein, English otherwise. |
-| `logo` | With `render`: a PNG or JPEG image for the letterhead, in Base64. |
+| `logo` | With `render`: a PNG or JPEG image of at most 4000 by 4000 pixels for the letterhead, in Base64. |
 | `invoice` | The invoice in the JSON invoice format. Give this or `xml`. |
 | `xml` | Finished CII XML, in Base64. It is embedded as it is; the business rules are not checked, only that it is a Cross Industry Invoice. |
 | `profile` | The profile, as for the command line tool. Default: found from the invoice. |

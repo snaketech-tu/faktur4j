@@ -494,7 +494,16 @@ public final class UblWriter {
     private static void taxTotals(XmlElement root, Invoice invoice, String currency) {
         DocumentTotals totals = invoice.totals();
         XmlElement total = root.add("cac:TaxTotal");
-        amount(total, "cbc:TaxAmount", totals == null ? null : totals.totalVat(), currency);
+        Amount totalVat = totals == null ? null : totals.totalVat();
+        if (totalVat == null && totals != null) {
+            // UBL requires the VAT total (BT-110), CII does not when it is zero. It is the sum of
+            // the tax amounts of the breakdown (BR-CO-14).
+            totalVat = Amount.ZERO;
+            for (VatBreakdown breakdown : invoice.vatBreakdowns()) {
+                totalVat = breakdown.taxAmount() == null ? totalVat : totalVat.plus(breakdown.taxAmount());
+            }
+        }
+        amount(total, "cbc:TaxAmount", totalVat, currency);
         for (VatBreakdown breakdown : invoice.vatBreakdowns()) {
             XmlElement subtotal = total.add("cac:TaxSubtotal");
             amount(subtotal, "cbc:TaxableAmount", breakdown.taxableAmount(), currency);
@@ -592,7 +601,8 @@ public final class UblWriter {
         if (price.discount() != null || price.grossPrice() != null) {
             XmlElement allowance = element.add("cac:AllowanceCharge");
             allowance.add("cbc:ChargeIndicator", "false");
-            amount(allowance, "cbc:Amount", price.discount(), currency);
+            // The schema requires the amount, so a gross price without a discount gets a discount of zero.
+            amount(allowance, "cbc:Amount", price.discount() == null ? Amount.ZERO : price.discount(), currency);
             amount(allowance, "cbc:BaseAmount", price.grossPrice(), currency);
         }
     }

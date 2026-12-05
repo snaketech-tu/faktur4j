@@ -669,8 +669,12 @@ public final class UblReader {
         }
         XmlElement allowance = element.child("AllowanceCharge");
         if (allowance != null) {
-            price.discount(value(allowance.child("Amount"), UnitPrice::of));
-            price.grossPrice(value(allowance.child("BaseAmount"), UnitPrice::of));
+            UnitPrice discount = value(allowance.child("Amount"), UnitPrice::of);
+            UnitPrice gross = value(allowance.child("BaseAmount"), UnitPrice::of);
+            // The schema requires the amount, so a gross price without a discount is written with a
+            // discount of zero; that zero is no discount (BT-147).
+            price.discount(gross != null && discount != null && discount.isZero() ? null : discount);
+            price.grossPrice(gross);
         }
         return price.build();
     }

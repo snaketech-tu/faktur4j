@@ -16,8 +16,9 @@ import java.util.List;
  * The calculation rules BR-CO-10 to BR-CO-17 on the document totals and the VAT breakdown.
  *
  * <p>A total that is missing is reported by BR-12 to BR-15 and not checked here. The VAT total
- * (BT-110) is required by BR-CO-15, as in both official syntax bindings, so an invoice without VAT
- * states it as zero. A missing paid amount (BT-113) or rounding amount (BT-114) counts as zero, and
+ * (BT-110) is required by BR-CO-15 unless the total with VAT (BT-112) equals the total without VAT
+ * (BT-109), which the CII binding of the official artefacts accepts without it; an invoice without
+ * VAT should still state it as zero, since UBL always needs it. A missing paid amount (BT-113) or rounding amount (BT-114) counts as zero, and
  * a missing sum of allowances or charges (BT-107, BT-108) as zero in BR-CO-13.
  */
 final class CalculationRules {
@@ -64,8 +65,13 @@ final class CalculationRules {
                     "the sum of the VAT category tax amounts (BT-117)", findings);
         }
         if (totals.totalVat() == null) {
-            findings.error("BR-CO-15", "BG-22/BT-110", "The invoice total VAT amount must be given, as 0.00 if "
-                    + "there is no VAT, so that BT-112 = BT-109 + BT-110 can be checked.");
+            // Without a VAT total the official artefacts (CII binding) accept the invoice only if
+            // BT-112 = BT-109; the UBL writer then writes the sum of the breakdown as BT-110.
+            if (totals.totalWithVat() == null || !totals.totalWithVat().equals(totals.totalWithoutVat())) {
+                findings.error("BR-CO-15", "BG-22/BT-110", "The invoice total VAT amount must be given, as 0.00 "
+                        + "if there is no VAT, unless the total with VAT (BT-112) equals the total without VAT "
+                        + "(BT-109).");
+            }
         } else if (totals.totalWithVat() != null && totals.totalWithoutVat() != null) {
             equal("BR-CO-15", "BG-22/BT-112", totals.totalWithVat(), totals.totalWithoutVat().plus(totals.totalVat()),
                     "BT-109 plus BT-110", findings);

@@ -72,6 +72,8 @@ public final class SampleInvoices {
         samples.put("exempt-direct-debit", exemptWithDirectDebit());
         samples.put("not-subject-to-vat", notSubjectToVat());
         samples.put("corrected-invoice-prepaid", correctedPrepaid());
+        samples.put("vat-point-date-two-rates", vatPointDateTwoRates());
+        samples.put("gross-price-without-discount", grossPriceWithoutDiscount());
         return samples;
     }
 
@@ -245,6 +247,30 @@ public final class SampleInvoices {
                 .totals(DocumentTotals.builder().paidAmount(Amount.of("100.00")).roundingAmount(Amount.of("0.01"))
                         .build())
                 .addLine(line("1", "3", "33.33", "H87", VatCategory.STANDARD_RATE, "19")));
+    }
+
+    /** A VAT point date with two VAT rates: CII allows the date in one VAT breakdown only. */
+    public static Invoice vatPointDateTwoRates() {
+        return calculated(header("2026-1009")
+                .vatPointDate(LocalDate.of(2026, 11, 30))
+                .addLine(line("1", "2", "50.00", "H87", VatCategory.STANDARD_RATE, "19"))
+                .addLine(line("2", "4", "2.50", "H87", VatCategory.STANDARD_RATE, "7")));
+    }
+
+    /** A gross price without a price discount: UBL needs a discount amount anyway, written as zero. */
+    public static Invoice grossPriceWithoutDiscount() {
+        return calculated(header("2026-1010")
+                .addLine(InvoiceLine.builder()
+                        .identifier("1")
+                        .quantity(Quantity.of("3"))
+                        .unitCode("H87")
+                        .price(PriceDetails.builder()
+                                .netPrice(UnitPrice.of("12.50"))
+                                .grossPrice(UnitPrice.of("12.50"))
+                                .build())
+                        .vat(LineVatInformation.of(VatCategory.STANDARD_RATE, Percentage.of("19")))
+                        .item(ItemInformation.builder().name("Artikel 1").build())
+                        .build()));
     }
 
     /**

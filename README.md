@@ -367,6 +367,11 @@ The JSON invoice format is the model as JSON, with the same names as the Java ac
 - [docs/invoice.schema.json](docs/invoice.schema.json): the JSON Schema, for validation and code generation in your language
 - [docs/examples/invoice.json](docs/examples/invoice.json): a valid XRechnung with two VAT rates, an allowance and a charge
 
+### Limits
+
+- The model holds the EN16931 core invoice. When an invoice is read, content beyond it is left out: the additional terms of the Factur-X and ZUGFeRD profile EXTENDED and of the XRechnung extension, such as third party payments. Converting such an invoice drops that content.
+- CII has room for one preceding invoice reference (BG-3). `CiiWriter` refuses an invoice with more; write it as UBL.
+
 ## Modules
 
 | Module | Contents | Runtime dependencies |

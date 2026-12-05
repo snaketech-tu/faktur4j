@@ -21,11 +21,14 @@ import java.util.Arrays;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.fontbox.ttf.model.GsubData;
@@ -74,6 +77,9 @@ public final class InvoiceRenderer {
     private final Locale locale;
     private final byte[] regularFont;
     private final byte[] boldFont;
+    /** The largest width and height of a logo in pixels; the logo is drawn at most 60 mm wide. */
+    static final int MAX_LOGO_SIDE = 4000;
+
     private final BufferedImage logo;
     private final Instant creationTime;
 
@@ -141,9 +147,9 @@ public final class InvoiceRenderer {
      * Returns a renderer like this one that shows a logo at the top right of the first page. The
      * logo is scaled to fit 60 by 22 millimetres; transparent parts become white.
      *
-     * @param image a PNG or JPEG image, or {@code null} for no logo
+     * @param image a PNG or JPEG image of at most 4000 by 4000 pixels, or {@code null} for no logo
      * @return the renderer
-     * @throws IllegalArgumentException if the image cannot be read
+     * @throws IllegalArgumentException if the image cannot be read or is larger than that
      */
     public InvoiceRenderer logo(byte[] image) {
         return new InvoiceRenderer(locale, regularFont, boldFont, image == null ? null : decode(image), creationTime);
@@ -249,16 +255,35 @@ public final class InvoiceRenderer {
         return PDType0Font.load(document, font, true);
     }
 
-    /** Reads an image and puts it on white, so that the PDF needs no transparency. */
+    /**
+     * Reads an image and puts it on white, so that the PDF needs no transparency. The size is checked
+     * before the pixels are decoded, because a small file can claim a size that fills the memory.
+     */
     private static BufferedImage decode(byte[] image) {
         BufferedImage decoded;
-        try {
-            decoded = ImageIO.read(new ByteArrayInputStream(image));
+        try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(image))) {
+            Iterator<ImageReader> readers = in == null ? null : ImageIO.getImageReaders(in);
+            if (readers == null || !readers.hasNext()) {
+                throw new IllegalArgumentException("The logo is not an image that can be read; use PNG or JPEG.");
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                long width = reader.getWidth(0);
+                long height = reader.getHeight(0);
+                if (width > MAX_LOGO_SIDE || height > MAX_LOGO_SIDE) {
+                    throw new IllegalArgumentException("The logo is " + width + " by " + height
+                            + " pixels; at most " + MAX_LOGO_SIDE + " by " + MAX_LOGO_SIDE + " are allowed.");
+                }
+                decoded = reader.read(0);
+            } finally {
+                reader.dispose();
+            }
         } catch (IOException | RuntimeException e) {
+            if (e instanceof IllegalArgumentException) {
+                throw (IllegalArgumentException) e;
+            }
             throw new IllegalArgumentException("The logo cannot be read: " + e.getMessage(), e);
-        }
-        if (decoded == null) {
-            throw new IllegalArgumentException("The logo is not an image that can be read; use PNG or JPEG.");
         }
         BufferedImage opaque = new BufferedImage(decoded.getWidth(), decoded.getHeight(), BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = opaque.createGraphics();

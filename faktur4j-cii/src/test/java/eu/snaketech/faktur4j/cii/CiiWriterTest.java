@@ -13,6 +13,7 @@ import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.InvoiceLine;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentInstructions;
+import eu.snaketech.faktur4j.core.model.PrecedingInvoiceReference;
 import eu.snaketech.faktur4j.core.model.PriceDetails;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.samples.SampleInvoices;
@@ -58,6 +59,26 @@ class CiiWriterTest {
         assertThatThrownBy(() -> CiiWriter.create().write(broken, null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> CiiWriter.create().toBytes(broken)).isInstanceOf(InvoiceFormatException.class)
                 .hasMessageContaining("<ram:ID>");
+    }
+
+    @Test
+    void writesTheVatPointDateOnlyOnce() {
+        String xml = compact(SampleInvoices.vatPointDateTwoRates());
+
+        assertThat(xml.split("<ram:ApplicableTradeTax><ram:CalculatedAmount>", -1)).hasSize(3);
+        assertThat(xml.split("<ram:TaxPointDate>", -1)).hasSize(2);
+        assertThat(CiiReader.create().read(xml.getBytes(StandardCharsets.UTF_8)).vatPointDate())
+                .isEqualTo(SampleInvoices.vatPointDateTwoRates().vatPointDate());
+    }
+
+    @Test
+    void refusesMoreThanOnePrecedingInvoiceBecauseTheSchemaHoldsOne() {
+        Invoice one = SampleInvoices.creditNote();
+        Invoice two = one.toBuilder().addPrecedingInvoice(PrecedingInvoiceReference.of("2026-0998")).build();
+
+        assertThat(compact(one)).contains("<ram:InvoiceReferencedDocument><ram:IssuerAssignedID>2026-1001");
+        assertThatThrownBy(() -> CiiWriter.create().toBytes(two)).isInstanceOf(InvoiceFormatException.class)
+                .hasMessageContaining("one preceding invoice (BG-3) only, but the invoice refers to 2");
     }
 
     @Test
