@@ -1,6 +1,9 @@
 <div align="center">
 
-# faktur4j
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/faktur4j-logo-dark.svg">
+  <img alt="faktur4j" src="docs/logo/faktur4j-logo.svg" width="340">
+</picture>
 
 **E-invoices for Java and for everything else.**
 
