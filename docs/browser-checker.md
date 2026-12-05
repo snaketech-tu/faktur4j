@@ -28,7 +28,7 @@ Two things are only checked by the command line tool and the library:
 
 ### Online
 
-The page of the current `main` is published at <https://check.snaketech.eu/> by the workflow `pages.yml` (GitHub Pages). GitHub only serves the files; the check runs in your browser like on your own server, and the invoice is not uploaded.
+The page of the current `main` is published at <https://faktur4j.snaketech.eu/> by the workflow `pages.yml` (GitHub Pages). GitHub only serves the files; the check runs in your browser like on your own server, and the invoice is not uploaded.
 
 ### On your own server
 
