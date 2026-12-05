@@ -19,7 +19,18 @@ The full report is in [RESULTS.md](RESULTS.md). Measured with Mustang 2.26.0 on 
 
 For the first call in a new JVM (cold start), faktur4j is between 1.5 and 39 times faster. The closest result is the first hybrid PDF: 0.49 s against 0.73 s.
 
-faktur4j was not slower in any measurement. Read the next section before quoting a number.
+Memory, measured in three ways for the same tasks:
+
+| | faktur4j | Mustang |
+|---|---:|---:|
+| Allocated per call (10 lines) | 0.2 to 4 MB | 0.5 to 213 MB |
+| Smallest heap the task runs in | 2 to 13 MB | 11 to 95 MB |
+| Heap kept after the calls | 2.5 to 10 MB | 9 to 32 MB |
+| Classes loaded | 1100 to 2700 | 1900 to 6200 |
+
+The smallest heap of faktur4j is 1.7 to 8 times below that of Mustang, depending on the task. That gap is much smaller than the gap in allocation: most of what Mustang allocates is garbage that the collector frees again at once, which costs time more than it costs heap.
+
+faktur4j was not slower and did not need more memory in any measurement. Read the next section before quoting a number.
 
 ## What the numbers do not say
 
@@ -29,6 +40,8 @@ faktur4j was not slower in any measurement. Read the next section before quoting
 - **The files to read were written by faktur4j.** The tests prove that Mustang reads and accepts them and finds the same values, but they are not a sample of invoices found in the wild.
 - **One thread, one machine.** The published numbers come from a cloud virtual machine with 4 processors. Absolute times will differ on other hardware; the factors are large enough that their direction should not.
 - **Cold start is measured on a class path that holds both libraries.** Mustang brings Saxon, and JAXP then gives Saxon to faktur4j as well when it writes the PDF metadata. On its own class path, the first hybrid PDF of faktur4j takes about 0.3 s, not 0.5 s. Mustang is not affected the other way round.
+- **The memory numbers share the class path too.** With Saxon on the class path, faktur4j loads it for the PDF metadata, so its numbers for writing a hybrid PDF are higher here than on its own class path.
+- **Small heaps are a measurement, not a recommendation.** The smallest heap is found with the serial collector and makes the collector work all the time. A real service needs room above it.
 - **Both libraries share much of the PDF work.** Both use Apache PDFBox 3.0.8, so reading and saving the PDF itself costs the same for both. The difference comes from what happens around it.
 
 ## What is measured
@@ -49,6 +62,11 @@ Two series are measured:
 - **Warmed up:** the average time and the allocated memory of one call after the JIT compiler has done its work. This is what a server or a batch job sees. Calls per second on one thread are 1 divided by the time.
 - **Cold start:** the time of the very first call in a new JVM, averaged over 10 JVM starts. It includes loading the classes and, for Mustang, compiling its stylesheets. This is what a command line call sees.
 
+Memory is measured by a second program, because JMH only tells how much a call allocates, not how much has to fit into the heap at one time. For every task, a new JVM with the serial collector does the task 10 times:
+
+- **Smallest heap:** the smallest `-Xmx` with which the JVM completes the calls, found by trying. This is the peak of what the task needs at one time, and it decides the size of a container or function.
+- **Kept after the calls:** the heap still in use after a full collection, the memory outside the heap for classes and compiled code, and the number of loaded classes, in a JVM with plenty of heap. This is what stays occupied between calls in a server. A JVM with plenty of heap keeps caches that it gives up under pressure, so this number can lie above the smallest heap.
+
 ## How the comparison is kept fair
 
 - **The same invoice.** `Scenario` holds every value once; `Faktur4jInvoices` and `MustangInvoices` build the two models from it.
@@ -68,10 +86,12 @@ The build needs the same JDK as the library build (17 or newer).
 ./gradlew -p benchmarks jmh -Pmode=quick         # about 5 minutes, wide error margins
 ./gradlew -p benchmarks jmh -Pmode=smoke         # only proves that every benchmark runs
 ./gradlew -p benchmarks jmh -Ppattern=ReadCii    # only the benchmarks whose name matches
+./gradlew -p benchmarks memory                   # smallest heap and kept memory, about 15 minutes
+./gradlew -p benchmarks memory -Pmode=smoke      # only proves that the memory measurement runs
 ```
 
-The report is written to `benchmarks/build/results/report.md`, next to the raw JMH results as JSON and the input files. Close other programs for a full run. To publish new numbers, copy the report of a full run into [RESULTS.md](RESULTS.md).
+The report is written to `benchmarks/build/results/report.md`, next to the raw JMH results as JSON and the input files; the memory report is `benchmarks/build/results/memory/memory.md`. Close other programs for a full run. To publish new numbers, copy the reports of full runs into [RESULTS.md](RESULTS.md).
 
-CI runs the tests and the smoke mode on every pull request, so that the benchmarks keep working. It does not publish numbers: shared CI runners are too noisy for that.
+CI runs the tests and the smoke modes on every pull request, so that the benchmarks keep working. It does not publish numbers: shared CI runners are too noisy for that.
 
 To measure another Mustang release, change `mustangVersion` in [`build.gradle.kts`](build.gradle.kts).

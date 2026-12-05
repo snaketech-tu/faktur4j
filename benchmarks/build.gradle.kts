@@ -62,3 +62,22 @@ tasks.register<JavaExec>("jmh") {
     // A measurement is never up to date.
     outputs.upToDateWhen { false }
 }
+
+// ./gradlew -p benchmarks memory                   smallest heap and kept memory, about 15 minutes
+// ./gradlew -p benchmarks memory -Pmode=smoke      only proves that the measurement works
+tasks.register<JavaExec>("memory") {
+    group = "verification"
+    description = "Measures the memory faktur4j and Mustang need and writes build/results/memory/memory.md."
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass = "eu.snaketech.faktur4j.benchmarks.MemoryRunner"
+    jvmArgs("-Dstdout.encoding=UTF-8")
+
+    val mode = providers.gradleProperty("mode").orElse("full")
+    val results = layout.buildDirectory.dir("results/memory")
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf(mode.get(), results.get().asFile.path)
+    })
+    outputs.dir(results)
+    // A measurement is never up to date.
+    outputs.upToDateWhen { false }
+}

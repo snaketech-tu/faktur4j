@@ -1,6 +1,6 @@
 # Results
 
-The report of the full run (`./gradlew -p benchmarks jmh`) of 2026-12-04, on a cloud virtual machine. What is measured, and what the numbers do and do not say, is in the [README](README.md).
+The reports of the full runs on a cloud virtual machine: time and allocation (`./gradlew -p benchmarks jmh`) of 2026-12-04, memory (`./gradlew -p benchmarks memory`) of 2026-12-05. What is measured, and what the numbers do and do not say, is in the [README](README.md).
 
 - faktur4j from the working tree, Mustang 2.26.0
 - JVM: OpenJDK 64-Bit Server VM 21.0.13.1+2-1-24.04.1-Ubuntu, heap fixed at 1 GB, default collector
@@ -43,3 +43,45 @@ Time of the first call in a new JVM, with 10 lines: the average of 10 JVM starts
 | Write hybrid PDF | 488 ± 71 ms | 729 ± 85 ms | 1.5 |
 | Read hybrid PDF | 141 ± 35 ms | 437 ± 90 ms | 3.1 |
 | Render invoice as PDF (different layout) | 313 ± 85 ms | 3.86 ± 0.31 s | 12 |
+
+## Memory
+
+Each number comes from a new JVM (OpenJDK 64-Bit Server VM 21.0.13.1+2-1-24.04.1-Ubuntu, serial collector) that does the task 10 times. "Factor" is Mustang divided by faktur4j.
+
+### Smallest heap
+
+The smallest `-Xmx` with which the JVM completes the calls: the peak of what the task needs at one time.
+
+| Task | Lines | faktur4j | Mustang | Factor |
+|---|---:|---:|---:|---:|
+| Write CII XML (with totals) | 10 | 2 MB | 11 MB | 5.5 |
+| Write CII XML (with totals) | 1000 | 9 MB | 19 MB | 2.1 |
+| Read CII XML | 10 | 5 MB | 13 MB | 2.6 |
+| Read CII XML | 1000 | 11 MB | 61 MB | 5.5 |
+| Validate CII XML (different depth) | 10 | 5 MB | 35 MB | 7.0 |
+| Validate CII XML (different depth) | 1000 | 13 MB | 95 MB | 7.3 |
+| Write hybrid PDF | 10 | 11 MB | 19 MB | 1.7 |
+| Write hybrid PDF | 100 | 11 MB | 19 MB | 1.7 |
+| Read hybrid PDF | 10 | 5 MB | 13 MB | 2.6 |
+| Read hybrid PDF | 100 | 7 MB | 17 MB | 2.4 |
+| Render invoice as PDF (different layout) | 10 | 9 MB | 55 MB | 6.1 |
+| Render invoice as PDF (different layout) | 100 | 9 MB | 75 MB | 8.3 |
+
+### Kept after the calls
+
+What stays occupied when the calls are done, in a JVM with plenty of heap: the heap in use after a full collection (including the prepared input), the memory outside the heap for classes and compiled code, and the number of loaded classes.
+
+| Task | Lines | faktur4j heap | Mustang heap | Factor | faktur4j outside heap | Mustang outside heap | faktur4j classes | Mustang classes |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Write CII XML (with totals) | 10 | 2.5 MB | 9.1 MB | 3.6 | 3.1 MB | 10.1 MB | 1065 | 1913 |
+| Write CII XML (with totals) | 1000 | 3.0 MB | 9.7 MB | 3.3 | 3.8 MB | 10.9 MB | 1065 | 1913 |
+| Read CII XML | 10 | 6.2 MB | 9.0 MB | 1.5 | 4.9 MB | 13.6 MB | 1266 | 2171 |
+| Read CII XML | 1000 | 7.3 MB | 10.2 MB | 1.4 | 5.4 MB | 14.3 MB | 1266 | 2171 |
+| Validate CII XML (different depth) | 10 | 6.7 MB | 30.5 MB | 4.6 | 5.3 MB | 50.9 MB | 1298 | 6058 |
+| Validate CII XML (different depth) | 1000 | 7.8 MB | 31.7 MB | 4.0 | 5.9 MB | 52.9 MB | 1300 | 6061 |
+| Write hybrid PDF | 10 | 9.8 MB | 16.7 MB | 1.7 | 17.3 MB | 21.2 MB | 2695 | 3065 |
+| Write hybrid PDF | 100 | 9.8 MB | 16.7 MB | 1.7 | 17.5 MB | 21.8 MB | 2695 | 3065 |
+| Read hybrid PDF | 10 | 6.7 MB | 9.4 MB | 1.4 | 8.2 MB | 16.4 MB | 1662 | 2466 |
+| Read hybrid PDF | 100 | 6.6 MB | 9.5 MB | 1.4 | 8.6 MB | 16.9 MB | 1661 | 2466 |
+| Render invoice as PDF (different layout) | 10 | 8.0 MB | 18.9 MB | 2.4 | 12.2 MB | 65.6 MB | 2044 | 6214 |
+| Render invoice as PDF (different layout) | 100 | 8.1 MB | 21.0 MB | 2.6 | 13.1 MB | 67.5 MB | 2044 | 6225 |
