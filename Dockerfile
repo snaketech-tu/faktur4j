@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # The faktur4j command line tool and REST server, with Ghostscript for the optional conversion of
 # ordinary PDF files to PDF/A.
 #
@@ -8,6 +9,12 @@
 # Without arguments the container runs the REST server on port 8080. Any other command of the tool
 # works as well, for example:
 #   docker run --rm -v "$PWD:/work" faktur4j create /work/invoice.json -o /work/invoice.xml
+#
+# The layers go from the one that changes least to the one that changes most, so that a change to
+# faktur4j itself rebuilds only the last, small layers: the system packages, then the third-party
+# libraries (they change only with a dependency update), then faktur4j's own jars, then the start
+# scripts and documents (the scripts name the jars, so they change with every version).
+# COPY --exclude needs the Dockerfile syntax 1.19 or later, hence the syntax line above.
 FROM eclipse-temurin:21-jre-noble
 
 RUN apt-get update \
@@ -15,7 +22,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --no-create-home faktur4j
 
-COPY faktur4j-cli/build/install/faktur4j /opt/faktur4j
+ARG DIST=faktur4j-cli/build/install/faktur4j
+
+COPY --link --exclude=faktur4j-*.jar ${DIST}/lib/ /opt/faktur4j/lib/
+COPY --link ${DIST}/lib/faktur4j-*.jar /opt/faktur4j/lib/
+COPY --link --exclude=lib ${DIST}/ /opt/faktur4j/
 
 USER 10001
 EXPOSE 8080
