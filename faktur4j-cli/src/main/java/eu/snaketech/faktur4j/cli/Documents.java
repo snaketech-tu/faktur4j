@@ -8,18 +8,24 @@ import eu.snaketech.faktur4j.core.io.XmlElement;
 import eu.snaketech.faktur4j.core.io.XmlIo;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.rules.BusinessRules;
+import eu.snaketech.faktur4j.core.rules.Issue;
 import eu.snaketech.faktur4j.core.rules.ValidationResult;
 import eu.snaketech.faktur4j.json.InvoiceJsonReader;
+import eu.snaketech.faktur4j.pdf.HybridPdfInspector;
 import eu.snaketech.faktur4j.pdf.HybridPdfReader;
 import eu.snaketech.faktur4j.pdf.HybridPdfWriter;
 import eu.snaketech.faktur4j.pdf.HybridProfile;
 import eu.snaketech.faktur4j.pdf.NotPdfAException;
+import eu.snaketech.faktur4j.pdf.check.HybridPdfCheck;
+import eu.snaketech.faktur4j.pdf.check.HybridPdfReport;
 import eu.snaketech.faktur4j.pdf.render.InvoiceRenderer;
 import eu.snaketech.faktur4j.ubl.UblReader;
 import eu.snaketech.faktur4j.ubl.UblWriter;
 import eu.snaketech.faktur4j.verapdf.PdfAReport;
 import eu.snaketech.faktur4j.verapdf.PdfAValidator;
 import java.io.ByteArrayInputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /** What the command line tool and the server do with documents, in one place for both. */
@@ -107,17 +113,47 @@ final class Documents {
      *        that the specification identifier of the invoice names
      */
     static ValidationResult check(Invoice invoice, String rules) {
-        String name = rules == null ? "auto" : rules.toLowerCase(Locale.ROOT);
-        switch (name) {
-            case "auto":
-                return BusinessRules.matching(invoice).check(invoice);
+        switch (rulesName(rules)) {
             case "en16931":
                 return BusinessRules.en16931().check(invoice);
             case "xrechnung":
                 return BusinessRules.xrechnung().check(invoice);
             default:
-                throw new UsageException("Unknown rules '" + rules + "': use auto, en16931 or xrechnung.");
+                return BusinessRules.matching(invoice).check(invoice);
         }
+    }
+
+    /** Returns {@code auto}, {@code en16931} or {@code xrechnung}, or refuses any other name. */
+    private static String rulesName(String rules) {
+        String name = rules == null ? "auto" : rules.toLowerCase(Locale.ROOT);
+        if (!name.equals("auto") && !name.equals("en16931") && !name.equals("xrechnung")) {
+            throw new UsageException("Unknown rules '" + rules + "': use auto, en16931 or xrechnung.");
+        }
+        return name;
+    }
+
+    /**
+     * Checks the business rules of an invoice. A hybrid PDF is checked as a whole: how the XML is
+     * embedded, its business rules, and whether the visible PDF shows the same invoice.
+     *
+     * @param calculate whether to calculate before checking; a hybrid PDF is then only checked
+     *        for its business rules, because the visible PDF shows the invoice before the calculation
+     * @param rules as for {@link #check(Invoice, String)}
+     */
+    static ValidationResult validate(byte[] data, boolean calculate, String rules) {
+        if (calculate || kind(data) != Kind.PDF) {
+            return check(prepare(read(data), calculate, false, null), rules);
+        }
+        String name = rulesName(rules);
+        HybridPdfReport report = HybridPdfCheck.create(root -> CiiReader.create().read(root))
+                .check(HybridPdfInspector.create().inspect(data));
+        if (report.invoice() == null || name.equals("auto")) {
+            return ValidationResult.of(report.issues());
+        }
+        List<Issue> issues = new ArrayList<>(report.embedding().issues());
+        issues.addAll(check(report.invoice(), rules).issues());
+        issues.addAll(report.visibleContent().issues());
+        return ValidationResult.of(issues);
     }
 
     /**

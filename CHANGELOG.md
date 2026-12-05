@@ -4,6 +4,15 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Browser checker** (`faktur4j-web`): a static web page that checks ZUGFeRD and Factur-X invoices entirely in the browser. The faktur4j checks are compiled to JavaScript with TeaVM and pdf.js reads the PDF; the page sends nothing anywhere, which its security policy enforces. It comes as `faktur4j-checker-<version>.zip` with each release.
+- **Hybrid PDF check** (`faktur4j-pdf`, package `eu.snaketech.faktur4j.pdf.check`): `HybridPdfCheck` checks how the XML is embedded (file name, Factur-X metadata, PDF/A-3, profile, relationship, MIME type), the business rules of the XML, and with `VisibleContentCheck` whether the visible PDF shows the same invoice number, dates, parties, VAT identifier, totals and IBAN as the XML. `HybridPdfInspector` collects what the check needs from a PDF.
+
+### Changed
+
+- `faktur4j validate` and `POST /v1/invoice/validate` check a hybrid PDF as a whole with `HybridPdfCheck`. A hybrid PDF whose visible part does not match its XML, or whose XML is not embedded as ZUGFeRD and Factur-X ask, is now reported as not valid. A PDF without an embedded invoice gives exit code 1 with the rule HYB-01 instead of exit code 3.
+
 ## [1.0.0] - 2026-12-05
 
 The first release.

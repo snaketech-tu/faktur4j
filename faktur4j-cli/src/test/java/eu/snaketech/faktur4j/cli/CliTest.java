@@ -285,8 +285,29 @@ class CliTest {
         assertThat(output()).isEqualTo("The invoice is valid." + System.lineSeparator());
         assertThat(run("validate", cii)).isEqualTo(Cli.OK);
         assertThat(run("validate", file("ubl.xml", UblWriter.create().toBytes(INVOICE)))).isEqualTo(Cli.OK);
+        for (String language : new String[] {"de", "en"}) {
+            run("create", json, "--render", "--language", language, "-o", target("hybrid.pdf"));
+            assertThat(run("validate", target("hybrid.pdf"))).as(output()).isEqualTo(Cli.OK);
+        }
+    }
+
+    @Test
+    void validateComparesTheVisiblePdfWithTheXml() throws IOException {
+        // The PDF/A file shows nothing of the invoice that is embedded in it.
         run("embed", pdfA, cii, "-o", target("hybrid.pdf"));
-        assertThat(run("validate", target("hybrid.pdf"))).isEqualTo(Cli.OK);
+
+        assertThat(run("validate", target("hybrid.pdf"))).isEqualTo(Cli.INVALID);
+        assertThat(output()).contains("error   VIS-01 (BT-1): The invoice number " + INVOICE.number()
+                + " is not shown in the visible document.")
+                .contains("error   VIS-08 (BG-22/BT-112): ");
+        assertThat(run("validate", target("hybrid.pdf"), "--calculate")).as(output()).isEqualTo(Cli.OK);
+    }
+
+    @Test
+    void validateChecksHowTheInvoiceIsEmbedded() throws IOException {
+        assertThat(run("validate", pdfA)).isEqualTo(Cli.INVALID);
+        assertThat(output()).contains("error   HYB-01 (PDF): The PDF has no embedded invoice");
+        assertThat(run("validate", pdfA, "--rules", "nonsense")).isEqualTo(Cli.USAGE);
     }
 
     @Test

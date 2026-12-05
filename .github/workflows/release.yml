@@ -108,9 +108,11 @@ jobs:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: ./gradlew build kositValidate centralBundle
-      - name: Checksums of the command line tool
-        working-directory: faktur4j-cli/build/distributions
-        run: sha256sum faktur4j-*.zip faktur4j-*.tar > SHA256SUMS
+      - name: Checksums of the command line tool and the browser checker
+        run: |
+          cp faktur4j-web/build/distributions/faktur4j-checker-*.zip faktur4j-cli/build/distributions/
+          cd faktur4j-cli/build/distributions
+          sha256sum faktur4j-*.zip faktur4j-*.tar > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: central-bundle
@@ -124,6 +126,7 @@ jobs:
             release-notes.md
             faktur4j-cli/build/distributions/faktur4j-${{ steps.version.outputs.version }}.zip
             faktur4j-cli/build/distributions/faktur4j-${{ steps.version.outputs.version }}.tar
+            faktur4j-cli/build/distributions/faktur4j-checker-${{ steps.version.outputs.version }}.zip
             faktur4j-cli/build/distributions/SHA256SUMS
           if-no-files-found: error
           retention-days: 7

@@ -180,6 +180,23 @@ class ServerTest {
     }
 
     @Test
+    void aHybridPdfIsComparedWithItsVisibleContent() throws IOException {
+        byte[] blank = HybridPdfWriter.create().embed(SamplePdfs.pdfA(3), CII);
+        Response mismatch = call("POST", "/v1/invoice/validate", blank);
+        assertThat(mismatch.status).isEqualTo(200);
+        assertThat(mismatch.json().get("valid")).isEqualTo(false);
+        assertThat(mismatch.text()).contains("\"VIS-01\"");
+
+        Map<String, Object> drawn = new LinkedHashMap<>();
+        drawn.put("invoice", InvoiceJsonWriter.create().toMap(INVOICE));
+        drawn.put("render", true);
+        Response hybrid = call("POST", "/v1/invoice/pdf", envelope(drawn));
+        assertThat(hybrid.status).as(hybrid.text()).isEqualTo(200);
+        Response match = call("POST", "/v1/invoice/validate", hybrid.body);
+        assertThat(match.json().get("valid")).as(match.text()).isEqualTo(true);
+    }
+
+    @Test
     void xmlAndHybridPdfsBecomeJson() throws IOException {
         Response fromXml = call("POST", "/v1/invoice/json", CII);
         assertThat(fromXml.status).isEqualTo(200);

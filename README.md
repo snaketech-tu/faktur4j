@@ -30,7 +30,8 @@ in CII and UBL syntax, as plain XML or as a PDF/A-3 hybrid invoice.
 | **Render** | the visible invoice as a PDF/A-3 file, in German or English |
 | **Embed** | the XML in a PDF/A file, which gives a ZUGFeRD or Factur-X hybrid invoice, and extract it again |
 | **Calculate** | line amounts, the VAT breakdown and the totals |
-| **Check** | the EN16931 business rules, the code lists and the XRechnung rules, with one finding per problem |
+| **Check** | the EN16931 business rules, the code lists and the XRechnung rules, with one finding per problem; for a hybrid PDF also the embedding and whether the visible PDF shows the same invoice as the XML |
+| **Check in the browser** | ZUGFeRD and Factur-X PDFs on a static web page that sends nothing anywhere, see [the browser checker](docs/browser-checker.md) |
 | **Speak JSON** | a versioned JSON form of the invoice with a JSON Schema, for programs in any language |
 
 ```mermaid
@@ -361,6 +362,13 @@ For a hybrid invoice the visible PDF comes from the library, which renders it fr
 - A PDF that does not claim to be PDF/A is refused with a `NotPdfAException`. Encrypted files and PDF/A-4 are refused as well.
 - The writer trusts the claim of the input. `PdfAValidator` in `faktur4j-verapdf` checks the result with veraPDF where the input is not known to be sound.
 - `HybridPdfReader` finds the invoice by its file name (`factur-x.xml`, `xrechnung.xml`, `zugferd-invoice.xml`), also in files that are not quite valid PDF/A.
+- `HybridPdfCheck` checks a hybrid invoice you received as a whole: how the XML is embedded, its business rules, and whether the visible PDF shows the same invoice number, dates, parties, totals and IBAN as the XML. The PDF and the XML are two views of one invoice and must not contradict each other.
+
+```java
+HybridPdfFacts facts = HybridPdfInspector.create().inspect(pdf);
+HybridPdfReport report = HybridPdfCheck.create(root -> CiiReader.create().read(root)).check(facts);
+report.issues().forEach(System.out::println);   // [VIS-08] BG-22/BT-112: The total with VAT ...
+```
 
 ### The JSON invoice format
 
@@ -387,6 +395,7 @@ The JSON invoice format is the model as JSON, with the same names as the Java ac
 | `faktur4j-pdf` | Renders the visible invoice as PDF/A-3, embeds invoice XML in PDF/A and extracts it: hybrid invoices | core, Apache PDFBox 3 |
 | `faktur4j-verapdf` | Checks a PDF against PDF/A with veraPDF. Optional, because veraPDF is licensed under GPLv3+ or MPLv2+ | core, veraPDF |
 | `faktur4j-cli` | The command line tool and REST server. Not on Maven Central: it comes as a download and as the Docker image | all of the above |
+| `faktur4j-web` | The browser checker: the checks compiled to JavaScript with TeaVM, and a static page that reads PDFs with pdf.js. Not on Maven Central: it comes as a download | core, cii, pdf (without PDFBox), pdf.js |
 
 ## Versions
 

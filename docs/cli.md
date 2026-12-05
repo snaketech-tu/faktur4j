@@ -110,6 +110,14 @@ faktur4j validate invoice.json --json
 
 The exit code is 0 for a valid invoice and 1 for one that breaks rules. `--json` prints the result as JSON, `--rules` and `--calculate` work as for `create`.
 
+A hybrid PDF is checked as a whole, with three groups of rules:
+
+- **How the XML is embedded** (HYB-01 to HYB-12): an embedded file named `factur-x.xml`, `xrechnung.xml` or `zugferd-invoice.xml` holding a Cross Industry Invoice and named as its profile asks, the Factur-X properties in the XMP metadata (file name, document type, version, a profile that matches the XML), PDF/A-3 declared, and the relationship and MIME type of the file.
+- **The business rules** of the embedded XML, as for an XML file.
+- **The visible PDF against the XML** (VIS-00 to VIS-13): the text of the pages must show the invoice number, the issue date, the names of seller and buyer, the VAT identifier of the seller, the totals and the IBAN that the XML holds. A missing or different value is an error. The due date, the VAT amount of each rate and the VAT identifier of the buyer give warnings. Usual ways of writing amounts and dates are understood (`1.234,56`, `1,234.56`, `05.12.2026`, `5. Dezember 2026`, `December 5, 2026` and more). A PDF without text, such as a scan, gives the warning VIS-00 because it cannot be compared.
+
+With `--calculate` a hybrid PDF is only checked for its business rules, because the calculated invoice may differ from what the PDF shows.
+
 The rules are those of this library: the EN16931 business rules, the code lists and the XRechnung rules. A warning, for example for a telephone number that does not look like one, leaves the invoice valid. The rules are not the official schematron. For a formal check, for example before an invoice goes to a public authority, use the KoSIT validator.
 
 ### convert
