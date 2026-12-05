@@ -64,6 +64,13 @@ import java.util.function.Function;
  * <p>Texts are read without the white space around them. The payment terms (BT-20) are the
  * exception and are read exactly as written, because XRechnung gives their line breaks a meaning.
  *
+ * <p>Where CII allows more than the model holds, the reader combines. Several payment terms, as the
+ * EXTENDED profile uses them for a net term next to a cash discount term, become one payment terms
+ * text (BT-20), one description per line; the due date (BT-9) is the latest date of the terms
+ * without a cash discount (of all terms only when each has a discount); the mandate (BT-89) is the
+ * first one given. Of several SpecifiedTradeSettlementPaymentMeans, the first code and text
+ * (BT-81, BT-82) count, and the accounts of all are read.
+ *
  * <p>Input is treated as untrusted, see {@link XmlIo}. Instances are immutable and thread-safe.
  */
 public final class CiiReader {
@@ -475,13 +482,10 @@ public final class CiiReader {
                     .legalRegistrationIdentifier(identifier(payee.find("SpecifiedLegalOrganization", "ID")))
                     .build());
         }
-        XmlElement terms = settlement.child("SpecifiedTradePaymentTerms");
-        invoice.paymentInstructions(payment(settlement, terms));
-        if (terms != null) {
-            // Line breaks have a meaning in the payment terms of an XRechnung (BR-DE-18).
-            invoice.paymentTerms(terms.rawTextAt("Description"));
-            invoice.paymentDueDate(date(terms.child("DueDateDateTime")));
-        }
+        List<XmlElement> terms = settlement.children("SpecifiedTradePaymentTerms");
+        invoice.paymentInstructions(payment(settlement, mandate(terms)));
+        invoice.paymentTerms(paymentTerms(terms));
+        invoice.paymentDueDate(dueDate(terms));
         for (XmlElement tax : settlement.children("ApplicableTradeTax")) {
             String category = tax.textAt("CategoryCode");
             invoice.addVatBreakdown(VatBreakdown.builder()
@@ -537,22 +541,79 @@ public final class CiiReader {
         invoice.buyerAccountingReference(settlement.textAt("ReceivableSpecifiedTradeAccountingAccount", "ID"));
     }
 
-    private static PaymentInstructions payment(XmlElement settlement, XmlElement terms) {
+    /** The descriptions of all payment terms, one per line, in document order. */
+    private static String paymentTerms(List<XmlElement> terms) {
+        StringBuilder text = new StringBuilder();
+        for (XmlElement entry : terms) {
+            // Line breaks have a meaning in the payment terms of an XRechnung (BR-DE-18).
+            String description = entry.rawTextAt("Description");
+            if (description != null && !description.trim().isEmpty()) {
+                // A description that already ends with a line break, as XRechnung asks for after each
+                // #SKONTO# entry, needs no second one.
+                if (text.length() > 0 && text.charAt(text.length() - 1) != '\n') {
+                    text.append('\n');
+                }
+                text.append(description);
+            }
+        }
+        return text.length() == 0 ? null : text.toString();
+    }
+
+    /**
+     * The due date: the latest date of the terms without a cash discount. Only when every term has
+     * a discount, the latest date of all terms. A discount deadline is never taken while there is a
+     * term without a discount, even one without a date.
+     */
+    private static LocalDate dueDate(List<XmlElement> terms) {
+        boolean netTerm = false;
+        LocalDate net = null;
+        LocalDate any = null;
+        for (XmlElement entry : terms) {
+            boolean discount = entry.child("ApplicableTradePaymentDiscountTerms") != null;
+            netTerm |= !discount;
+            LocalDate date = date(entry.child("DueDateDateTime"));
+            if (date != null) {
+                any = later(any, date);
+                if (!discount) {
+                    net = later(net, date);
+                }
+            }
+        }
+        return netTerm ? net : any;
+    }
+
+    private static LocalDate later(LocalDate current, LocalDate candidate) {
+        return current == null || candidate.isAfter(current) ? candidate : current;
+    }
+
+    /** The first direct debit mandate reference of the payment terms. */
+    private static String mandate(List<XmlElement> terms) {
+        for (XmlElement entry : terms) {
+            String mandate = entry.textAt("DirectDebitMandateID");
+            if (mandate != null) {
+                return mandate;
+            }
+        }
+        return null;
+    }
+
+    private static PaymentInstructions payment(XmlElement settlement, String mandate) {
         List<XmlElement> means = settlement.children("SpecifiedTradeSettlementPaymentMeans");
         String creditor = settlement.textAt("CreditorReferenceID");
         String remittance = settlement.textAt("PaymentReference");
-        String mandate = terms == null ? null : terms.textAt("DirectDebitMandateID");
         if (means.isEmpty() && creditor == null && remittance == null && mandate == null) {
             return null;
         }
         PaymentInstructions.Builder payment = PaymentInstructions.builder().remittanceInformation(remittance);
         String debited = null;
+        String typeCode = null;
+        String text = null;
         for (XmlElement entry : means) {
-            if (entry.textAt("TypeCode") != null) {
-                payment.paymentMeansTypeCode(entry.textAt("TypeCode"));
+            if (typeCode == null) {
+                typeCode = entry.textAt("TypeCode");
             }
-            if (entry.textAt("Information") != null) {
-                payment.paymentMeansText(entry.textAt("Information"));
+            if (text == null) {
+                text = entry.textAt("Information");
             }
             XmlElement card = entry.child("ApplicableTradeSettlementFinancialCard");
             if (card != null && card.textAt("ID") != null) {
@@ -572,6 +633,7 @@ public final class CiiReader {
                         .build());
             }
         }
+        payment.paymentMeansTypeCode(typeCode).paymentMeansText(text);
         if (mandate != null || creditor != null || debited != null) {
             payment.directDebit(DirectDebit.builder()
                     .mandateReference(mandate)
