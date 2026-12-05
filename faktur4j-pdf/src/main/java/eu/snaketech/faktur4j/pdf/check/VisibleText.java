@@ -70,7 +70,9 @@ final class VisibleText {
      */
     boolean containsNumber(List<String> forms) {
         for (String form : forms) {
-            if (containsNumber(spaced, form) || containsNumber(joined, form)) {
+            // Folded as the text is, so that "märz" is found in "5. März" read as "5. marz".
+            String needle = spaced(form);
+            if (containsNumber(spaced, needle) || containsNumber(joined, needle)) {
                 return true;
             }
         }
@@ -90,14 +92,24 @@ final class VisibleText {
         return false;
     }
 
-    /** Finds a number that is not part of a longer number. */
+    /** Finds a number that is not part of a longer number and not a percentage. */
     private static boolean containsNumber(String text, String number) {
         for (int at = text.indexOf(number); at >= 0; at = text.indexOf(number, at + 1)) {
-            if (!continuesNumberBefore(text, at) && !continuesNumberAfter(text, at + number.length())) {
+            int end = at + number.length();
+            if (!continuesNumberBefore(text, at) && !continuesNumberAfter(text, end) && !isPercentage(text, end)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Whether a percent sign follows, as in "19 %": a VAT total of 19.00 must not be found in the
+     * VAT rate.
+     */
+    private static boolean isPercentage(String text, int end) {
+        int at = end < text.length() && text.charAt(end) == ' ' ? end + 1 : end;
+        return at < text.length() && text.charAt(at) == '%';
     }
 
     private static boolean continuesNumberBefore(String text, int at) {

@@ -114,7 +114,7 @@ final class ReportJson {
                     out.append("\\\\");
                     break;
                 default:
-                    if (c < 0x20 || c == ' ' || c == ' ') {
+                    if (c < 0x20 || c == '\u2028' || c == '\u2029') {
                         String hex = Integer.toHexString(c);
                         out.append("\\u");
                         for (int pad = hex.length(); pad < 4; pad++) {

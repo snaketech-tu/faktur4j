@@ -137,6 +137,14 @@ class VisibleContentCheckTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"USt 19 %", "USt 19%", "19,00 % MwSt", "MwSt. 19 %"})
+    void amountsAreNotTakenFromPercentages(String shown) {
+        assertThat(VisibleText.of(shown).containsNumber(Forms.amount(new BigDecimal("19")))).as(shown).isFalse();
+        assertThat(VisibleText.of(shown + " Steuer 19,00 EUR").containsNumber(Forms.amount(new BigDecimal("19"))))
+                .as(shown).isTrue();
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"100,00", "100.00", "100,-", "100.--", "€ 100,00"})
     void wholeAmountsMayBeShortened(String shown) {
         assertThat(VisibleText.of(shown).containsNumber(Forms.amount(new BigDecimal("-100")))).as(shown).isTrue();
@@ -164,6 +172,20 @@ class VisibleContentCheckTest {
     void theFirstOfTheMonthMayBeWrittenTheFrenchWay() {
         assertThat(VisibleText.of("le 1er mars 2027").containsNumber(Forms.date(LocalDate.of(2027, 3, 1))))
                 .isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"5. März 2027", "5. Maerz 2027", "5. Mrz. 2027", "5 mars 2027", "5. Jänner 2027"})
+    void monthNamesWithAccentsAreFound(String shown) {
+        LocalDate date = shown.contains("nner") ? LocalDate.of(2027, 1, 5) : LocalDate.of(2027, 3, 5);
+        assertThat(VisibleText.of(shown).containsNumber(Forms.date(date))).as(shown).isTrue();
+    }
+
+    @Test
+    void theFrenchAugustIsFoundWithAndWithoutItsAccent() {
+        assertThat(VisibleText.of("15 août 2027").containsNumber(Forms.date(LocalDate.of(2027, 8, 15)))).isTrue();
+        assertThat(VisibleText.of("15 aout 2027").containsNumber(Forms.date(LocalDate.of(2027, 8, 15)))).isTrue();
+        assertThat(VisibleText.of("15 aoû. 2027").containsNumber(Forms.date(LocalDate.of(2027, 8, 15)))).isTrue();
     }
 
     @Test
