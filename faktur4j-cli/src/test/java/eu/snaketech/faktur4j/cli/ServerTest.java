@@ -47,7 +47,8 @@ class ServerTest {
 
     @BeforeAll
     static void start() throws IOException {
-        server = new Server(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 1024 * 1024, 2,
+        server = new Server(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                ServerLimits.defaults().withMaxBody(1024 * 1024).withWorkers(2, 2),
                 new PrintStream(LOG, true, "UTF-8"));
         server.start();
     }
@@ -82,9 +83,16 @@ class ServerTest {
     }
 
     private static Response call(String method, String path, byte[] body) throws IOException {
+        return call(method, path, body, false);
+    }
+
+    private static Response call(String method, String path, byte[] body, boolean chunked) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL("http://127.0.0.1:" + server.address().getPort()
                 + path).openConnection();
         connection.setRequestMethod(method);
+        if (chunked) {
+            connection.setChunkedStreamingMode(8192);
+        }
         if (body != null) {
             connection.setDoOutput(true);
             connection.getOutputStream().write(body);
@@ -368,7 +376,8 @@ class ServerTest {
 
     @Test
     void aBodyThatIsTooLargeIsRefused() throws IOException {
-        Response tooLarge = call("POST", "/v1/invoice/validate", new byte[1024 * 1024 + 1]);
+        // Chunked, so that the server finds out while reading; a declared length is checked in ServerLimitsTest.
+        Response tooLarge = call("POST", "/v1/invoice/validate", new byte[1024 * 1024 + 1], true);
 
         assertThat(tooLarge.status).isEqualTo(413);
         assertThat(tooLarge.errorCode()).isEqualTo("too-large");

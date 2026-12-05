@@ -21,6 +21,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.Map;
 import javax.imageio.ImageIO;
 import org.apache.pdfbox.Loader;
@@ -415,6 +416,23 @@ class CliTest {
         assertThat(run("serve", "--port", "http")).isEqualTo(Cli.USAGE);
         assertThat(errors()).contains("The option --port needs a number from 0 to 65535.");
         assertThat(run("serve", "--threads", "0")).isEqualTo(Cli.USAGE);
+    }
+
+    @Test
+    void aWeakTokenStopsTheServerFromStarting() throws IOException {
+        assertThat(run("serve", "--token-file", file("token.txt", "short".getBytes(StandardCharsets.UTF_8))))
+                .isEqualTo(Cli.USAGE);
+        assertThat(errors()).contains("The token needs at least 16 characters and no spaces (in ");
+        assertThat(run("serve", "--token-file", target("missing-token.txt"))).isEqualTo(Cli.FAILED);
+        assertThat(run("serve", "--queue", "-1")).isEqualTo(Cli.USAGE);
+        assertThat(run("serve", "--request-timeout", "0")).isEqualTo(Cli.USAGE);
+
+        err.reset();
+        int code = new Cli(new ByteArrayInputStream(stdin), new PrintStream(out, true, "UTF-8"),
+                new PrintStream(err, true, "UTF-8"),
+                Collections.singletonMap(Cli.TOKEN_VARIABLE, "a long token with spaces")).run("serve");
+        assertThat(code).isEqualTo(Cli.USAGE);
+        assertThat(errors()).contains("(in FAKTUR4J_TOKEN)");
     }
 
     @Test

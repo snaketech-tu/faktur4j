@@ -297,7 +297,7 @@ curl --data-binary @incoming.pdf http://localhost:8080/v1/invoice/json
 | `POST /v1/pdf/verify` | A PDF in, the result of the PDF/A check out |
 | `GET /v1/schema`, `GET /health` | The JSON Schema of the invoice format, and a health check |
 
-An invoice that breaks business rules is answered with status 422 and the list of broken rules. The server has no authentication and no TLS: run it next to the program that uses it, or behind a gateway, and do not expose it to the internet. Parameters, errors and limits: [docs/rest-api.md](docs/rest-api.md).
+An invoice that breaks business rules is answered with status 422 and the list of broken rules. The server protects itself without a gateway: size limits, timeouts for slow clients and long work, a fixed number of workers with a short queue (503 when full) and an optional token (`FAKTUR4J_TOKEN`). It has no TLS, so use a TLS proxy in front of it if it is reached over the internet. Parameters, errors and limits: [docs/rest-api.md](docs/rest-api.md).
 
 The image tags follow the versions: `1.0.0` is one release, `1.0` and `1` move with the newest release of their line, `latest` is the newest release. The image is built for `linux/amd64` and `linux/arm64`. It contains Ghostscript, so it can also convert an ordinary PDF to PDF/A before embedding (`--convert-pdf`); every converted file is checked with veraPDF.
 

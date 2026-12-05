@@ -258,4 +258,66 @@ class CiiReaderTest {
         assertThat(invoice.delivery().deliverToPartyName()).isEqualTo("Dock");
         assertThat(invoice.delivery().invoicingPeriod()).isNull();
     }
+
+    @Test
+    void readsAllPaymentTerms() {
+        String terms = "<ram:SpecifiedTradePaymentTerms><ram:Description>%s</ram:Description>"
+                + "<ram:DueDateDateTime><udt:DateTimeString format=\"102\">%s</udt:DateTimeString>"
+                + "</ram:DueDateDateTime>%s</ram:SpecifiedTradePaymentTerms>";
+        String discount = "<ram:ApplicableTradePaymentDiscountTerms><ram:CalculationPercent>2</ram:CalculationPercent>"
+                + "</ram:ApplicableTradePaymentDiscountTerms>";
+        Invoice invoice = settlement(String.format(terms, "2 % Skonto bis 10.12.", "20261210", discount)
+                + String.format(terms, "30 Tage netto", "20261231",
+                        "<ram:DirectDebitMandateID>M-1</ram:DirectDebitMandateID>"));
+
+        assertThat(invoice.paymentTerms()).isEqualTo("2 % Skonto bis 10.12.\n30 Tage netto");
+        assertThat(invoice.paymentDueDate()).isEqualTo(LocalDate.of(2026, 12, 31));
+        assertThat(invoice.paymentInstructions().directDebit().mandateReference()).isEqualTo("M-1");
+    }
+
+    @Test
+    void takesTheLatestDateWhenEveryTermHasADiscount() {
+        String terms = "<ram:SpecifiedTradePaymentTerms><ram:DueDateDateTime>"
+                + "<udt:DateTimeString format=\"102\">%s</udt:DateTimeString></ram:DueDateDateTime>"
+                + "<ram:ApplicableTradePaymentDiscountTerms/></ram:SpecifiedTradePaymentTerms>";
+        Invoice invoice = settlement(String.format(terms, "20261220") + String.format(terms, "20261210"));
+
+        assertThat(invoice.paymentTerms()).isNull();
+        assertThat(invoice.paymentDueDate()).isEqualTo(LocalDate.of(2026, 12, 20));
+    }
+
+    @Test
+    void takesTheFirstPaymentMeansCodeAndTheAccountsOfAll() {
+        String means = "<ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>%s</ram:TypeCode>"
+                + "<ram:Information>%s</ram:Information><ram:PayeePartyCreditorFinancialAccount>"
+                + "<ram:IBANID>%s</ram:IBANID></ram:PayeePartyCreditorFinancialAccount>"
+                + "</ram:SpecifiedTradeSettlementPaymentMeans>";
+        Invoice invoice = settlement(String.format(means, "58", "SEPA", "DE02120300000000202051")
+                + String.format(means, "30", "Transfer", "AT611904300234573201"));
+
+        assertThat(invoice.paymentInstructions().paymentMeansTypeCode()).isEqualTo("58");
+        assertThat(invoice.paymentInstructions().paymentMeansText()).isEqualTo("SEPA");
+        assertThat(invoice.paymentInstructions().creditTransfers()).hasSize(2);
+    }
+
+    @Test
+    void addsNoSecondLineBreakBetweenPaymentTerms() {
+        Invoice invoice = settlement("<ram:SpecifiedTradePaymentTerms><ram:Description>#SKONTO#TAGE=7#PROZENT=2.00#\n"
+                + "</ram:Description></ram:SpecifiedTradePaymentTerms><ram:SpecifiedTradePaymentTerms>"
+                + "<ram:Description>30 Tage netto</ram:Description></ram:SpecifiedTradePaymentTerms>");
+
+        assertThat(invoice.paymentTerms()).isEqualTo("#SKONTO#TAGE=7#PROZENT=2.00#\n30 Tage netto");
+    }
+
+    @Test
+    void neverTakesTheDiscountDeadlineWhileANetTermExists() {
+        Invoice invoice = settlement("<ram:SpecifiedTradePaymentTerms><ram:DueDateDateTime>"
+                + "<udt:DateTimeString format=\"102\">20261210</udt:DateTimeString></ram:DueDateDateTime>"
+                + "<ram:ApplicableTradePaymentDiscountTerms/></ram:SpecifiedTradePaymentTerms>"
+                + "<ram:SpecifiedTradePaymentTerms><ram:Description>30 Tage netto</ram:Description>"
+                + "</ram:SpecifiedTradePaymentTerms>");
+
+        assertThat(invoice.paymentDueDate()).isNull();
+        assertThat(invoice.paymentTerms()).isEqualTo("30 Tage netto");
+    }
 }

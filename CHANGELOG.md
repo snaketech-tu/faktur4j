@@ -9,10 +9,20 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 - **Browser checker** (`faktur4j-web`): a static web page that checks ZUGFeRD and Factur-X invoices entirely in the browser. The faktur4j checks are compiled to JavaScript with TeaVM and pdf.js reads the PDF; the page sends nothing anywhere, which its security policy enforces. It comes as `faktur4j-checker-<version>.zip` with each release.
 - **Hybrid PDF check** (`faktur4j-pdf`, package `eu.snaketech.faktur4j.pdf.check`): `HybridPdfCheck` checks how the XML is embedded (file name, Factur-X metadata, PDF/A-3, profile, relationship, MIME type), the business rules of the XML, and with `VisibleContentCheck` whether the visible PDF shows the same invoice number, dates, parties, VAT identifier, totals and IBAN as the XML. `HybridPdfInspector` collects what the check needs from a PDF.
 - `XmlElement.attributeIn(namespace, localName)` (`faktur4j-core`) returns an attribute that was read with a namespace, so that attributes with the same local name in different namespaces are told apart.
+- **REST server protection** (`faktur4j-cli`): `faktur4j serve` no longer needs a gateway in front of it. Requests have to arrive within `--request-timeout`, the work on one request is limited by `--processing-timeout`, at most `--threads` requests are worked on and `--queue` more wait (the rest get 503 with `Retry-After`), a declared body above the limit is refused before it is read, the number of connections is limited (`--max-connections`, Java 21), and callers can be asked for a token (`--token-file` or `FAKTUR4J_TOKEN`, `Authorization: Bearer`).
 
 ### Changed
 
 - `faktur4j validate` and `POST /v1/invoice/validate` check a hybrid PDF as a whole with `HybridPdfCheck`. A hybrid PDF whose visible part does not match its XML, or whose XML is not embedded as ZUGFeRD and Factur-X ask, is now reported as not valid. A PDF without an embedded invoice gives exit code 1 with the rule HYB-01 instead of exit code 3.
+
+### Fixed
+
+- The Ghostscript process is stopped when the work that waits for it is interrupted.
+- `CiiReader` reads all `SpecifiedTradePaymentTerms`, not only the first: their descriptions become the payment terms (BT-20), one per line; the due date (BT-9) is the latest date of the terms without a cash discount, never a discount deadline while such a term exists; the direct debit mandate (BT-89) is taken from whichever term gives it.
+- `UblReader` reads the notes of all `cac:PaymentTerms`, one per line, not only the first.
+- `CiiReader` takes the payment means code and text (BT-81, BT-82) from the first payment means instead of the last.
+- `HybridPdfWriter.embed` with a profile refuses one that contradicts the specification identifier (BT-24) of the invoice, so the PDF metadata and the file name cannot disagree with the XML. An XRechnung may still be declared as EN 16931.
+- The calculator keeps one VAT breakdown for category O when a rate of 0 % is given for some entries and none for others.
 
 ## [1.0.0] - 2026-12-05
 
