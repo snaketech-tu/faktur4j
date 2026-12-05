@@ -17,7 +17,7 @@ a hybrid invoice, a PDF that carries its XML.
 | | Light | Dark |
 |---|---|---|
 | Page and "4j" | `#0F766E` | `#2DD4BF` |
-| Second sheet | `#F59E0B` | `#FBBF24` |
+| Second sheet | `#5EEAD4` | `#0F766E` |
 | Brackets | `#FFFFFF` | `#042F2E` |
 | Name | `#0F172A` | `#F8FAFC` |
 
