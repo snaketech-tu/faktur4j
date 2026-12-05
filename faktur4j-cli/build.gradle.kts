@@ -40,3 +40,9 @@ tasks.named<Jar>("jar") {
         attributes("Implementation-Version" to project.version)
     }
 }
+
+// The examples of docs/migrating-from-mustang.md are compared with MigrationGuideTest.
+tasks.named<Test>("test") {
+    inputs.file(rootProject.layout.projectDirectory.file("docs/migrating-from-mustang.md"))
+        .withPathSensitivity(PathSensitivity.NONE)
+}

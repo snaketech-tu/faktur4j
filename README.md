@@ -15,7 +15,7 @@ in CII and UBL syntax, as plain XML or as a PDF/A-3 hybrid invoice.
 [![Java 8+](https://img.shields.io/badge/Java-8%2B-blue)](#as-a-java-library)
 [![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-green)](LICENSE)
 
-[Quick start](#quick-start) · [Integrate it](#integrate-it) · [Library guide](#library-guide) · [Modules](#modules) · [Changelog](CHANGELOG.md)
+[Quick start](#quick-start) · [Integrate it](#integrate-it) · [Library guide](#library-guide) · [Modules](#modules) · [Migrating from Mustang](docs/migrating-from-mustang.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -153,6 +153,8 @@ dependencies {
 </details>
 
 Every module brings `faktur4j-core` with the model, the calculation and the business rules. [Modules](#modules) lists what each one holds and depends on.
+
+Coming from Mustang? [Migrating from Mustang](docs/migrating-from-mustang.md) maps its classes and calls to faktur4j, with examples before and after.
 
 #### A complete example
 
