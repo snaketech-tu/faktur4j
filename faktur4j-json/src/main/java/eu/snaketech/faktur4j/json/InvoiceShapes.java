@@ -270,6 +270,10 @@ final class InvoiceShapes {
             .string("reason", "BT-97, BT-104", "Reason", DocumentAllowanceCharge::reason)
             .string("reasonCode", "BT-98, BT-105", "Reason code (UNTDID 5189 for allowances, UNTDID 7161 for "
                     + "charges)", DocumentAllowanceCharge::reasonCode)
+            .string("vatExemptionReason", "BT-173, BT-175", "VAT exemption reason text (Factur-X EXTENDED only)",
+                    DocumentAllowanceCharge::vatExemptionReason)
+            .string("vatExemptionReasonCode", "BT-174, BT-176", "VAT exemption reason code (VATEX, Factur-X "
+                    + "EXTENDED only)", DocumentAllowanceCharge::vatExemptionReasonCode)
             .build(v -> DocumentAllowanceCharge.builder()
                     .amount(v.get("amount"))
                     .baseAmount(v.get("baseAmount"))
@@ -278,6 +282,8 @@ final class InvoiceShapes {
                     .vatRate(v.get("vatRate"))
                     .reason(v.get("reason"))
                     .reasonCode(v.get("reasonCode"))
+                    .vatExemptionReason(v.get("vatExemptionReason"))
+                    .vatExemptionReasonCode(v.get("vatExemptionReasonCode"))
                     .build());
 
     static final Shape<DocumentTotals> TOTALS = Shape.<DocumentTotals>named("DocumentTotals", "BG-22",
@@ -389,7 +395,17 @@ final class InvoiceShapes {
             .code("category", "BT-151", "Invoiced item VAT category code (UNTDID 5305)",
                     LineVatInformation::category, VatCategory::code, VatCategory::of).required()
             .decimal("rate", "BT-152", "Invoiced item VAT rate", LineVatInformation::rate, Percentage::of)
-            .build(v -> LineVatInformation.of(v.<VatCategory>get("category"), v.<Percentage>get("rate")));
+            .string("exemptionReason", "BT-X-96", "VAT exemption reason text (Factur-X EXTENDED only)",
+                    LineVatInformation::exemptionReason)
+            .string("exemptionReasonCode", "BT-X-97", "VAT exemption reason code (VATEX, Factur-X EXTENDED only)",
+                    LineVatInformation::exemptionReasonCode)
+            .build(v -> {
+                LineVatInformation vat = LineVatInformation.of(v.<VatCategory>get("category"),
+                        v.<Percentage>get("rate"));
+                String reason = v.get("exemptionReason");
+                String code = v.get("exemptionReasonCode");
+                return reason == null && code == null ? vat : vat.withExemption(reason, code);
+            });
 
     static final Shape<ItemClassification> ITEM_CLASSIFICATION = Shape.<ItemClassification>named(
             "ItemClassification", "BT-158", "Item classification identifier")
@@ -481,8 +497,17 @@ final class InvoiceShapes {
             .code("vatCategory", "BT-X-273", "VAT category code (UNTDID 5305)", LogisticsServiceCharge::vatCategory,
                     VatCategory::code, VatCategory::of).required()
             .decimal("vatRate", "BT-X-274", "VAT rate", LogisticsServiceCharge::vatRate, Percentage::of)
-            .build(v -> LogisticsServiceCharge.of(v.get("description"), v.<Amount>get("amount"),
-                    v.<VatCategory>get("vatCategory"), v.<Percentage>get("vatRate")));
+            .string("vatExemptionReason", "BT-X-591", "VAT exemption reason text",
+                    LogisticsServiceCharge::vatExemptionReason)
+            .string("vatExemptionReasonCode", "BT-X-592", "VAT exemption reason code (VATEX)",
+                    LogisticsServiceCharge::vatExemptionReasonCode)
+            .build(v -> {
+                LogisticsServiceCharge charge = LogisticsServiceCharge.of(v.get("description"),
+                        v.<Amount>get("amount"), v.<VatCategory>get("vatCategory"), v.<Percentage>get("vatRate"));
+                String reason = v.get("vatExemptionReason");
+                String code = v.get("vatExemptionReasonCode");
+                return reason == null && code == null ? charge : charge.withVatExemption(reason, code);
+            });
 
     static final Shape<Invoice> INVOICE = Shape.<Invoice>named("Invoice", null, "An EN16931 invoice")
             .string("number", "BT-1", "Invoice number", Invoice::number)

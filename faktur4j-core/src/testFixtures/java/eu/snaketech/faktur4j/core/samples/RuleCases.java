@@ -549,7 +549,60 @@ public final class RuleCases {
                 ext("BR-FXEXT-S-09b", "a tax amount 5.00 too high", valid2,
                         breakdown(valid2, index, v -> v.taxAmount(plus(breakdown.taxAmount(), "5.00"))));
             }
+            exemptionReasons(category, name);
         }
+    }
+
+    /**
+     * The warnings 08ini and 08rev of EXTENDED: the taxable amount compared with the entries of the
+     * same rate, and with those that also have the exemption reason of the breakdown.
+     */
+    private void exemptionReasons(Category category, String name) {
+        Invoice valid = withEntryReasons(category(category, Profile.EXTENDED), category);
+        int index = breakdownIndex(valid, category.vat);
+        Invoice otherReason = line(valid, 0, l -> l.vat(l.build().vat().withExemption("Other reason", null)));
+        warning("BR-FXEXT-" + name + "-08rev", Profile.EXTENDED,
+                "the line has another exemption reason than the breakdown", valid, otherReason);
+        // The breakdown counts only the entries with its reason, so the line is left out of it.
+        Amount withoutLine = valid.vatBreakdowns().get(index).taxableAmount()
+                .minus(valid.lines().get(0).netAmount());
+        warning("BR-FXEXT-" + name + "-08ini", Profile.EXTENDED,
+                "the line has another exemption reason and the breakdown leaves it out", valid,
+                restated(otherReason, index, withoutLine));
+    }
+
+    /** Gives the line, the allowance and the charge of the category the exemption reason of its breakdown. */
+    private static Invoice withEntryReasons(Invoice invoice, Category category) {
+        if (!category.exempt) {
+            return invoice;
+        }
+        VatBreakdown breakdown = invoice.vatBreakdowns().get(breakdownIndex(invoice, category.vat));
+        String reason = breakdown.exemptionReason();
+        String code = breakdown.exemptionReasonCode();
+        Invoice lines = line(invoice, 0, l -> l.vat(l.build().vat().withExemption(reason, code)));
+        Invoice allowances = allowance(lines, 0, a -> a.vatExemptionReason(reason).vatExemptionReasonCode(code));
+        return charge(allowances, 0, c -> c.vatExemptionReason(reason).vatExemptionReasonCode(code));
+    }
+
+    /**
+     * Gives a breakdown another taxable amount, with the tax amount and the totals that follow from
+     * it, as if the invoice had been calculated so.
+     */
+    private static Invoice restated(Invoice invoice, int index, Amount taxableAmount) {
+        VatBreakdown breakdown = invoice.vatBreakdowns().get(index);
+        Amount tax = breakdown.rate() == null ? Amount.ZERO : Amount.rounded(taxableAmount.toBigDecimal()
+                .multiply(breakdown.rate().toBigDecimal()).movePointLeft(2));
+        Invoice changed = breakdown(invoice, index, v -> v.taxableAmount(taxableAmount).taxAmount(tax));
+        Amount totalVat = Amount.ZERO;
+        for (VatBreakdown each : changed.vatBreakdowns()) {
+            totalVat = totalVat.plus(each.taxAmount());
+        }
+        DocumentTotals totals = changed.totals();
+        Amount totalWithVat = totals.totalWithoutVat().plus(totalVat);
+        Amount due = totalWithVat.minus(totals.paidAmount() == null ? Amount.ZERO : totals.paidAmount())
+                .plus(totals.roundingAmount() == null ? Amount.ZERO : totals.roundingAmount());
+        Amount vat = totalVat;
+        return totals(changed, t -> t.totalVat(vat).totalWithVat(totalWithVat).amountDueForPayment(due));
     }
 
     /** A group line 1 with a group sub-line 1.1 (which has a detail line 1.1.1) and a detail line 1.2. */

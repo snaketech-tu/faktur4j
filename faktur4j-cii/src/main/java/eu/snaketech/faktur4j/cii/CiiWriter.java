@@ -21,6 +21,7 @@ import eu.snaketech.faktur4j.core.model.ItemAttribute;
 import eu.snaketech.faktur4j.core.model.ItemClassification;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
+import eu.snaketech.faktur4j.core.model.LineVatInformation;
 import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentInstructions;
@@ -208,13 +209,17 @@ public final class CiiWriter {
         context(root.add("rsm:ExchangedDocumentContext"), invoice.processControl(), specification);
         header(root.add("rsm:ExchangedDocument"), invoice);
         XmlElement transaction = root.add("rsm:SupplyChainTradeTransaction");
+        // The VAT exemption reasons of lines, allowances, charges and logistics service charges
+        // belong to EXTENDED; the other profiles leave them out.
+        boolean extended = profile == Profile.EXTENDED;
         for (InvoiceLine line : invoice.lines()) {
-            line(transaction.add("ram:IncludedSupplyChainTradeLineItem"), line);
+            line(transaction.add("ram:IncludedSupplyChainTradeLineItem"), line, extended);
         }
         agreement(transaction.add("ram:ApplicableHeaderTradeAgreement"), invoice);
         // The schema requires the delivery element even when it has no content.
         delivery(transaction.add("ram:ApplicableHeaderTradeDelivery").keep(), invoice);
-        settlement(transaction.add("ram:ApplicableHeaderTradeSettlement"), invoice, allowsSeveralPreceding(profile));
+        settlement(transaction.add("ram:ApplicableHeaderTradeSettlement"), invoice, allowsSeveralPreceding(profile),
+                extended);
         return CiiProfiles.prune(root, profile);
     }
 
@@ -258,7 +263,7 @@ public final class CiiWriter {
 
     // ---- lines (BG-25) ----
 
-    private static void line(XmlElement item, InvoiceLine line) {
+    private static void line(XmlElement item, InvoiceLine line, boolean extended) {
         XmlElement document = item.add("ram:AssociatedDocumentLineDocument");
         document.add("ram:LineID", line.identifier());
         document.add("ram:ParentLineID", line.parentIdentifier());
@@ -275,10 +280,9 @@ public final class CiiWriter {
         // Required even when empty, as for an information line of EXTENDED.
         XmlElement settlement = item.add("ram:SpecifiedLineTradeSettlement").keep();
         if (line.vat() != null) {
-            XmlElement tax = settlement.add("ram:ApplicableTradeTax");
-            tax.add("ram:TypeCode", "VAT");
-            tax.add("ram:CategoryCode", code(line.vat().category()));
-            tax.add("ram:RateApplicablePercent", plain(line.vat().rate()));
+            LineVatInformation vat = line.vat();
+            tradeTax(settlement.add("ram:ApplicableTradeTax"), vat.category(), vat.rate(),
+                    extended ? vat.exemptionReason() : null, extended ? vat.exemptionReasonCode() : null);
         }
         period(settlement, line.period());
         for (LineAllowanceCharge allowance : line.allowances()) {
@@ -510,7 +514,8 @@ public final class CiiWriter {
 
     // ---- settlement: payment, VAT, allowances and charges, totals ----
 
-    private static void settlement(XmlElement settlement, Invoice invoice, boolean severalPreceding) {
+    private static void settlement(XmlElement settlement, Invoice invoice, boolean severalPreceding,
+            boolean extended) {
         PaymentInstructions payment = invoice.paymentInstructions();
         DirectDebit debit = payment == null ? null : payment.directDebit();
         String currency = invoice.currency() == null ? null : invoice.currency().code();
@@ -548,19 +553,18 @@ public final class CiiWriter {
             period(settlement, invoice.delivery().invoicingPeriod());
         }
         for (DocumentAllowanceCharge allowance : invoice.allowances()) {
-            documentAllowanceCharge(settlement, false, allowance);
+            documentAllowanceCharge(settlement, false, allowance, extended);
         }
         for (DocumentAllowanceCharge charge : invoice.charges()) {
-            documentAllowanceCharge(settlement, true, charge);
+            documentAllowanceCharge(settlement, true, charge, extended);
         }
         for (LogisticsServiceCharge charge : invoice.logisticsServiceCharges()) {
             XmlElement element = settlement.add("ram:SpecifiedLogisticsServiceCharge");
             element.add("ram:Description", charge.description());
             element.add("ram:AppliedAmount", plain(charge.amount()));
-            XmlElement tax = element.add("ram:AppliedTradeTax");
-            tax.add("ram:TypeCode", "VAT");
-            tax.add("ram:CategoryCode", code(charge.vatCategory()));
-            tax.add("ram:RateApplicablePercent", plain(charge.vatRate()));
+            // Only EXTENDED has logistics service charges.
+            tradeTax(element.add("ram:AppliedTradeTax"), charge.vatCategory(), charge.vatRate(),
+                    charge.vatExemptionReason(), charge.vatExemptionReasonCode());
         }
         XmlElement terms = settlement.add("ram:SpecifiedTradePaymentTerms");
         terms.add("ram:Description", invoice.paymentTerms());
@@ -653,13 +657,22 @@ public final class CiiWriter {
         return IBAN_FORM.matcher(identifier.replace(" ", "").toUpperCase(Locale.ROOT)).matches();
     }
 
-    private static void documentAllowanceCharge(XmlElement settlement, boolean charge, DocumentAllowanceCharge entry) {
+    private static void documentAllowanceCharge(XmlElement settlement, boolean charge, DocumentAllowanceCharge entry,
+            boolean extended) {
         XmlElement element = allowanceCharge(settlement, charge, entry.percentage(), entry.baseAmount(),
                 entry.amount(), entry.reasonCode(), entry.reason());
-        XmlElement tax = element.add("ram:CategoryTradeTax");
+        tradeTax(element.add("ram:CategoryTradeTax"), entry.vatCategory(), entry.vatRate(),
+                extended ? entry.vatExemptionReason() : null, extended ? entry.vatExemptionReasonCode() : null);
+    }
+
+    /** The VAT of a line, an allowance or charge, or a logistics service charge, in the order of the schema. */
+    private static void tradeTax(XmlElement tax, VatCategory category, Percentage rate, String exemptionReason,
+            String exemptionReasonCode) {
         tax.add("ram:TypeCode", "VAT");
-        tax.add("ram:CategoryCode", code(entry.vatCategory()));
-        tax.add("ram:RateApplicablePercent", plain(entry.vatRate()));
+        tax.add("ram:ExemptionReason", exemptionReason);
+        tax.add("ram:CategoryCode", code(category));
+        tax.add("ram:ExemptionReasonCode", exemptionReasonCode);
+        tax.add("ram:RateApplicablePercent", plain(rate));
     }
 
     private static XmlElement allowanceCharge(XmlElement parent, boolean charge, Percentage percentage, Amount base,

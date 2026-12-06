@@ -224,8 +224,13 @@ public final class CiiReader {
         }
         XmlElement tax = settlement.child("ApplicableTradeTax");
         if (tax != null && tax.textAt("CategoryCode") != null) {
-            line.vat(LineVatInformation.of(VatCategory.of(tax.textAt("CategoryCode")),
-                    value(tax.child("RateApplicablePercent"), Percentage::of)));
+            LineVatInformation vat = LineVatInformation.of(VatCategory.of(tax.textAt("CategoryCode")),
+                    value(tax.child("RateApplicablePercent"), Percentage::of));
+            // BT-X-96 and BT-X-97 of EXTENDED.
+            if (tax.textAt("ExemptionReason") != null || tax.textAt("ExemptionReasonCode") != null) {
+                vat = vat.withExemption(tax.textAt("ExemptionReason"), tax.textAt("ExemptionReasonCode"));
+            }
+            line.vat(vat);
         }
         line.period(period(settlement.child("BillingSpecifiedPeriod")));
         for (XmlElement element : settlement.children("SpecifiedTradeAllowanceCharge")) {
@@ -532,6 +537,8 @@ public final class CiiReader {
                     .vatRate(value(element.find("CategoryTradeTax", "RateApplicablePercent"), Percentage::of))
                     .reason(element.textAt("Reason"))
                     .reasonCode(element.textAt("ReasonCode"))
+                    .vatExemptionReason(element.textAt("CategoryTradeTax", "ExemptionReason"))
+                    .vatExemptionReasonCode(element.textAt("CategoryTradeTax", "ExemptionReasonCode"))
                     .build();
             if (isCharge(element)) {
                 invoice.addCharge(entry);
@@ -565,8 +572,11 @@ public final class CiiReader {
             throw new InvoiceFormatException("A <ram:SpecifiedLogisticsServiceCharge> needs a description, an "
                     + "applied amount and a VAT category code.");
         }
-        return LogisticsServiceCharge.of(description, amount, VatCategory.of(category),
+        LogisticsServiceCharge charge = LogisticsServiceCharge.of(description, amount, VatCategory.of(category),
                 value(element.find("AppliedTradeTax", "RateApplicablePercent"), Percentage::of));
+        String reason = element.textAt("AppliedTradeTax", "ExemptionReason");
+        String reasonCode = element.textAt("AppliedTradeTax", "ExemptionReasonCode");
+        return reason == null && reasonCode == null ? charge : charge.withVatExemption(reason, reasonCode);
     }
 
     /** The descriptions of all payment terms, one per line, in document order. */

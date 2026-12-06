@@ -16,7 +16,8 @@ import eu.snaketech.faktur4j.core.types.Percentage;
 public final class DocumentAllowanceCharge extends ModelObject {
 
     private static final String[] NAMES = {
-        "amount", "baseAmount", "percentage", "vatCategory", "vatRate", "reason", "reasonCode"
+        "amount", "baseAmount", "percentage", "vatCategory", "vatRate", "reason", "reasonCode", "vatExemptionReason",
+        "vatExemptionReasonCode"
     };
 
     private final Amount amount;
@@ -26,6 +27,8 @@ public final class DocumentAllowanceCharge extends ModelObject {
     private final Percentage vatRate;
     private final String reason;
     private final String reasonCode;
+    private final String vatExemptionReason;
+    private final String vatExemptionReasonCode;
 
     private DocumentAllowanceCharge(Builder builder) {
         this.amount = builder.amount;
@@ -35,6 +38,8 @@ public final class DocumentAllowanceCharge extends ModelObject {
         this.vatRate = builder.vatRate;
         this.reason = builder.reason;
         this.reasonCode = builder.reasonCode;
+        this.vatExemptionReason = builder.vatExemptionReason;
+        this.vatExemptionReasonCode = builder.vatExemptionReasonCode;
     }
 
     /**
@@ -60,6 +65,8 @@ public final class DocumentAllowanceCharge extends ModelObject {
         builder.vatRate = vatRate;
         builder.reason = reason;
         builder.reasonCode = reasonCode;
+        builder.vatExemptionReason = vatExemptionReason;
+        builder.vatExemptionReasonCode = vatExemptionReasonCode;
         return builder;
     }
 
@@ -134,10 +141,35 @@ public final class DocumentAllowanceCharge extends ModelObject {
         return reasonCode;
     }
 
+    /**
+     * Returns the VAT exemption reason text (BT-173 for an allowance, BT-175 for a charge, 0..1).
+     *
+     * <p>A business term of the profile EXTENDED of Factur-X and ZUGFeRD: why the amount is exempt
+     * from VAT. The CII writer writes it only for EXTENDED; the UBL writer leaves it out.
+     *
+     * @return the VAT exemption reason text, or {@code null} if it is not set
+     */
+    public String vatExemptionReason() {
+        return vatExemptionReason;
+    }
+
+    /**
+     * Returns the VAT exemption reason code (BT-174 for an allowance, BT-176 for a charge, 0..1).
+     *
+     * <p>A code of the VATEX list, a business term of the profile EXTENDED as {@link
+     * #vatExemptionReason()}.
+     *
+     * @return the VAT exemption reason code, or {@code null} if it is not set
+     */
+    public String vatExemptionReasonCode() {
+        return vatExemptionReasonCode;
+    }
+
     @Override
     Object[] values() {
         return new Object[] {
-            amount, baseAmount, percentage, vatCategory, vatRate, reason, reasonCode
+            amount, baseAmount, percentage, vatCategory, vatRate, reason, reasonCode, vatExemptionReason,
+            vatExemptionReasonCode
         };
     }
 
@@ -161,6 +193,8 @@ public final class DocumentAllowanceCharge extends ModelObject {
         private Percentage vatRate;
         private String reason;
         private String reasonCode;
+        private String vatExemptionReason;
+        private String vatExemptionReasonCode;
 
         private Builder() {
         }
@@ -247,6 +281,30 @@ public final class DocumentAllowanceCharge extends ModelObject {
          */
         public Builder reasonCode(String reasonCode) {
             this.reasonCode = reasonCode;
+            return this;
+        }
+
+        /**
+         * Sets the VAT exemption reason text (BT-173 for an allowance, BT-175 for a charge, 0..1),
+         * a business term of the profile EXTENDED.
+         *
+         * @param vatExemptionReason the VAT exemption reason text, or {@code null} to remove it
+         * @return this builder
+         */
+        public Builder vatExemptionReason(String vatExemptionReason) {
+            this.vatExemptionReason = vatExemptionReason;
+            return this;
+        }
+
+        /**
+         * Sets the VAT exemption reason code (BT-174 for an allowance, BT-176 for a charge, 0..1),
+         * a business term of the profile EXTENDED.
+         *
+         * @param vatExemptionReasonCode the VAT exemption reason code, or {@code null} to remove it
+         * @return this builder
+         */
+        public Builder vatExemptionReasonCode(String vatExemptionReasonCode) {
+            this.vatExemptionReasonCode = vatExemptionReasonCode;
             return this;
         }
 

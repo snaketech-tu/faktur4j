@@ -16,19 +16,24 @@ import java.util.Objects;
 public final class LogisticsServiceCharge extends ModelObject {
 
     private static final String[] NAMES = {
-        "description", "amount", "vatCategory", "vatRate"
+        "description", "amount", "vatCategory", "vatRate", "vatExemptionReason", "vatExemptionReasonCode"
     };
 
     private final String description;
     private final Amount amount;
     private final VatCategory vatCategory;
     private final Percentage vatRate;
+    private final String vatExemptionReason;
+    private final String vatExemptionReasonCode;
 
-    private LogisticsServiceCharge(String description, Amount amount, VatCategory vatCategory, Percentage vatRate) {
+    private LogisticsServiceCharge(String description, Amount amount, VatCategory vatCategory, Percentage vatRate,
+            String vatExemptionReason, String vatExemptionReasonCode) {
         this.description = description;
         this.amount = amount;
         this.vatCategory = vatCategory;
         this.vatRate = vatRate;
+        this.vatExemptionReason = vatExemptionReason;
+        this.vatExemptionReasonCode = vatExemptionReasonCode;
     }
 
     /**
@@ -46,7 +51,18 @@ public final class LogisticsServiceCharge extends ModelObject {
         Objects.requireNonNull(description, "Description must not be null");
         Objects.requireNonNull(amount, "Amount must not be null");
         Objects.requireNonNull(vatCategory, "VAT category must not be null");
-        return new LogisticsServiceCharge(description, amount, vatCategory, vatRate);
+        return new LogisticsServiceCharge(description, amount, vatCategory, vatRate, null, null);
+    }
+
+    /**
+     * Returns a copy of this charge with a VAT exemption reason.
+     *
+     * @param reason the VAT exemption reason text (BT-X-591), or {@code null}
+     * @param code the VAT exemption reason code (BT-X-592), a code of the VATEX list, or {@code null}
+     * @return the charge with the reason
+     */
+    public LogisticsServiceCharge withVatExemption(String reason, String code) {
+        return new LogisticsServiceCharge(description, amount, vatCategory, vatRate, reason, code);
     }
 
     /**
@@ -85,9 +101,27 @@ public final class LogisticsServiceCharge extends ModelObject {
         return vatRate;
     }
 
+    /**
+     * Returns the VAT exemption reason text (BT-X-591, 0..1).
+     *
+     * @return the VAT exemption reason text, or {@code null} if it is not set
+     */
+    public String vatExemptionReason() {
+        return vatExemptionReason;
+    }
+
+    /**
+     * Returns the VAT exemption reason code (BT-X-592, 0..1).
+     *
+     * @return the VAT exemption reason code, or {@code null} if it is not set
+     */
+    public String vatExemptionReasonCode() {
+        return vatExemptionReasonCode;
+    }
+
     @Override
     Object[] values() {
-        return new Object[] {description, amount, vatCategory, vatRate};
+        return new Object[] {description, amount, vatCategory, vatRate, vatExemptionReason, vatExemptionReasonCode};
     }
 
     @Override

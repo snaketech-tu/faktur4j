@@ -158,7 +158,8 @@ class EveryRuleTest {
                 for (Invoice invoice : new Invoice[] {rule.passing(), rule.violating()}) {
                     for (Issue issue : BusinessRules.forProfile(profile).check(invoice).issues()) {
                         String id = issue.ruleId();
-                        if (!id.startsWith("BR-CL-") && !id.equals("PROFILE-01")) {
+                        if (!id.startsWith("BR-CL-") && !id.equals("PROFILE-01")
+                                && !ProfileRuleSets.warnings(profile).contains(id)) {
                             assertThat(official).as(profile + " " + rule).contains(id);
                         }
                     }
@@ -169,7 +170,7 @@ class EveryRuleTest {
 
     /**
      * The rule identifiers in the rule classes: string literals, the VAT category rules 01 to 10 of
-     * each category, the -a and -b forms of the BR-DE rules on payment groups, and the names the
+     * each category with the warnings 08ini and 08rev of EXTENDED, the -a and -b forms of the BR-DE rules on payment groups, and the names the
      * Factur-X profiles give to rules (BR-AF, BR-AG, BR-FXEXT).
      */
     static Set<String> rulesInCode() throws IOException {
@@ -189,6 +190,11 @@ class EveryRuleTest {
                     for (int number = 1; number <= 10; number++) {
                         rules.add("BR-" + prefix.group(1) + "-" + (number < 10 ? "0" : "") + number);
                     }
+                    // The two warnings of rule 08 that only EXTENDED has, under its names.
+                    String extended = "BR-FXEXT-" + ProfileRuleSets.officialName("BR-" + prefix.group(1) + "-")
+                            .substring(3);
+                    rules.add(extended + "08ini");
+                    rules.add(extended + "08rev");
                 }
                 Matcher group = GROUP_RULE.matcher(source);
                 while (group.find()) {
