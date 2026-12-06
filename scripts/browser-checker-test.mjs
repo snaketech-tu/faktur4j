@@ -78,6 +78,12 @@ try {
     const shown = await report.locator('.verdict').getAttribute('class');
     const found = await report.locator('.rule').allTextContents();
     const text = (await report.innerText()).replace(/\s+/g, ' ');
+    // Copied issues must read "rule path message", not "rulepathmessage".
+    for (const item of await report.locator('.issues li').allTextContents()) {
+      if (!/^\S+ +\S.* \S/.test(item)) {
+        failures.push(`${file}: the parts of an issue run together when copied: ${item}`);
+      }
+    }
     console.log(`${file}: ${shown.replace('verdict ', '')} ${found.join(',')}`);
     if (!shown.split(' ').includes(verdict)) {
       failures.push(`${file}: expected ${verdict}, the page says: ${text}`);

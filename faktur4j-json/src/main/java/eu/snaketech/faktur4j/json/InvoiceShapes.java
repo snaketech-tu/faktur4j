@@ -546,7 +546,7 @@ final class InvoiceShapes {
                     + "35 delivery date, 432 payment date", Invoice::vatPointDateCode,
                     VatPointDateCode::untdid2005Code, InvoiceShapes::vatPointDateCode, "3", "35", "432")
             .date("paymentDueDate", "BT-9", "Payment due date", Invoice::paymentDueDate)
-            .string("buyerReference", "BT-10", "Buyer reference, in Germany the Leitweg-ID",
+            .string("buyerReference", "BT-10", "Buyer reference, such as the Leitweg-ID of a German public buyer",
                     Invoice::buyerReference)
             .string("projectReference", "BT-11", "Project reference", Invoice::projectReference)
             .string("contractReference", "BT-12", "Contract reference", Invoice::contractReference)

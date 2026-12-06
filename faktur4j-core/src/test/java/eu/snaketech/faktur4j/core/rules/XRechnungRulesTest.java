@@ -18,6 +18,7 @@ import eu.snaketech.faktur4j.core.model.PaymentCard;
 import eu.snaketech.faktur4j.core.model.PaymentInstructions;
 import eu.snaketech.faktur4j.core.model.Period;
 import eu.snaketech.faktur4j.core.model.PostalAddress;
+import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.model.ProcessControl;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
@@ -81,6 +82,32 @@ class XRechnungRulesTest {
                 .build())).containsExactly("BR-DE-TMP-32?");
         assertThat(broken(silent.toBuilder().lines(Collections.<InvoiceLine>emptyList()).build()))
                 .containsExactly("BR-DE-TMP-32?");
+    }
+
+    @Test
+    void anyBuyerReferenceIsEnoughAndOnlyAnXRechnungNeedsOne() {
+        Invoice xrechnung = VALID.toBuilder().processControl(ProcessControl.of(Specification.XRECHNUNG_3_0,
+                Specification.PEPPOL_BILLING_PROCESS)).build();
+        // BR-DE-15 asks for BT-10 only; it need not be a Leitweg-ID.
+        assertThat(broken(xrechnung.toBuilder().buyerReference("PO 4711").build())).isEmpty();
+        Invoice missing = xrechnung.toBuilder().buyerReference(null).build();
+        List<Issue> issues = BusinessRules.matching(missing).check(missing).issues();
+        assertThat(issues).extracting(Issue::ruleId).containsExactly("BR-DE-15");
+        assertThat(issues.get(0).message()).contains("Any reference the buyer gave works");
+        // A Factur-X or ZUGFeRD invoice of any other profile does not need one.
+        for (Profile profile : Profile.values()) {
+            if (profile == Profile.XRECHNUNG) {
+                continue;
+            }
+            Invoice invoice = VALID.toBuilder().buyerReference(null)
+                    .processControl(ProcessControl.of(profile.specificationIdentifier())).build();
+            assertThat(BusinessRules.matching(invoice).checksXRechnung()).as(profile.name()).isFalse();
+            assertThat(BusinessRules.matching(invoice).check(invoice).issues()).as(profile.name())
+                    .extracting(Issue::ruleId).doesNotContain("BR-DE-15");
+        }
+        Invoice plain = VALID.toBuilder().buyerReference(null).processControl(null).build();
+        assertThat(BusinessRules.matching(plain).check(plain).issues()).extracting(Issue::ruleId)
+                .doesNotContain("BR-DE-15");
     }
 
     @Test

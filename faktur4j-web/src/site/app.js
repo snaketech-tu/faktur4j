@@ -273,7 +273,8 @@ class Report {
         const list = element('ul', 'issues');
         for (const issue of section.issues) {
           const item = element('li', issue.severity);
-          item.append(element('span', 'rule', issue.rule), element('span', 'path', issue.path),
+          // The spaces between the parts keep copied text readable; the grid does not show them.
+          item.append(element('span', 'rule', issue.rule), ' ', element('span', 'path', issue.path), ' ',
             element('span', 'message', issue.message));
           list.append(item);
         }
