@@ -2,8 +2,10 @@ package eu.snaketech.faktur4j.core.samples;
 
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.Profile;
+import eu.snaketech.faktur4j.core.model.Syntax;
 import eu.snaketech.faktur4j.core.rules.BusinessRules;
 import eu.snaketech.faktur4j.core.rules.Severity;
+import eu.snaketech.faktur4j.core.rules.ValidationResult;
 import java.util.Objects;
 
 /**
@@ -23,6 +25,7 @@ public final class RuleCase {
     private final Invoice passing;
     private final Invoice violating;
     private final String variant;
+    private final Syntax syntax;
 
     RuleCase(String ruleId, Profile profile, Severity severity, String change, Invoice passing, Invoice violating) {
         this(ruleId, "", profile, severity, change, passing, violating);
@@ -30,6 +33,12 @@ public final class RuleCase {
 
     RuleCase(String ruleId, String variant, Profile profile, Severity severity, String change, Invoice passing,
             Invoice violating) {
+        this(ruleId, variant, null, profile, severity, change, passing, violating);
+    }
+
+    RuleCase(String ruleId, String variant, Syntax syntax, Profile profile, Severity severity, String change,
+            Invoice passing, Invoice violating) {
+        this.syntax = syntax;
         this.variant = Objects.requireNonNull(variant);
         this.ruleId = Objects.requireNonNull(ruleId);
         this.profile = Objects.requireNonNull(profile);
@@ -55,6 +64,25 @@ public final class RuleCase {
     }
 
     /** Whether breaking the rule is an error or a warning. */
+    /**
+     * Returns the syntax the rule exists in, for the few rules that exist in one syntax only.
+     *
+     * @return the syntax, or {@code null} if the rule exists in every syntax of its profile
+     */
+    public Syntax syntax() {
+        return syntax;
+    }
+
+    /**
+     * Checks an invoice of this case with the rules of its profile, in its syntax.
+     *
+     * @param invoice the passing or the violating invoice
+     * @return the result
+     */
+    public ValidationResult check(Invoice invoice) {
+        return rules().check(invoice, syntax);
+    }
+
     public Severity severity() {
         return severity;
     }

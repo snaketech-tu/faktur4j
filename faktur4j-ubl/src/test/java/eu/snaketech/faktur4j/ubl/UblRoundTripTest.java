@@ -24,6 +24,15 @@ class UblRoundTripTest {
     }
 
     @Test
+    void subInvoiceLinesAndThirdPartyPaymentsOfTheXRechnungExtensionSurvive() {
+        Invoice invoice = SampleInvoices.xrechnungExtension();
+
+        Invoice read = UblReader.create().read(UblWriter.create().toBytes(invoice));
+
+        assertThat(read).isEqualTo(invoice);
+    }
+
+    @Test
     void everyBusinessTermSurvivesWritingAndReading() {
         Invoice invoice = SampleInvoices.everything();
 

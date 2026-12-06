@@ -32,6 +32,7 @@ import eu.snaketech.faktur4j.core.model.PriceDetails;
 import eu.snaketech.faktur4j.core.model.ProcessControl;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
+import eu.snaketech.faktur4j.core.model.ThirdPartyPayment;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.model.VatPointDateCode;
@@ -521,6 +522,16 @@ final class InvoiceShapes {
                 return reason == null && code == null ? charge : charge.withVatExemption(reason, code);
             });
 
+    static final Shape<ThirdPartyPayment> THIRD_PARTY_PAYMENT = Shape.<ThirdPartyPayment>named(
+            "ThirdPartyPayment", "BG-DEX-09", "Third party payment (XRechnung extension, UBL only); its amount "
+                    + "is added to the amount due for payment")
+            .string("type", "BT-DEX-001", "Third party payment type", ThirdPartyPayment::type).required()
+            .decimal("amount", "BT-DEX-002", "Third party payment amount", ThirdPartyPayment::amount, Amount::of)
+                    .required()
+            .string("description", "BT-DEX-003", "Third party payment description", ThirdPartyPayment::description)
+                    .required()
+            .build(v -> ThirdPartyPayment.of(v.get("type"), v.<Amount>get("amount"), v.get("description")));
+
     static final Shape<Invoice> INVOICE = Shape.<Invoice>named("Invoice", null, "An EN16931 invoice")
             .string("number", "BT-1", "Invoice number", Invoice::number)
             .date("issueDate", "BT-2", "Invoice issue date", Invoice::issueDate)
@@ -566,6 +577,8 @@ final class InvoiceShapes {
             .list("charges", "BG-21", "Document level charges", DOCUMENT_ALLOWANCE_CHARGE, Invoice::charges)
             .list("logisticsServiceCharges", "BT-X-271 to BT-X-274", "Logistics service charges (Factur-X "
                     + "EXTENDED only)", LOGISTICS_SERVICE_CHARGE, Invoice::logisticsServiceCharges)
+            .list("thirdPartyPayments", "BG-DEX-09", "Third party payments (XRechnung extension, UBL only)",
+                    THIRD_PARTY_PAYMENT, Invoice::thirdPartyPayments)
             .object("totals", "BG-22", "Document totals", TOTALS, Invoice::totals)
             .list("vatBreakdowns", "BG-23", "VAT breakdown", VAT_BREAKDOWN, Invoice::vatBreakdowns)
             .list("additionalDocuments", "BG-24", "Additional supporting documents", ADDITIONAL_DOCUMENT,
@@ -603,6 +616,7 @@ final class InvoiceShapes {
                     .allowances(v.<DocumentAllowanceCharge>list("allowances"))
                     .charges(v.<DocumentAllowanceCharge>list("charges"))
                     .logisticsServiceCharges(v.<LogisticsServiceCharge>list("logisticsServiceCharges"))
+                    .thirdPartyPayments(v.<ThirdPartyPayment>list("thirdPartyPayments"))
                     .totals(v.get("totals"))
                     .vatBreakdowns(v.<VatBreakdown>list("vatBreakdowns"))
                     .additionalDocuments(v.<AdditionalDocument>list("additionalDocuments"))

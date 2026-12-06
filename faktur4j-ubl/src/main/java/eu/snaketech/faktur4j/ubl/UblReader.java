@@ -34,6 +34,8 @@ import eu.snaketech.faktur4j.core.model.PriceDetails;
 import eu.snaketech.faktur4j.core.model.ProcessControl;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
+import eu.snaketech.faktur4j.core.model.Specification;
+import eu.snaketech.faktur4j.core.model.ThirdPartyPayment;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.model.VatPointDateCode;
@@ -187,8 +189,19 @@ public final class UblReader {
         invoice.currency(currency);
         invoice.vatAccountingCurrency(taxCurrency);
         totals(root, currency, taxCurrency, invoice);
+        // The XRechnung extension, for invoices only, adds third party payments and sub invoice lines;
+        // for any other invoice they have no meaning in EN16931 and are left out.
+        String specification = root.textAt("CustomizationID");
+        boolean extension = !creditNote && specification != null
+                && Specification.XRECHNUNG_3_0_EXTENSION.equals(specification.trim());
+        if (extension) {
+            for (XmlElement prepaid : root.children("PrepaidPayment")) {
+                invoice.addThirdPartyPayment(ThirdPartyPayment.of(prepaid.textAt("ID"),
+                        value(prepaid.child("PaidAmount"), Amount::of), prepaid.textAt("InstructionID")));
+            }
+        }
         for (XmlElement line : root.children(creditNote ? "CreditNoteLine" : "InvoiceLine")) {
-            invoice.addLine(line(line));
+            lines(line, null, extension, invoice);
         }
         return invoice.build();
     }
@@ -594,6 +607,17 @@ public final class UblReader {
     }
 
     // ---- lines (BG-25) ----
+
+    /** Reads a line and, for the XRechnung extension, its sub invoice lines, which name it as their parent. */
+    private static void lines(XmlElement element, String parent, boolean extension, Invoice.Builder invoice) {
+        InvoiceLine line = line(element);
+        invoice.addLine(parent == null ? line : line.toBuilder().parentIdentifier(parent).build());
+        if (extension) {
+            for (XmlElement sub : element.children("SubInvoiceLine")) {
+                lines(sub, line.identifier(), true, invoice);
+            }
+        }
+    }
 
     private static InvoiceLine line(XmlElement element) {
         InvoiceLine.Builder line = InvoiceLine.builder()

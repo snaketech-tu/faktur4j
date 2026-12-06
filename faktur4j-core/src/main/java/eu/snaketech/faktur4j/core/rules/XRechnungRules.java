@@ -98,7 +98,6 @@ final class XRechnungRules {
         }
         attachments(invoice.additionalDocuments(), findings);
         PeppolRules.check(invoice, findings);
-        XRechnungVariantRules.check(invoice, XRechnungVariantRules.variant(invoice), findings);
         if (!tellsDeliveryDate(invoice)) {
             findings.warning("BR-DE-TMP-32", "BG-13/BT-72", "An invoice should tell when the goods or services were "
                     + "delivered: by the actual delivery date, by the invoicing period (BG-14) or by an invoice "

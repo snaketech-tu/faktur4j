@@ -5,6 +5,7 @@ import static eu.snaketech.faktur4j.core.rules.Findings.blank;
 
 import eu.snaketech.faktur4j.core.model.AdditionalDocument;
 import eu.snaketech.faktur4j.core.model.Buyer;
+import eu.snaketech.faktur4j.core.model.DocumentTotals;
 import eu.snaketech.faktur4j.core.model.ElectronicAddress;
 import eu.snaketech.faktur4j.core.model.Identifier;
 import eu.snaketech.faktur4j.core.model.Invoice;
@@ -15,9 +16,14 @@ import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.Specification;
+import eu.snaketech.faktur4j.core.model.SubInvoiceLines;
+import eu.snaketech.faktur4j.core.model.ThirdPartyPayment;
+import eu.snaketech.faktur4j.core.types.Amount;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -138,6 +144,78 @@ final class XRechnungVariantRules {
                         "item standard identifier", findings);
             }
         }
+        if (SubInvoiceLines.used(invoice)) {
+            subInvoiceLines(lines, findings);
+        }
+        thirdPartyPayments(invoice, findings);
+    }
+
+    /**
+     * BR-DEX-02 (a warning): a line with sub invoice lines has the sum of their net amounts; BR-DEX-03:
+     * a sub invoice line has its VAT category. The UBL artefacts check them on {@code cac:SubInvoiceLine}.
+     */
+    private static void subInvoiceLines(List<InvoiceLine> lines, Findings findings) {
+        Map<String, Amount> sums = new HashMap<>();
+        for (int i = 0; i < lines.size(); i++) {
+            InvoiceLine line = lines.get(i);
+            if (line.parentIdentifier() == null) {
+                continue;
+            }
+            if (line.vat() == null) {
+                findings.error("BR-DEX-03", at("BG-25", i) + "/BG-30", "A sub invoice line must have exactly one "
+                        + "VAT category (BG-DEX-06).");
+            }
+            Amount sum = sums.get(line.parentIdentifier());
+            Amount net = line.netAmount() == null ? Amount.ZERO : line.netAmount();
+            sums.put(line.parentIdentifier(), sum == null ? net : sum.plus(net));
+        }
+        for (int i = 0; i < lines.size(); i++) {
+            InvoiceLine line = lines.get(i);
+            Amount sum = line.identifier() == null ? null : sums.get(line.identifier());
+            if (sum != null && (line.netAmount() == null || !line.netAmount().equals(sum))) {
+                findings.warning("BR-DEX-02", at("BG-25", i) + "/BT-131", "The net amount "
+                        + line.netAmount() + " of a line with sub invoice lines should equal the sum of their net "
+                        + "amounts, which is " + sum + ".");
+            }
+        }
+    }
+
+    /**
+     * BR-DEX-09 to 12: the third party payments are complete and raise the amount due. BR-DEX-13
+     * (two decimals) holds by the model, BR-DEX-14 (the currency) by the UBL writer.
+     */
+    private static void thirdPartyPayments(Invoice invoice, Findings findings) {
+        List<ThirdPartyPayment> payments = invoice.thirdPartyPayments();
+        Amount sum = Amount.ZERO;
+        for (int i = 0; i < payments.size(); i++) {
+            ThirdPartyPayment payment = payments.get(i);
+            String path = at("BG-DEX-09", i);
+            if (blank(payment.type())) {
+                findings.error("BR-DEX-10", path + "/BT-DEX-001", "A third party payment must have a type.");
+            }
+            if (payment.amount() == null) {
+                findings.error("BR-DEX-11", path + "/BT-DEX-002", "A third party payment must have an amount.");
+            } else {
+                sum = sum.plus(payment.amount());
+            }
+            if (blank(payment.description())) {
+                findings.error("BR-DEX-12", path + "/BT-DEX-003", "A third party payment must have a description.");
+            }
+        }
+        DocumentTotals totals = invoice.totals();
+        if (totals != null && totals.amountDueForPayment() != null && totals.totalWithVat() != null) {
+            Amount due = totals.amountDueForPayment().minus(orZero(totals.roundingAmount()));
+            Amount expected = totals.totalWithVat().minus(orZero(totals.paidAmount())).plus(sum);
+            if (!due.equals(expected)) {
+                findings.error("BR-DEX-09", "BG-22/BT-115", "The amount due " + totals.amountDueForPayment()
+                        + " must equal BT-112 minus BT-113 plus BT-114 plus the third party payments (BT-DEX-002), "
+                        + "which is " + expected.plus(orZero(totals.roundingAmount())) + ".");
+            }
+        }
+    }
+
+    private static Amount orZero(Amount amount) {
+        return amount == null ? Amount.ZERO : amount;
     }
 
     /** BR-DEX-04: the scheme SEPA (a bank assigned creditor identifier) only for the seller and the payee. */

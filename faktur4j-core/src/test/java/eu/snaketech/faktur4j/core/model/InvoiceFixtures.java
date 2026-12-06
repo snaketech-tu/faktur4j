@@ -190,6 +190,7 @@ final class InvoiceFixtures {
                 .addLogisticsServiceCharge(LogisticsServiceCharge.of("Freight", Amount.of("5"),
                         VatCategory.STANDARD_RATE, Percentage.of("19")).withVatExemption("Freight exemption",
                         "VATEX-EU-79-C"))
+                .addThirdPartyPayment(ThirdPartyPayment.of("GKV", Amount.of("12.50"), "Insurer share"))
                 .addLine(InvoiceLine.builder()
                         .identifier("1")
                         .parentIdentifier("0")

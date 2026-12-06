@@ -35,6 +35,8 @@ import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
 import eu.snaketech.faktur4j.core.model.Specification;
+import eu.snaketech.faktur4j.core.model.Syntax;
+import eu.snaketech.faktur4j.core.model.ThirdPartyPayment;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.model.VatPointDateCode;
@@ -781,6 +783,40 @@ public final class RuleCases {
         xr("BR-DEX-08", "a deliver to location identifier with the scheme Q999",
                 delivery(extension, d -> d.deliverToLocationIdentifier(Identifier.of("IK-123456789", "XR02"))),
                 delivery(extension, d -> d.deliverToLocationIdentifier(Identifier.of("IK-123456789", "Q999"))));
+        // Sub invoice lines exist in UBL only; CII warns about parent lines (BR-DEX-15).
+        Invoice sub = subInvoiceLines();
+        cases.add(new RuleCase("BR-DEX-02", "", Syntax.UBL, Profile.XRECHNUNG, Severity.WARNING,
+                "a sub invoice line whose net amount makes the sum differ from its parent line", sub,
+                line(sub, 3, l -> l.price(PriceDetails.builder().netPrice(UnitPrice.of("20.00")).build())
+                        .netAmount(Amount.of("30.00")))));
+        cases.add(new RuleCase("BR-DEX-03", "", Syntax.UBL, Profile.XRECHNUNG, Severity.ERROR,
+                "a sub invoice line without a VAT category", sub, recalculated(line(sub, 2, l -> l.vat(null)))));
+        // The code lists also apply to the sub invoice lines, the CEN rules on lines do not.
+        cases.add(new RuleCase("BR-CL-15", "sub_invoice_line", Syntax.UBL, Profile.XRECHNUNG, Severity.ERROR,
+                "a sub invoice line whose item comes from the country XX", sub,
+                item(sub, 3, i -> i.originCountry("XX"))));
+        cases.add(new RuleCase("BR-DEX-15", "", Syntax.CII, Profile.XRECHNUNG, Severity.WARNING,
+                "a line with a parent line identifier, which CII cannot express as a sub invoice line", extension,
+                recalculated(line(extension, 2, l -> l.parentIdentifier("2")))));
+        // Third party payments exist in UBL only and raise the amount due.
+        Invoice paid = thirdPartyPayment();
+        ubl("BR-DEX-09", "an amount due that leaves out the third party payment", paid,
+                totals(paid, t -> t.amountDueForPayment(extension.totals().amountDueForPayment())));
+        ubl("BR-DEX-10", "a third party payment without a type", paid,
+                thirdParty(paid, ThirdPartyPayment.of(null, Amount.of("50.00"), "Anteil der Krankenkasse")));
+        ubl("BR-DEX-11", "a third party payment without an amount", paid,
+                recalculated(thirdParty(paid, ThirdPartyPayment.of("GKV", null, "Anteil der Krankenkasse"))));
+        ubl("BR-DEX-12", "a third party payment without a description", paid,
+                thirdParty(paid, ThirdPartyPayment.of("GKV", Amount.of("50.00"), null)));
+    }
+
+    /** A case of a rule of the XRechnung extension that exists in UBL only. */
+    private void ubl(String rule, String change, Invoice passing, Invoice violating) {
+        cases.add(new RuleCase(rule, "", Syntax.UBL, Profile.XRECHNUNG, Severity.ERROR, change, passing, violating));
+    }
+
+    private static Invoice thirdParty(Invoice invoice, ThirdPartyPayment payment) {
+        return with(invoice, b -> b.thirdPartyPayments(Collections.singletonList(payment)));
     }
 
     // ---------------------------------------------------------------- XRechnung for clean vehicles: BR-DE-CVD
@@ -879,6 +915,30 @@ public final class RuleCases {
         Invoice rich = rich();
         return with(rich, b -> b.processControl(ProcessControl.of(Specification.XRECHNUNG_3_0_EXTENSION,
                 Specification.PEPPOL_BILLING_PROCESS)));
+    }
+
+    /**
+     * An XRechnung extension invoice whose second line is broken down into two sub invoice lines
+     * (2.1 and 2.2) that add up to it.
+     */
+    private static Invoice subInvoiceLines() {
+        Invoice extension = extension();
+        List<InvoiceLine> lines = new ArrayList<>(extension.lines());
+        lines.add(2, SampleInvoices.line("2.1", "2", "12.345", "KGM", VatCategory.STANDARD_RATE, "7").toBuilder()
+                .parentIdentifier("2").build());
+        lines.add(3, SampleInvoices.line("2.2", "1.5", "12.345", "KGM", VatCategory.STANDARD_RATE, "7").toBuilder()
+                .parentIdentifier("2").build());
+        return calculated(extension.toBuilder().lines(lines));
+    }
+
+    /** An XRechnung extension invoice of which a health insurer pays 50.00 (BG-DEX-09). */
+    private static Invoice thirdPartyPayment() {
+        return recalculated(thirdParty(extension(), ThirdPartyPayment.of("GKV", Amount.of("50.00"),
+                "Anteil der Krankenkasse")));
+    }
+
+    private static Invoice recalculated(Invoice invoice) {
+        return calculated(invoice.toBuilder());
     }
 
     /** An XRechnung for clean vehicles: the first line buys a clean bus of category M3. */

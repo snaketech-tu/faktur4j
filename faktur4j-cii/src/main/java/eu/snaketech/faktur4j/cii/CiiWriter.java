@@ -152,7 +152,8 @@ public final class CiiWriter {
      * @throws NullPointerException if an argument is {@code null}
      * @throws InvoiceFormatException if a text of the invoice holds a character that XML cannot
      *     hold, such as a control character, or if the invoice holds what its profile cannot: more
-     *     than one preceding invoice for EN16931 or XRechnung, a rounding amount for BASIC or BASIC WL
+     *     than one preceding invoice for EN16931 or XRechnung, a rounding amount for BASIC or BASIC WL,
+     *     or third party payments of the XRechnung extension (BG-DEX-09), which only UBL has
      * @throws UncheckedIOException if the stream cannot be written
      */
     public void write(Invoice invoice, OutputStream out) {
@@ -191,6 +192,10 @@ public final class CiiWriter {
         Objects.requireNonNull(invoice, "Invoice must not be null");
         Profile own = Profile.of(invoice);
         Profile profile = chosen == null ? own : chosen;
+        if (!invoice.thirdPartyPayments().isEmpty()) {
+            throw new InvoiceFormatException("Third party payments (BG-DEX-09) belong to the XRechnung extension "
+                    + "in UBL; CII cannot express them. Write the invoice as UBL.");
+        }
         if (losesExtendedTerms(invoice, profile)) {
             throw new InvoiceFormatException("Sub-lines (BT-X-8, BT-X-304) and logistics service charges "
                     + "(BT-X-271 to BT-X-274) belong to the profile EXTENDED, but the invoice is written as "

@@ -2,7 +2,11 @@ package eu.snaketech.faktur4j.core.rules;
 
 import eu.snaketech.faktur4j.core.calc.CalculationMode;
 import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.core.model.InvoiceLine;
 import eu.snaketech.faktur4j.core.model.Profile;
+import eu.snaketech.faktur4j.core.model.Specification;
+import eu.snaketech.faktur4j.core.model.SubInvoiceLines;
+import eu.snaketech.faktur4j.core.model.Syntax;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -44,7 +48,9 @@ import java.util.Objects;
  * error PROFILE-01, a rule of this library: the schemas of the other profiles do not allow them, and
  * their amounts would be counted differently. MINIMUM, which has neither lines nor charges, and
  * BASIC WL, which has no lines, only report the terms they could hold. For XRechnung PROFILE-01 is
- * a warning, as the official artefacts only warn about sub-lines (BR-DEX-15).
+ * a warning. An invoice of the XRechnung extension may have parent lines without subtypes: these
+ * are its sub invoice lines (see {@link SubInvoiceLines}), which UBL holds and CII only warns about
+ * (BR-DEX-15), see {@link #check(Invoice, Syntax)}.
  *
  * <p>Every rule is checked and every issue is reported; a check never throws because the invoice is
  * incomplete. Instances are immutable and thread-safe.
@@ -94,6 +100,14 @@ public final class BusinessRules {
      * validator lowers to warnings for XRechnung; an invoice
      * with warnings only is valid. The cash discount rule (BR-DE-18) looks at the payment terms
      * (BT-20) as they are, including their line breaks.
+     *
+     * <p>An invoice with the specification identifier of the XRechnung extension
+     * ({@link Specification#XRECHNUNG_3_0_EXTENSION}) is also checked with the rules of the extension
+     * (BR-DEX-01 to 15), and one with the identifier of the invoice for clean vehicles
+     * ({@link Specification#XRECHNUNG_3_0_CVD}) with BR-DE-CVD-01 to 06-b and BR-TMP-CVD-01. Where
+     * these replace a rule of EN16931, as the KoSIT configuration does, the replaced rule is left out
+     * for such an invoice: BR-CL-10, 11, 21, 24, 25, 26 and BR-CO-16 for the extension, BR-CL-13 for
+     * clean vehicles.
      *
      * @return the shared instance
      */
@@ -208,7 +222,60 @@ public final class BusinessRules {
      * @throws NullPointerException if the invoice is {@code null}
      */
     public ValidationResult check(Invoice invoice) {
+        return check(invoice, null);
+    }
+
+    /**
+     * Checks an invoice written in or read from a syntax. Only the XRechnung extension has rules
+     * that differ by syntax: in UBL its sub invoice lines (see {@link SubInvoiceLines}) are checked by
+     * BR-DEX-02 and 03 while the rules of EN16931 only see the top-level lines, and in CII a parent
+     * line identifier (BT-X-304) only gets the warning BR-DEX-15, as CII has no sub invoice lines.
+     * Without a syntax the invoice is checked as UBL there, the only syntax that can hold them.
+     *
+     * @param invoice the invoice
+     * @param syntax the syntax, or {@code null} if it is not known
+     * @return the issues found; {@link ValidationResult#isValid()} tells whether there are errors
+     * @throws NullPointerException if the invoice is {@code null}
+     */
+    public ValidationResult check(Invoice invoice, Syntax syntax) {
         Objects.requireNonNull(invoice, "Invoice must not be null");
+        boolean xrechnung = profile == Profile.XRECHNUNG;
+        XRechnungVariantRules.Variant variant = xrechnung ? XRechnungVariantRules.variant(invoice)
+                : XRechnungVariantRules.Variant.CIUS;
+        List<Issue> issues;
+        boolean subInvoiceLines = xrechnung && syntax != Syntax.CII && SubInvoiceLines.used(invoice)
+                && invoice.logisticsServiceCharges().isEmpty();
+        if (subInvoiceLines) {
+            issues = withSubInvoiceLines(invoice);
+        } else {
+            issues = checkLines(invoice);
+        }
+        if (xrechnung) {
+            Findings findings = new Findings();
+            XRechnungVariantRules.check(invoice, variant, findings);
+            issues.addAll(findings.issues());
+        }
+        issues = new ArrayList<>(ProfileRuleSets.apply(profile, issues));
+        if (xrechnung) {
+            lowerToWarnings(issues);
+            issues.removeIf(issue -> XRechnungVariantRules.superseded(variant, issue.ruleId()));
+        }
+        if (variant == XRechnungVariantRules.Variant.EXTENSION && syntax == Syntax.CII && hasParentLines(invoice)) {
+            issues.add(Issue.of("BR-DEX-15", Severity.WARNING, "BG-25/BT-X-304", "The invoice has parent line "
+                    + "identifiers (BT-X-304), the sub invoice lines of the XRechnung extension, which CII cannot "
+                    + "express: its lines all count as lines of their own. Write the invoice as UBL."));
+        } else if (!subInvoiceLines && usesTermsOfExtended(invoice, profile)) {
+            issues.add(Issue.of("PROFILE-01", xrechnung ? Severity.WARNING : Severity.ERROR,
+                    "BT-24", "The invoice uses sub-lines (BT-X-8, "
+                    + "BT-X-304) or logistics service charges (BT-X-271 to BT-X-274), which only the profile "
+                    + "EXTENDED has, but it is checked as " + profileName() + ". Give it the specification "
+                    + "identifier of EXTENDED (BT-24)."));
+        }
+        return ValidationResult.of(issues);
+    }
+
+    /** Checks the rules of the profile, but for the rules of the XRechnung variants. */
+    private List<Issue> checkLines(Invoice invoice) {
         Findings findings = new Findings();
         boolean extended = profile == Profile.EXTENDED;
         InvoiceRules.check(invoice, findings, extended);
@@ -227,20 +294,63 @@ public final class BusinessRules {
         if (profile == Profile.XRECHNUNG) {
             XRechnungRules.check(invoice, findings);
         }
-        List<Issue> issues = new ArrayList<>(ProfileRuleSets.apply(profile, findings.issues()));
-        if (profile == Profile.XRECHNUNG) {
-            lowerToWarnings(issues);
-            XRechnungVariantRules.Variant variant = XRechnungVariantRules.variant(invoice);
-            issues.removeIf(issue -> XRechnungVariantRules.superseded(variant, issue.ruleId()));
+        return new ArrayList<>(findings.issues());
+    }
+
+    /**
+     * Checks an XRechnung extension invoice with sub invoice lines as the UBL artefacts do: the rules
+     * on lines and amounts see only the top-level lines ({@code cac:InvoiceLine}), and of the rules on
+     * the sub invoice lines only those whose context matches anywhere in the document apply to them:
+     * the code lists, the item attributes (BR-54) and the price rules of Peppol (R046, R130).
+     */
+    private List<Issue> withSubInvoiceLines(Invoice invoice) {
+        List<InvoiceLine> lines = invoice.lines();
+        List<Integer> topLevel = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).parentIdentifier() == null) {
+                topLevel.add(i);
+            }
         }
-        if (usesTermsOfExtended(invoice, profile)) {
-            issues.add(Issue.of("PROFILE-01", profile == Profile.XRECHNUNG ? Severity.WARNING : Severity.ERROR,
-                    "BT-24", "The invoice uses sub-lines (BT-X-8, "
-                    + "BT-X-304) or logistics service charges (BT-X-271 to BT-X-274), which only the profile "
-                    + "EXTENDED has, but it is checked as " + profileName() + ". Give it the specification "
-                    + "identifier of EXTENDED (BT-24)."));
+        List<Issue> issues = new ArrayList<>();
+        for (Issue issue : checkLines(invoice.toBuilder().lines(SubInvoiceLines.topLevel(invoice)).build())) {
+            int line = lineIndex(issue.path());
+            if (line < 0) {
+                issues.add(issue);
+            } else {
+                String path = Findings.at("BG-25", topLevel.get(line))
+                        + issue.path().substring(issue.path().indexOf(']') + 1);
+                issues.add(Issue.of(issue.ruleId(), issue.severity(), path, issue.message()));
+            }
         }
-        return ValidationResult.of(issues);
+        for (Issue issue : checkLines(invoice)) {
+            int line = lineIndex(issue.path());
+            if (line >= 0 && lines.get(line).parentIdentifier() != null && appliesToSubInvoiceLines(issue.ruleId())) {
+                issues.add(issue);
+            }
+        }
+        return issues;
+    }
+
+    private static boolean appliesToSubInvoiceLines(String ruleId) {
+        return ruleId.startsWith("BR-CL-") || ruleId.equals("BR-54") || ruleId.equals("PEPPOL-EN16931-R046")
+                || ruleId.equals("PEPPOL-EN16931-R130");
+    }
+
+    /** The index of the line a path starts with, as {@code BG-25[2]/BT-131}, or -1. */
+    private static int lineIndex(String path) {
+        if (path == null || !path.startsWith("BG-25[")) {
+            return -1;
+        }
+        return Integer.parseInt(path.substring(6, path.indexOf(']'))) - 1;
+    }
+
+    private static boolean hasParentLines(Invoice invoice) {
+        for (InvoiceLine line : invoice.lines()) {
+            if (line.parentIdentifier() != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

@@ -32,6 +32,8 @@ import eu.snaketech.faktur4j.core.model.PrecedingInvoiceReference;
 import eu.snaketech.faktur4j.core.model.PriceDetails;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
+import eu.snaketech.faktur4j.core.model.SubInvoiceLines;
+import eu.snaketech.faktur4j.core.model.ThirdPartyPayment;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.types.Amount;
@@ -392,8 +394,8 @@ final class InvoiceLayout {
             canvas.textRight(vatShort(line.vat().category(), line.vat().rate()), VAT_RIGHT, BODY);
         }
         String amount = formats.money(line.netAmount());
-        // The amount of a group or information line does not count, so it is shown in brackets.
-        canvas.textRight(LineSubtype.counts(line) || amount == null ? amount : "(" + amount + ")", AMOUNT_RIGHT,
+        // The amount of a group, information or sub invoice line does not count, so it is shown in brackets.
+        canvas.textRight(SubInvoiceLines.counts(invoice, line) || amount == null ? amount : "(" + amount + ")", AMOUNT_RIGHT,
                 BODY);
         canvas.down(BODY.lineHeight());
         flow(rest(name), DESCRIPTION_LEFT, BODY);
@@ -535,6 +537,13 @@ final class InvoiceLayout {
                     + suffix(currency) : null);
             row(rows, "totals.rounding", nonZero(totals.roundingAmount())
                     ? formats.money(totals.roundingAmount(), currency) : null);
+            // The third party payments of the XRechnung extension raise the amount due (BR-DEX-09).
+            for (ThirdPartyPayment payment : invoice.thirdPartyPayments()) {
+                if (payment.amount() != null) {
+                    rows.add(new String[] {labels.get("totals.thirdParty", payment.description() == null ? ""
+                            : payment.description()), formats.money(payment.amount(), currency)});
+                }
+            }
         }
         boolean due = totals != null && totals.amountDueForPayment() != null;
         if (rows.isEmpty() && !due) {

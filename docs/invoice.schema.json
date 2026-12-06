@@ -161,6 +161,13 @@
         "$ref": "#/$defs/LogisticsServiceCharge"
       }
     },
+    "thirdPartyPayments": {
+      "description": "BG-DEX-09: Third party payments (XRechnung extension, UBL only)",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ThirdPartyPayment"
+      }
+    },
     "totals": {
       "description": "BG-22: Document totals",
       "$ref": "#/$defs/DocumentTotals"
@@ -1129,6 +1136,34 @@
           "$ref": "#/$defs/PostalAddress"
         }
       },
+      "additionalProperties": false
+    },
+    "ThirdPartyPayment": {
+      "type": "object",
+      "description": "BG-DEX-09: Third party payment (XRechnung extension, UBL only); its amount is added to the amount due for payment",
+      "properties": {
+        "type": {
+          "description": "BT-DEX-001: Third party payment type",
+          "type": "string"
+        },
+        "amount": {
+          "description": "BT-DEX-002: Third party payment amount",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "description": {
+          "description": "BT-DEX-003: Third party payment description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "amount",
+        "description"
+      ],
       "additionalProperties": false
     },
     "VatBreakdown": {

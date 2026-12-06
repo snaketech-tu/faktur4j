@@ -51,7 +51,7 @@ class EveryRuleTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
     void thePassingInvoiceKeepsTheRuleAndIsValid(RuleCase rule) {
-        ValidationResult result = rule.rules().check(rule.passing());
+        ValidationResult result = rule.check(rule.passing());
 
         assertThat(result.issuesOf(rule.ruleId())).as(result.toString()).isEmpty();
         assertThat(result.errors()).as(result.toString()).isEmpty();
@@ -60,7 +60,7 @@ class EveryRuleTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
     void theViolatingInvoiceBreaksTheRule(RuleCase rule) {
-        ValidationResult result = rule.rules().check(rule.violating());
+        ValidationResult result = rule.check(rule.violating());
 
         assertThat(result.issuesOf(rule.ruleId())).as(result.toString()).isNotEmpty()
                 .allSatisfy(issue -> assertThat(issue.severity()).isEqualTo(rule.severity()));
