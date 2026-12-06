@@ -6,7 +6,7 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ### Added
 
-- The Docker image is also published on Docker Hub, as a copy of the one on the GitHub Container Registry with the same digest. Versions released before can be copied with the new workflow "Docker Hub".
+- The Docker image is also published on Docker Hub as `faktur4j/faktur4j`, as a copy of the one on the GitHub Container Registry with the same digest. Versions released before can be copied with the new workflow "Docker Hub".
 
 ## [1.2.0] - 2026-12-06
 

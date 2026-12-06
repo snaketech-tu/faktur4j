@@ -100,14 +100,14 @@ The package of the Docker image starts out private. To let everyone pull it, ope
 
 Docker Hub is optional: until the variable `DOCKERHUB_REPOSITORY` is set, a release skips it with a warning.
 
-1. Sign in at [hub.docker.com](https://hub.docker.com) with the account or organization the image should be published under, its **namespace**.
+1. Sign in at [hub.docker.com](https://hub.docker.com) with the account or organization the image should be published under, its **namespace**. faktur4j uses the account `faktur4j`.
 2. Create a repository named `faktur4j` under that namespace, with the visibility "Public". The image is then `<namespace>/faktur4j`.
 3. Under "Account settings", "Personal access tokens", generate a token with the access permissions "Read & Write". If the namespace is an organization, generate it with an account that may push to the repository, or use an organization access token with the permission to push to that repository. The token is shown once.
 4. Under "Settings", "Secrets and variables", "Actions" of the GitHub repository, add:
 
 | Kind | Name | Value |
 |---|---|---|
-| Variable | `DOCKERHUB_REPOSITORY` | `<namespace>/faktur4j` |
+| Variable | `DOCKERHUB_REPOSITORY` | `<namespace>/faktur4j`, here `faktur4j/faktur4j` |
 | Secret | `DOCKERHUB_USERNAME` | The Docker Hub user name the token belongs to (for an organization access token, the name of the organization) |
 | Secret | `DOCKERHUB_TOKEN` | The token |
 

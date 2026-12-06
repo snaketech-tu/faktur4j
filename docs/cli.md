@@ -11,7 +11,7 @@ unzip faktur4j-1.2.0.zip
 faktur4j-1.2.0/bin/faktur4j help
 ```
 
-With Docker there is nothing to install. The image `ghcr.io/snaketech-tu/faktur4j` holds the tool, Java and Ghostscript:
+With Docker there is nothing to install. The image `ghcr.io/snaketech-tu/faktur4j` (also on Docker Hub as `faktur4j/faktur4j`) holds the tool, Java and Ghostscript:
 
 ```shell
 docker run --rm -i ghcr.io/snaketech-tu/faktur4j create - < invoice.json > invoice.xml
