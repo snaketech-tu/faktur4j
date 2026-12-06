@@ -27,6 +27,7 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
+- `faktur4j serve` could answer a request with 503 "busy" when the client sent it right after the answer to its previous request, while the server still held the place of that request. The place is now given back before the answer is sent.
 - `CiiWriter` dropped a buyer or deliver-to party identifier with the scheme SEPA. Only the seller's and the payee's are the SEPA creditor identifier; the others are now written as party identifiers.
 
 ## [1.1.0] - 2026-12-05

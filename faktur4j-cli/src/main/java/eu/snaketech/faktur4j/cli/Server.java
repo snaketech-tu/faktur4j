@@ -369,6 +369,7 @@ final class Server {
         if (!admitted.tryAcquire()) {
             throw busy();
         }
+        byte[] answer;
         try {
             byte[] body = body(exchange);
             if (!working.tryAcquire(limits.requestTimeoutSeconds, TimeUnit.SECONDS)) {
@@ -381,13 +382,16 @@ final class Server {
                 working.release();
                 throw new HttpError(503, "busy", "The server is stopping.");
             }
-            respond(exchange, 200, type, job.await(limits.processingTimeoutSeconds));
+            answer = job.await(limits.processingTimeoutSeconds);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new HttpError(503, "busy", "The server is stopping.");
         } finally {
+            // Given back before the answer is sent: a client that sends its next request as soon as it
+            // has the answer must find the place free again, not get "busy".
             admitted.release();
         }
+        respond(exchange, 200, type, answer);
     }
 
     private static HttpError busy() {
