@@ -30,7 +30,7 @@ in CII and UBL syntax, as plain XML or as a PDF/A-3 hybrid invoice.
 | **Render** | the visible invoice as a PDF/A-3 file, in German or English |
 | **Embed** | the XML in a PDF/A file, which gives a ZUGFeRD or Factur-X hybrid invoice, and extract it again |
 | **Calculate** | line amounts, the VAT breakdown and the totals |
-| **Check** | the EN16931 business rules, the code lists and the XRechnung rules, with one finding per problem; for a hybrid PDF also the embedding and whether the visible PDF shows the same invoice as the XML |
+| **Check** | every business rule of the official EN16931, XRechnung (with Peppol, extension and clean vehicles) and Factur-X artefacts, with one finding per problem; for a hybrid PDF also the embedding and whether the visible PDF shows the same invoice as the XML |
 | **Check in the browser** | ZUGFeRD and Factur-X PDFs on a static web page that sends nothing anywhere: [faktur4j.snaketech.eu](https://faktur4j.snaketech.eu/), or on your own server, see [the browser checker](docs/browser-checker.md) |
 | **Speak JSON** | a versioned JSON form of the invoice with a JSON Schema, for programs in any language |
 
@@ -46,7 +46,8 @@ Why faktur4j:
 - **One typed model.** An immutable EN16931 model where every field maps to a business term (BT-xx), written to and read from CII and UBL.
 - **Small modules.** Writing XML needs no PDF or validator dependencies. The core, CII, UBL and JSON modules have no runtime dependencies at all.
 - **Java 8 and newer.** Compiled for Java 8 and tested on JDK 8, 11, 17, 21 and 25.
-- **Verified output.** CI checks the generated invoices with independent, official tools: the XML with the KoSIT validator and its XRechnung configuration, the hybrid PDFs with veraPDF.
+- **Every official rule.** All 369 business rules of the official EN16931, XRechnung and Factur-X artefacts are implemented, or kept by the model or the writers; none is left out. Each rule faktur4j reports has a test with an invoice that keeps it and one that breaks it. See [docs/business-rules.md](docs/business-rules.md).
+- **Verified output.** CI checks the generated invoices with independent, official tools: the XML with the KoSIT validator and its XRechnung configuration and with the Factur-X Schematron, the hybrid PDFs with veraPDF.
 - **Not only for Java.** The command line tool, the REST server and the Docker image do the same from any language.
 - **Clean room.** Implemented from the specifications only. See [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Fast and light.** Measured against Mustang with JMH: reading an invoice takes microseconds instead of milliseconds. See [Performance](#performance).
@@ -305,7 +306,7 @@ curl --data-binary @incoming.pdf http://localhost:8080/v1/invoice/json
 
 An invoice that breaks business rules is answered with status 422 and the list of broken rules. The server protects itself without a gateway: size limits, timeouts for slow clients and long work, a fixed number of workers with a short queue (503 when full) and an optional token (`FAKTUR4J_TOKEN`). It has no TLS, so use a TLS proxy in front of it if it is reached over the internet. Parameters, errors and limits: [docs/rest-api.md](docs/rest-api.md).
 
-The image tags follow the versions: `1.0.0` is one release, `1.0` and `1` move with the newest release of their line, `latest` is the newest release. The image is built for `linux/amd64` and `linux/arm64`. It contains Ghostscript, so it can also convert an ordinary PDF to PDF/A before embedding (`--convert-pdf`); every converted file is checked with veraPDF.
+The image is published on the GitHub Container Registry (`ghcr.io/snaketech-tu/faktur4j`) and on Docker Hub (`faktur4j/faktur4j`), with the same digest. The tags follow the versions: `1.0.0` is one release, `1.0` and `1` move with the newest release of their line, `latest` is the newest release. The image is built for `linux/amd64` and `linux/arm64`. It contains Ghostscript, so it can also convert an ordinary PDF to PDF/A before embedding (`--convert-pdf`); every converted file is checked with veraPDF.
 
 ## Library guide
 
@@ -331,7 +332,7 @@ Invoice invoice = Invoice.builder()
 
 Building does not check cardinalities or business rules, so an incomplete invoice (for example one read from a damaged file) can still be held in the model. Single values are still well-formed: a negative price, for example, is refused by its value type. The business rules are checked separately and report all problems at once.
 
-[docs/business-rules.md](docs/business-rules.md) lists every rule of the official EN 16931, XRechnung and Factur-X artefacts and what faktur4j does with it. Each implemented rule has a test with an invoice that keeps it and one that breaks it, and both are checked against the official Factur-X Schematron and the KoSIT validator.
+[docs/business-rules.md](docs/business-rules.md) lists all 369 rules of the official EN 16931, XRechnung and Factur-X artefacts and what faktur4j does with each: 323 are checked and tested, the others are kept by the model or the writers or need a human, and none is left unimplemented. Each rule faktur4j reports has a test with an invoice that keeps it and one that breaks it, and both are checked against the official Factur-X Schematron and the KoSIT validator.
 
 ### Calculation and business rules
 
@@ -339,9 +340,12 @@ Building does not check cardinalities or business rules, so an incomplete invoic
 
 `BusinessRules` checks an invoice and reports every problem with its rule and place, for example `[BR-CO-15] BG-22/BT-112`:
 
-- `BusinessRules.en16931()`: the EN16931 rules BR-01 to BR-65, BR-CO-03 to BR-CO-26, the rules of the nine VAT categories and the code list rules BR-CL-01 to BR-CL-26.
-- `BusinessRules.xrechnung()`: all of these and the XRechnung rules (BR-DE), including the form of a cash discount in the payment terms (BR-DE-18). As in the official rules, some are warnings and leave the invoice valid: a type code that is not usual (BR-DE-17), a specification identifier that is not the one of XRechnung (BR-DE-21) and a telephone number or e-mail address of the seller contact that does not look like one (BR-DE-27, BR-DE-28). An XRechnung that tells no delivery date, invoicing period or line periods gets the warning BR-DE-TMP-32.
-- `BusinessRules.matching(invoice)`: the XRechnung rules if the invoice names XRechnung as its specification, the EN16931 rules otherwise.
+- `BusinessRules.en16931()`: the EN16931 rules: BR-01 to BR-65, BR-CO, the decimal rules BR-DEC, the rules of the ten VAT categories (including the split payment, B) and the code list rules BR-CL, with the codes the official CEN artefacts allow.
+- `BusinessRules.xrechnung()`: all of these, the XRechnung rules (BR-DE, BR-TMP) and the Peppol rules that the XRechnung Schematron includes (PEPPOL-EN16931-R001 to R130). An invoice of the XRechnung extension (`Specification.XRECHNUNG_3_0_EXTENSION`) is also checked with BR-DEX-01 to 15, and one for clean vehicles (`Specification.XRECHNUNG_3_0_CVD`) with BR-DE-CVD. As in the official rules and the KoSIT configuration, some are warnings and leave the invoice valid, for example an unusual type code (BR-DE-17) or a seller telephone number that does not look like one (BR-DE-27).
+- `BusinessRules.forProfile(profile)`: the rules of a ZUGFeRD / Factur-X profile, from MINIMUM to EXTENDED (with BR-FXEXT), as the official Factur-X 1.09.2 Schematron checks them.
+- `BusinessRules.matching(invoice)`: the rules of the profile that the specification identifier of the invoice (BT-24) names, the EN16931 rules if it names none.
+
+A few rules of the XRechnung extension exist in one syntax only. `check(invoice, Syntax.CII)` or `check(invoice, Syntax.UBL)` checks an invoice as the official artefacts of that syntax do; the command line tool, the REST server and `HybridPdfCheck` pass the syntax of the XML they read.
 
 `CalculationMode` chooses between calculating the totals (`CALCULATE`), checking the totals as given (`VERIFY`) and taking them as they are (`TRUST`, which skips only the calculation rules). Where the official CEN artefacts accept a rounding difference below 1 (BR-CO-17 and the taxable and tax amounts of the categories S, L and M), so do these rules.
 
@@ -388,7 +392,8 @@ The JSON invoice format is the model as JSON, with the same names as the Java ac
 
 ### Limits
 
-- The model holds the EN16931 core invoice plus the sub-lines and logistics service charges of the profile EXTENDED. When an invoice is read, other content is left out: the remaining terms of EXTENDED (such as further parties and references) and those of the XRechnung extension, such as third party payments. Converting such an invoice drops that content.
+- The model holds the EN16931 core invoice, the sub-lines and logistics service charges of the profile EXTENDED and the third party payments and sub invoice lines of the XRechnung extension. When an invoice is read, other content is left out, such as the remaining terms of EXTENDED (further parties and references). Converting such an invoice drops that content.
+- Third party payments and sub invoice lines of the XRechnung extension exist in UBL only; `CiiWriter` refuses an invoice with them.
 - The official UBL and CII artefacts of EN16931 differ in a few VAT category rules (BR-x-01, BR-x-08). `BusinessRules.en16931()` and `xrechnung()` follow the UBL artefacts there; the Factur-X profiles, which exist only in CII, follow the CII artefacts.
 - CII has room for one preceding invoice reference (BG-3). `CiiWriter` refuses an invoice with more; write it as UBL.
 
@@ -397,7 +402,7 @@ The JSON invoice format is the model as JSON, with the same names as the Java ac
 | Module | Contents | Runtime dependencies |
 |---|---|---|
 | `faktur4j-bom` | Version alignment for all modules | none |
-| `faktur4j-core` | Value types, the EN16931 code lists, the invoice model, the totals calculation, the business rules (EN16931, code lists, XRechnung) | none |
+| `faktur4j-core` | Value types, the EN16931 code lists, the invoice model, the totals calculation, the business rules (EN16931, XRechnung with Peppol, extension and clean vehicles, the Factur-X profiles) | none |
 | `faktur4j-cii` | Reader and writer for CII D16B: ZUGFeRD, Factur-X, XRechnung-CII | core |
 | `faktur4j-ubl` | Reader and writer for UBL 2.1 invoices and credit notes: XRechnung-UBL, Peppol | core |
 | `faktur4j-json` | The JSON invoice format with its JSON Schema, and its own small JSON reader and writer | core |
@@ -446,14 +451,16 @@ The build uses Gradle (wrapper included) and needs JDK 17 or newer to run. The p
 
 Reports are in the `build/reports/` directory of each module. The tests that convert a PDF with Ghostscript are skipped where Ghostscript is not installed.
 
-Two checks need more than the build and run in CI:
+The tests also check both invoices of every business rule case against the official Factur-X Schematron. Some checks need more than the build and run in CI:
 
 ```shell
-./gradlew kositValidate          # the sample invoices against the KoSIT validator for XRechnung
-scripts/docker-smoke-test.sh     # builds the Docker image and uses it
+./gradlew kositValidate                            # the sample invoices against the KoSIT validator for XRechnung
+./gradlew kositRuleCases                           # both invoices of every rule case against the KoSIT validator
+./gradlew :faktur4j-cii:checkEn16931CodeLists      # the allowed codes against the CEN artefacts
+scripts/docker-smoke-test.sh                       # builds the Docker image and uses it
 ```
 
-`kositValidate` takes the validator from Maven Central and downloads the XRechnung configuration pinned by SHA-256 in [`gradle/kosit.properties`](gradle/kosit.properties).
+The KoSIT tasks take the validator from Maven Central and download the XRechnung configuration pinned by SHA-256 in [`gradle/kosit.properties`](gradle/kosit.properties).
 
 ### Code lists
 
