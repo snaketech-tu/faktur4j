@@ -34,7 +34,21 @@ object En16931CodeLists {
         "resources/ubl/2.1/xsl/EN16931-UBL-validation.xsl",
     )
 
+    /**
+     * The XSLT of the XRechnung Schematron. Its extension and CVD rules (BR-DEX, BR-TMP-CVD-01)
+     * replace some BR-CL rules with longer lists; the file name is searched, since its folder
+     * carries the XRechnung version.
+     */
+    val XRECHNUNG_ARTEFACTS = listOf("XRechnung-CII-validation.xsl", "XRechnung-UBL-validation.xsl")
+
+    /** The XRechnung rules that check a code list, each against the first list in its test. */
+    val XRECHNUNG_RULES = listOf(
+        "BR-DEX-01", "BR-DEX-04", "BR-DEX-05", "BR-DEX-06", "BR-DEX-07", "BR-DEX-08", "BR-TMP-CVD-01",
+    )
+
     private val RULE = Regex("""id="(BR-CL-\d+)"""")
+    private val VARIABLE = Regex("""<xsl:variable\s+name="([^"]+)"\s+select="([^"]*)"""")
+    private val REFERENCE = Regex("""\$([A-Za-z][A-Za-z0-9-]*)""")
     private val TEST = Regex("""\btest="([^"]*)"""")
     private val LIST = Regex("""contains\(\s*'\s([^']*)\s'""")
     private val EQUALS = Regex("""=\s*'([^' ]+)'""")
@@ -65,6 +79,54 @@ object En16931CodeLists {
     }
 
     /**
+     * Reads the codes of the XRechnung rules that check a code list. Their tests name variables,
+     * such as `${'$'}ISO-6523-ICD-EXT-CODES`, which are concatenations of quoted lists; they are
+     * resolved first. Only the first list of a test counts: BR-DEX-04 also allows the scheme SEPA
+     * for some parties, which the rules of faktur4j handle themselves.
+     */
+    fun readXRechnung(xslt: String): SortedMap<String, SortedSet<String>> {
+        val variables = VARIABLE.findAll(xslt).associate { it.groupValues[1] to it.groupValues[2] }
+        val rules = TreeMap<String, SortedSet<String>>()
+        for (rule in XRECHNUNG_RULES) {
+            val at = xslt.indexOf("id=\"$rule\"")
+            if (at < 0) {
+                throw GradleException("The XRechnung artefact has no rule $rule.")
+            }
+            val test = TEST.findAll(xslt.substring(maxOf(0, at - 60_000), at)).last().groupValues[1]
+            val resolved = REFERENCE.replace(test) { reference ->
+                resolve(reference.groupValues[1], variables)?.let { "'$it'" } ?: reference.value
+            }
+            val codes = LIST.find(resolved)?.groupValues?.get(1)?.trim()?.split(Regex("\\s+"))
+                ?: EQUALS.findAll(resolved).map { it.groupValues[1] }.toList()
+            if (codes.isEmpty()) {
+                throw GradleException("The test of $rule has no list of codes: $test")
+            }
+            rules[rule] = TreeSet(codes)
+        }
+        return rules
+    }
+
+    /** Resolves a variable that is a quoted list or a concat of such, or returns null. */
+    private fun resolve(name: String, variables: Map<String, String>): String? {
+        val select = variables[name]?.trim() ?: return null
+        if (select.length >= 2 && select.startsWith("'") && select.endsWith("'")) {
+            return select.substring(1, select.length - 1)
+        }
+        if (select.startsWith("concat(") && select.endsWith(")")) {
+            val parts = select.substring(7, select.length - 1).split(',').map { it.trim() }
+            val values = parts.map { part ->
+                when {
+                    part.startsWith("${'$'}") -> resolve(part.substring(1), variables)
+                    part.length >= 2 && part.startsWith("'") && part.endsWith("'") -> part.substring(1, part.length - 1)
+                    else -> null
+                }
+            }
+            return if (values.all { it != null }) values.joinToString("") else null
+        }
+        return null
+    }
+
+    /**
      * Unites the rules of the CII and the UBL artefact. Where the two differ (a handful of codes),
      * faktur4j accepts what either accepts, since its rules do not depend on the syntax.
      */
@@ -77,13 +139,21 @@ object En16931CodeLists {
                 united.getOrPut(rule) { TreeSet() }.addAll(codes)
             }
         }
+        for (name in XRECHNUNG_ARTEFACTS) {
+            val file = configuration.walkTopDown().firstOrNull { it.isFile && it.name == name }
+                ?: throw GradleException("The KoSIT configuration in $configuration has no $name.")
+            for ((rule, codes) in readXRechnung(file.readText())) {
+                united.getOrPut(rule) { TreeSet() }.addAll(codes)
+            }
+        }
         return united
     }
 
     /** The content of the properties file, one line per rule, without a time stamp. */
     fun format(rules: Map<String, Set<String>>, source: String): String = buildString {
         append("# The codes that the code list rules of EN16931 (BR-CL) allow, as the official CEN validation\n")
-        append("# artefacts for CII and UBL check them (united where the two differ). Generated from the\n")
+        append("# artefacts for CII and UBL check them (united where the two differ), and those of the\n")
+        append("# XRechnung extension and CVD rules that replace some of them. Generated from the\n")
         append("# KoSIT configuration $source\n")
         append("# by ./gradlew :faktur4j-cii:updateEn16931CodeLists; CI checks it with checkEn16931CodeLists.\n")
         append("# Do not edit.\n")

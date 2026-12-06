@@ -99,6 +99,8 @@ public final class RuleCases {
         extended();
         xrechnung();
         peppol();
+        xrechnungExtension();
+        cleanVehicles();
         Invoice subLine = line(rich(), 0, l -> l.subtype(LineSubtype.DETAIL));
         error("PROFILE-01", Profile.EN16931, "a line subtype, which only EXTENDED has", rich(), subLine);
         warning("PROFILE-01", Profile.XRECHNUNG, "a line subtype, which only EXTENDED has", rich(), subLine);
@@ -688,6 +690,57 @@ public final class RuleCases {
                 document(rich, 1, d -> d.externalLocation("seller.example/docs/da-23.pdf")));
     }
 
+    // ---------------------------------------------------------------- XRechnung extension: BR-DEX
+
+    private void xrechnungExtension() {
+        Invoice extension = extension();
+        // BR-DEX-01 replaces BR-CL-24 and also allows XML attachments.
+        Invoice xml = document(extension, 0, d -> d.attachment(Attachment.of(
+                "<Stunden/>".getBytes(StandardCharsets.UTF_8), MimeCode.of("application/xml"), "stunden.xml")));
+        xr("BR-DEX-01", "an attachment of type application/zip", xml, document(extension, 0, d -> d.attachment(
+                Attachment.of(new byte[] {80, 75, 5, 6}, MimeCode.of("application/zip"), "stunden.zip"))));
+        // BR-DEX-04 to 08 replace BR-CL-10, 11, 21, 25 and 26 and also allow the DiGA codes XR01 to XR03.
+        Invoice buyerXr = buyer(extension, b -> b.identifier(Identifier.of("B-46", "XR01")));
+        xr("BR-DEX-04", "a buyer identifier with the scheme Q999", buyerXr,
+                buyer(extension, b -> b.identifier(Identifier.of("B-46", "Q999"))));
+        xr("BR-DEX-04", "sepa", "a buyer identifier with the scheme SEPA, which only the seller and payee may use",
+                buyerXr, buyer(extension, b -> b.identifier(Identifier.of("DE98ZZZ09999999999", "SEPA"))));
+        xr("BR-DEX-05", "a seller legal registration identifier with the scheme Q999",
+                seller(extension, s -> s.legalRegistrationIdentifier(Identifier.of("HRB 12345", "XR02"))),
+                seller(extension, s -> s.legalRegistrationIdentifier(Identifier.of("HRB 12345", "Q999"))));
+        xr("BR-DEX-06", "an item standard identifier with the scheme Q999",
+                item(extension, 0, i -> i.standardIdentifier(Identifier.of("4012345678901", "XR03"))),
+                item(extension, 0, i -> i.standardIdentifier(Identifier.of("4012345678901", "Q999"))));
+        xr("BR-DEX-07", "a buyer electronic address with the scheme Q999",
+                buyer(extension, b -> b.electronicAddress(ElectronicAddress.of("diga-4711", "XR01"))),
+                buyer(extension, b -> b.electronicAddress(ElectronicAddress.of("diga-4711", "Q999"))));
+        xr("BR-DEX-08", "a deliver to location identifier with the scheme Q999",
+                delivery(extension, d -> d.deliverToLocationIdentifier(Identifier.of("IK-123456789", "XR02"))),
+                delivery(extension, d -> d.deliverToLocationIdentifier(Identifier.of("IK-123456789", "Q999"))));
+    }
+
+    // ---------------------------------------------------------------- XRechnung for clean vehicles: BR-DE-CVD
+
+    private void cleanVehicles() {
+        Invoice cvd = cleanVehicle();
+        xr("BR-DE-CVD-01", "no contract reference", cvd, with(cvd, b -> b.contractReference(null)));
+        xr("BR-DE-CVD-02", "no tender or lot reference", cvd, with(cvd, b -> b.tenderOrLotReference(null)));
+        xr("BR-DE-CVD-03", "no item with a CVD classification and an attribute 'cva'", cvd,
+                item(cvd, 0, i -> i.classifications(Collections.singletonList(ItemClassification.of("39111500", "TST",
+                        "19.05"))).attributes(Collections.singletonList(ItemAttribute.of("Farbe", "Schwarz")))));
+        xr("BR-DE-CVD-04", "the vehicle category L3", cvd, item(cvd, 0, i -> i.classifications(
+                Collections.singletonList(ItemClassification.of("L3", "CVD")))));
+        xr("BR-DE-CVD-05", "the attribute 'cva' with the value 'electric'", cvd, item(cvd, 0, i -> i.attributes(
+                Collections.singletonList(ItemAttribute.of("cva", "electric")))));
+        xr("BR-DE-CVD-06-a", "two attributes 'cva' on one item", cvd, item(cvd, 0, i -> i.addAttribute(
+                ItemAttribute.of("cva", "other"))));
+        xr("BR-DE-CVD-06-b", "two CVD classifications on one item", cvd, item(cvd, 0, i -> i.addClassification(
+                ItemClassification.of("N1", "CVD"))));
+        // BR-TMP-CVD-01 replaces BR-CL-13 and also allows the scheme CVD.
+        xr("BR-TMP-CVD-01", "an item classification with the scheme Q99", cvd, item(cvd, 1,
+                i -> i.addClassification(ItemClassification.of("4711", "Q99"))));
+    }
+
     // ---------------------------------------------------------------- invoices
 
     /**
@@ -756,6 +809,27 @@ public final class RuleCases {
     }
 
     // ---------------------------------------------------------------- registering cases
+
+    /** An XRechnung with the specification identifier of the XRechnung extension. */
+    private static Invoice extension() {
+        Invoice rich = rich();
+        return with(rich, b -> b.processControl(ProcessControl.of(Specification.XRECHNUNG_3_0_EXTENSION,
+                Specification.PEPPOL_BILLING_PROCESS)));
+    }
+
+    /** An XRechnung for clean vehicles: the first line buys a clean bus of category M3. */
+    private static Invoice cleanVehicle() {
+        Invoice rich = rich();
+        Invoice cvd = with(rich, b -> b.processControl(ProcessControl.of(Specification.XRECHNUNG_3_0_CVD,
+                Specification.PEPPOL_BILLING_PROCESS)));
+        return item(cvd, 0, i -> i.addClassification(ItemClassification.of("M3", "CVD"))
+                .addAttribute(ItemAttribute.of("cva", "clean")));
+    }
+
+    /** A further case of an XRechnung rule, named {@code XRECHNUNG_<rule>_<variant>}. */
+    private void xr(String rule, String variant, String change, Invoice passing, Invoice violating) {
+        cases.add(new RuleCase(rule, variant, Profile.XRECHNUNG, Severity.ERROR, change, passing, violating));
+    }
 
     private void en(String rule, String change, Invoice passing, Invoice violating) {
         error(rule, Profile.EN16931, change, passing, violating);

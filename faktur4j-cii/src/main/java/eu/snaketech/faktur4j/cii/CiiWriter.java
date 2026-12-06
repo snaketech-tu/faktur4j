@@ -394,7 +394,7 @@ public final class CiiWriter {
         if (seller == null) {
             return;
         }
-        identifiers(party, seller.identifiers());
+        identifiers(party, seller.identifiers(), true);
         party.add("ram:Name", seller.name());
         party.add("ram:Description", seller.additionalLegalInformation());
         legalOrganization(party, seller.legalRegistrationIdentifier(), seller.tradingName());
@@ -409,7 +409,8 @@ public final class CiiWriter {
         if (buyer == null) {
             return;
         }
-        identifiers(party, single(buyer.identifier()));
+        // SEPA marks a creditor identifier of the seller or payee only; the buyer keeps it as GlobalID.
+        identifiers(party, single(buyer.identifier()), false);
         party.add("ram:Name", buyer.name());
         legalOrganization(party, buyer.legalRegistrationIdentifier(), buyer.tradingName());
         contact(party, buyer.contact());
@@ -432,16 +433,17 @@ public final class CiiWriter {
 
     /**
      * Identifiers without a scheme are written as ID, those with a scheme as GlobalID; all IDs come
-     * first. An identifier with the scheme SEPA is a creditor identifier and belongs to the payment.
+     * first. For the seller and the payee, an identifier with the scheme SEPA is a creditor
+     * identifier and belongs to the payment.
      */
-    private static void identifiers(XmlElement party, List<Identifier> identifiers) {
+    private static void identifiers(XmlElement party, List<Identifier> identifiers, boolean creditor) {
         for (Identifier identifier : identifiers) {
             if (identifier.schemeId() == null) {
                 party.add("ram:ID", identifier.value());
             }
         }
         for (Identifier identifier : identifiers) {
-            if (identifier.schemeId() != null && !isCreditorIdentifier(identifier)) {
+            if (identifier.schemeId() != null && !(creditor && isCreditorIdentifier(identifier))) {
                 party.add("ram:GlobalID", identifier.value()).attribute("schemeID", identifier.schemeId());
             }
         }
@@ -494,7 +496,7 @@ public final class CiiWriter {
         DeliveryInformation delivery = invoice.delivery();
         if (delivery != null) {
             XmlElement shipTo = trade.add("ram:ShipToTradeParty");
-            identifiers(shipTo, single(delivery.deliverToLocationIdentifier()));
+            identifiers(shipTo, single(delivery.deliverToLocationIdentifier()), false);
             shipTo.add("ram:Name", delivery.deliverToPartyName());
             address(shipTo, delivery.deliverToAddress());
             dateTime(trade.add("ram:ActualDeliverySupplyChainEvent").add("ram:OccurrenceDateTime"), "udt",
@@ -607,7 +609,7 @@ public final class CiiWriter {
     private static void payee(XmlElement settlement, Payee payee) {
         if (payee != null) {
             XmlElement party = settlement.add("ram:PayeeTradeParty");
-            identifiers(party, single(payee.identifier()));
+            identifiers(party, single(payee.identifier()), true);
             party.add("ram:Name", payee.name());
             legalOrganization(party, payee.legalRegistrationIdentifier(), null);
         }

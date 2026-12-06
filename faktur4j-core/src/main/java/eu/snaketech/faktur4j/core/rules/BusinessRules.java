@@ -230,6 +230,8 @@ public final class BusinessRules {
         List<Issue> issues = new ArrayList<>(ProfileRuleSets.apply(profile, findings.issues()));
         if (profile == Profile.XRECHNUNG) {
             lowerToWarnings(issues);
+            XRechnungVariantRules.Variant variant = XRechnungVariantRules.variant(invoice);
+            issues.removeIf(issue -> XRechnungVariantRules.superseded(variant, issue.ruleId()));
         }
         if (usesTermsOfExtended(invoice, profile)) {
             issues.add(Issue.of("PROFILE-01", profile == Profile.XRECHNUNG ? Severity.WARNING : Severity.ERROR,
