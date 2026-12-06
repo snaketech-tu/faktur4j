@@ -261,13 +261,18 @@ class ServerLimitsTest {
     void theConnectionPoolGrowsOnlyWhileEveryThreadIsBusy() throws Exception {
         java.util.concurrent.ThreadPoolExecutor pool = Server.growingPool("test-", 2, 5);
         try {
-            // One task after the other does not make the pool grow to its maximum. (A task counts until
-            // its thread has finished with it, a moment after its result is there, so one extra thread
-            // may start.)
+            // One task after the other does not make the pool grow past its core threads. A task counts
+            // until its thread has finished with it, a moment after its result is there; on a slow machine
+            // several such moments can overlap and start extra threads. So each task is waited for until
+            // its thread has finished with it (the completed count is raised after that).
             for (int i = 0; i < 50; i++) {
                 pool.submit(() -> { }).get(10, TimeUnit.SECONDS);
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (pool.getCompletedTaskCount() < i + 1 && System.nanoTime() < deadline) {
+                    Thread.sleep(1);
+                }
             }
-            assertThat(pool.getPoolSize()).isLessThanOrEqualTo(3);
+            assertThat(pool.getPoolSize()).isEqualTo(2);
 
             CountDownLatch go = new CountDownLatch(1);
             CountDownLatch started = new CountDownLatch(5);
