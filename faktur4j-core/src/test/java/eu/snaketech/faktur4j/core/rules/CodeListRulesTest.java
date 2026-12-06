@@ -39,7 +39,7 @@ class CodeListRulesTest {
 
     private static List<String> codeListIssues(Invoice invoice) {
         Findings findings = new Findings();
-        CodeListRules.check(invoice, findings);
+        CodeListRules.check(invoice, findings, true);
         List<String> result = new ArrayList<>();
         for (Issue issue : findings.result().issues()) {
             result.add(issue.ruleId() + " " + issue.path());
@@ -177,6 +177,6 @@ class CodeListRulesTest {
 
         assertThat(result.issuesOf("BR-CL-01")).hasSize(1);
         assertThat(result.issuesOf("BR-CL-01").get(0).message())
-                .isEqualTo("The invoice type code '999' is not in the code list UNTDID 1001.");
+                .isEqualTo("The invoice type code '999' is not in the code list UNTDID 1001 as EN16931 allows it.");
     }
 }

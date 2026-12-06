@@ -11,6 +11,7 @@ import eu.snaketech.faktur4j.core.model.InvoiceLine;
 import eu.snaketech.faktur4j.core.model.LineSubtype;
 import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.Period;
+import eu.snaketech.faktur4j.core.model.PostalAddress;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
@@ -153,6 +154,49 @@ final class VatCategoryRules {
         }
         intraCommunitySupply(invoice, findings);
         notSubjectToVat(invoice, findings);
+        splitPayment(invoice, findings);
+    }
+
+    /**
+     * BR-B-01 and BR-B-02 on the Italian split payment (category B): the invoice must be domestic,
+     * every country code of an address being IT, and must not use the standard rate (S) as well.
+     * Like the official artefacts, both look at every category code of the invoice.
+     */
+    private static void splitPayment(Invoice invoice, Findings findings) {
+        if (!usesCategory(invoice, VatCategory.of("B"))) {
+            return;
+        }
+        PostalAddress[] addresses = {
+            invoice.seller() == null ? null : invoice.seller().postalAddress(),
+            invoice.buyer() == null ? null : invoice.buyer().postalAddress(),
+            invoice.sellerTaxRepresentative() == null ? null : invoice.sellerTaxRepresentative().postalAddress(),
+            invoice.delivery() == null ? null : invoice.delivery().deliverToAddress(),
+        };
+        for (PostalAddress address : addresses) {
+            if (address != null && address.countryCode() != null && !"IT".equals(address.countryCode().trim())) {
+                findings.error("BR-B-01", "BG-5/BT-40", "An invoice with the VAT category split payment (B) must be "
+                        + "a domestic Italian invoice, but it has an address in '" + address.countryCode() + "'.");
+                break;
+            }
+        }
+        if (usesCategory(invoice, VatCategory.STANDARD_RATE)) {
+            findings.error("BR-B-02", "BG-23/BT-118", "An invoice with the VAT category split payment (B) must not "
+                    + "use the category standard rate (S) as well.");
+        }
+    }
+
+    /** Whether a line, an allowance, a charge, a logistics service charge or a breakdown has the category. */
+    private static boolean usesCategory(Invoice invoice, VatCategory category) {
+        if (usedInLines(invoice.lines(), category) || usedIn(invoice.allowances(), category)
+                || usedIn(invoice.charges(), category) || usedInLogistics(invoice.logisticsServiceCharges(), category)) {
+            return true;
+        }
+        for (VatBreakdown breakdown : invoice.vatBreakdowns()) {
+            if (category.equals(breakdown.category())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void category(Invoice invoice, Spec spec, Findings findings, boolean calculation,

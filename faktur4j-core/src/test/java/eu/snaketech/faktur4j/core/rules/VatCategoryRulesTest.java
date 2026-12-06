@@ -240,10 +240,12 @@ class VatCategoryRulesTest {
     }
 
     @Test
-    void unknownCategoriesAreLeftToTheCodeListRules() {
+    void theSplitPaymentCategoryHasOnlyItsOwnRules() {
+        // Category B has no rules on breakdowns or exemption reasons, only BR-B-01 and BR-B-02; the
+        // sample seller and buyer are German, so the invoice is not domestic Italian (BR-B-01).
         Invoice invoice = calculated(header().addLine(line("1", "1", "100", VatCategory.of("B"), "22")));
 
-        assertThat(RULES.check(invoice).issues()).isEmpty();
+        assertThat(RULES.check(invoice).issues()).extracting(Issue::ruleId).containsExactly("BR-B-01");
     }
 
     /** Random invoices made by the calculator must pass every rule. */

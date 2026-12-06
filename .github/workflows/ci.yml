@@ -39,9 +39,11 @@ jobs:
       # What a release would upload to Maven Central: POM metadata, sources, Javadoc and checksums.
       - name: Release bundle check
         run: ./gradlew centralBundle -Pversion=0.0.0-ci
-      # The sample invoices written by the tests, checked by the official validator for XRechnung.
+      # The sample invoices written by the tests, and the invoice pairs that keep and break each
+      # business rule, checked by the official validator for XRechnung; and the EN16931 code lists of
+      # faktur4j-core compared with the official CEN artefacts in the same configuration.
       - name: KoSIT validator
-        run: ./gradlew kositValidate
+        run: ./gradlew kositValidate kositRuleCases :faktur4j-cii:checkEn16931CodeLists
       - name: Reproducible build check
         run: scripts/reproducibility-check.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

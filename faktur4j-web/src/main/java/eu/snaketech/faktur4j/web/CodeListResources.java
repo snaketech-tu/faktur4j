@@ -16,7 +16,8 @@ import org.teavm.extension.spi.resources.DefaultResourcesPolicy;
 
 /**
  * Tells TeaVM to put the code lists of faktur4j-core into the JavaScript, so that
- * {@code Class.getResourceAsStream} finds them in the browser.
+ * {@code Class.getResourceAsStream} finds them in the browser: the source lists with their names,
+ * and the codes that the code list rules of EN16931 allow.
  *
  * <p>Runs inside the TeaVM compiler, not in the browser.
  */
@@ -24,6 +25,9 @@ public final class CodeListResources extends DefaultResourcesPolicy {
 
     private static final String CODE_LIST = "eu.snaketech.faktur4j.core.codes.CodeList";
     private static final String DIRECTORY = "eu/snaketech/faktur4j/core/codes/";
+    private static final String EN16931_CODE_LISTS = "eu.snaketech.faktur4j.core.rules.En16931CodeLists";
+    private static final String EN16931_CODE_LIST_FILE =
+            "eu/snaketech/faktur4j/core/rules/en16931-code-lists.properties";
 
     /** Creates the policy; TeaVM finds it as a service. */
     public CodeListResources() {
@@ -38,10 +42,14 @@ public final class CodeListResources extends DefaultResourcesPolicy {
      */
     @Override
     public String[] supplyResources(Collection<? extends String> classes) {
-        if (!classes.contains(CODE_LIST)) {
-            return new String[0];
-        }
         List<String> names = new ArrayList<>();
+        if (classes.contains(EN16931_CODE_LISTS)) {
+            names.add(EN16931_CODE_LIST_FILE);
+        }
+        if (!classes.contains(CODE_LIST)) {
+            return names.toArray(new String[0]);
+        }
+        int before = names.size();
         try {
             Enumeration<URL> roots = environment().classLoader().getResources(DIRECTORY);
             while (roots.hasMoreElements()) {
@@ -50,7 +58,7 @@ public final class CodeListResources extends DefaultResourcesPolicy {
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot list the code lists", e);
         }
-        if (names.isEmpty()) {
+        if (names.size() == before) {
             throw new IllegalStateException("No code lists found under " + DIRECTORY);
         }
         return names.toArray(new String[0]);

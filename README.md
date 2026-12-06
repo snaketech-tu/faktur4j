@@ -329,6 +329,8 @@ Invoice invoice = Invoice.builder()
 
 Building does not check cardinalities or business rules, so an incomplete invoice (for example one read from a damaged file) can still be held in the model. Single values are still well-formed: a negative price, for example, is refused by its value type. The business rules are checked separately and report all problems at once.
 
+[docs/business-rules.md](docs/business-rules.md) lists every rule of the official EN 16931, XRechnung and Factur-X artefacts and what faktur4j does with it. Each implemented rule has a test with an invoice that keeps it and one that breaks it, and both are checked against the official Factur-X Schematron and the KoSIT validator.
+
 ### Calculation and business rules
 
 `InvoiceCalculator.en16931()` fills in what can be derived: missing line net amounts, allowance and charge amounts given as a percentage, the VAT breakdown (one entry per VAT category and rate) and the document totals. Paid amount, rounding amount and exemption reasons are kept.

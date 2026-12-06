@@ -28,6 +28,7 @@ Contributions from outside the project need a sign-off on every commit (`git com
 - Invalid values throw `IllegalArgumentException`, `null` arguments throw `NullPointerException`.
 - No runtime dependency in `faktur4j-core`, `faktur4j-cii`, `faktur4j-ubl` and `faktur4j-json`.
 - Every change comes with tests. The coverage gate is 85 % of lines and 80 % of branches.
+- Every business rule is covered by a test: an invoice that keeps it and one that breaks it in `RuleCases` (core test fixtures), checked against the official Factur-X Schematron and the KoSIT validator. A new or changed rule comes with its case; `EveryRuleTest` fails for a rule without one, and [docs/business-rules.md](docs/business-rules.md) lists the status of every official rule.
 - A change that users notice gets a line in the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md).
 
 Run `./gradlew build` before you push. It runs everything CI runs except the JDK matrix, the reproducible-build check (`scripts/reproducibility-check.sh`), the KoSIT validator (`./gradlew kositValidate`) and the Docker smoke test (`scripts/docker-smoke-test.sh`).

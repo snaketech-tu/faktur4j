@@ -83,12 +83,15 @@ public final class BusinessRules {
 
     /**
      * Returns the business rules of XRechnung 3.0: all rules of EN16931-1 and the rules of the
-     * German CIUS (BR-DE).
+     * German CIUS (BR-DE), and the rules of the Peppol BIS Billing 3.0 artefact that the XRechnung
+     * Schematron includes (PEPPOL-EN16931-R001 to R130, BR-TMP-2).
      *
      * <p>The rules on the invoice type code (BR-DE-17), on IBANs (BR-DE-19, BR-DE-20), on the
      * specification identifier (BR-DE-21), on corrected invoices (BR-DE-26), on the form of the
      * telephone number and the email address of the seller contact (BR-DE-27, BR-DE-28) and on
-     * the delivery date (BR-DE-TMP-32) give warnings, as in the official artefacts; an invoice
+     * the delivery date (BR-DE-TMP-32) give warnings, as in the official artefacts, and so do the
+     * code list rules on item identifier schemes (BR-CL-21) and units (BR-CL-23), which the KoSIT
+     * validator lowers to warnings for XRechnung; an invoice
      * with warnings only is valid. The cash discount rule (BR-DE-18) looks at the payment terms
      * (BT-20) as they are, including their line breaks.
      *
@@ -218,11 +221,16 @@ public final class BusinessRules {
         if (extended) {
             InvoiceRules.paymentDue(invoice, findings);
         }
-        CodeListRules.check(invoice, findings);
+        // The Factur-X Schematron of BASIC WL and BASIC leaves the split payment (B) out of its VAT
+        // categories; EN16931 (for CII and UBL alike) and EXTENDED have it.
+        CodeListRules.check(invoice, findings, profile != Profile.BASIC && profile != Profile.BASIC_WL);
         if (profile == Profile.XRECHNUNG) {
             XRechnungRules.check(invoice, findings);
         }
         List<Issue> issues = new ArrayList<>(ProfileRuleSets.apply(profile, findings.issues()));
+        if (profile == Profile.XRECHNUNG) {
+            lowerToWarnings(issues);
+        }
         if (usesTermsOfExtended(invoice, profile)) {
             issues.add(Issue.of("PROFILE-01", profile == Profile.XRECHNUNG ? Severity.WARNING : Severity.ERROR,
                     "BT-24", "The invoice uses sub-lines (BT-X-8, "
@@ -231,6 +239,20 @@ public final class BusinessRules {
                     + "identifier of EXTENDED (BT-24)."));
         }
         return ValidationResult.of(issues);
+    }
+
+    /**
+     * The XRechnung configuration of the KoSIT validator accepts an invoice that breaks BR-CL-21 (the
+     * scheme of an item standard identifier) or BR-CL-23 (a unit code): it lowers both to warnings.
+     */
+    private static void lowerToWarnings(List<Issue> issues) {
+        for (int i = 0; i < issues.size(); i++) {
+            Issue issue = issues.get(i);
+            if (issue.severity() == Severity.ERROR
+                    && (issue.ruleId().equals("BR-CL-21") || issue.ruleId().equals("BR-CL-23"))) {
+                issues.set(i, Issue.of(issue.ruleId(), Severity.WARNING, issue.path(), issue.message()));
+            }
+        }
     }
 
     /** Whether the invoice holds EXTENDED terms that the profile cannot hold, as CiiWriter sees it. */

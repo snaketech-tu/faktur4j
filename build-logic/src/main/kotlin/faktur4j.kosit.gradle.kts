@@ -7,6 +7,7 @@
 
 import eu.snaketech.faktur4j.buildlogic.DownloadFile
 import eu.snaketech.faktur4j.buildlogic.KositArguments
+import eu.snaketech.faktur4j.buildlogic.VerifyKositRuleCases
 import java.util.Properties
 
 plugins {
@@ -30,10 +31,12 @@ dependencies {
 }
 
 val samplesDirectory = layout.buildDirectory.dir("samples")
+val ruleCasesDirectory = layout.buildDirectory.dir("rule-cases")
 
 tasks.named<Test>("test") {
     // Declared so that the samples come back with the test results from the build cache.
     outputs.dir(samplesDirectory)
+    outputs.dir(ruleCasesDirectory)
 }
 
 val downloadKositConfiguration = tasks.register<DownloadFile>("downloadKositConfiguration") {
@@ -60,4 +63,34 @@ tasks.register<JavaExec>("kositValidate") {
         samples = samplesDirectory
         reports = layout.buildDirectory.dir("reports/kosit")
     })
+}
+
+// The rule cases: for every business rule an invoice that keeps it and one that breaks it, as
+// written by RuleCaseFilesTest together with what the official rules should say about each file.
+val ruleCaseReports = layout.buildDirectory.dir("reports/kosit-rule-cases")
+
+val kositRuleCasesRun = tasks.register<JavaExec>("kositRuleCasesRun") {
+    description = "Runs the KoSIT validator on the rule case invoices written by the tests."
+    dependsOn(tasks.named("test"))
+    classpath = kositValidator
+    mainClass = "de.kosit.validationtool.cmd.CommandLineApplication"
+    // The validator fails when it refuses an invoice; half of the rule cases are meant to be refused.
+    isIgnoreExitValue = true
+    // Old reports would hide a file that the validator no longer checks.
+    val reportsDirectory = ruleCaseReports
+    doFirst { reportsDirectory.get().asFile.deleteRecursively() }
+    argumentProviders.add(objects.newInstance<KositArguments>().apply {
+        configuration.fileProvider(unpackKositConfiguration.map { it.destinationDir })
+        samples = ruleCasesDirectory
+        reports = ruleCaseReports
+    })
+}
+
+tasks.register<VerifyKositRuleCases>("kositRuleCases") {
+    group = "verification"
+    description = "Checks that the KoSIT validator accepts and refuses the rule case invoices as the tests expect."
+    dependsOn(kositRuleCasesRun)
+    cases = ruleCasesDirectory
+    reports = ruleCaseReports
+    summary = layout.buildDirectory.file("kosit-rule-cases-summary.txt")
 }

@@ -7,6 +7,15 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 ### Added
 
 - The browser checker of `main` is published on GitHub Pages at <https://faktur4j.snaketech.eu/>.
+- **A test for every business rule**: for each rule faktur4j reports, an invoice that keeps it and one that breaks it (`RuleCases` in the core test fixtures, checked by `EveryRuleTest`). Both are checked against the official Factur-X Schematron of their profile, and in CI against the KoSIT validator for CII and UBL (task `kositRuleCases`). [docs/business-rules.md](docs/business-rules.md) lists every rule of the official artefacts and its status, including the rules faktur4j does not implement.
+- XRechnung: the Peppol rules that the XRechnung Schematron includes (PEPPOL-EN16931-R001, R005, R010, R020, R040 to R042, R046, R055, R061, R110, R111, R120, R121, R130) and BR-TMP-2. Invoices that the KoSIT validator refused for these rules passed `BusinessRules.xrechnung()` before.
+- The split payment rules BR-B-01 and BR-B-02 (VAT category B, Italy), and BR-FXEXT-01 for EXTENDED.
+
+### Changed
+
+- The code list rules (BR-CL) check the codes as the official CEN artefacts allow them, from a list written from those artefacts and compared with them in CI (task `checkEn16931CodeLists`). Before, they accepted every code of the source lists, also those EN 16931 does not allow: invoice type codes such as 1, VAT categories such as AA, allowance reason codes such as 1. They also refused codes that EN 16931 has but the pinned source lists did not, such as the country code XI (Northern Ireland), the currency XCG, the exemption reason VATEX-EU-135-1, the unit XSX and newer ICD and EAS schemes. `CodeLists` keeps the full source lists, with names.
+- For XRechnung, BR-CL-21 (item identifier scheme) and BR-CL-23 (unit code) are warnings, as in the KoSIT configuration.
+- The Factur-X profiles BASIC WL and BASIC refuse the VAT category B (split payment), which their Schematron does not have.
 
 ## [1.1.0] - 2026-12-05
 
