@@ -85,11 +85,12 @@ class XRechnungRulesTest {
 
     @Test
     void theHeaderMustFollowXRechnung() {
-        assertThat(broken(VALID.toBuilder().processControl(ProcessControl.of(Specification.EN16931)).build()))
-                .containsExactly("BR-DE-21?");
-        assertThat(broken(VALID.toBuilder().processControl(null).build())).containsExactly("BR-DE-21?");
-        assertThat(broken(VALID.toBuilder()
-                .processControl(ProcessControl.of(Specification.XRECHNUNG_3_0_EXTENSION)).build())).isEmpty();
+        assertThat(broken(VALID.toBuilder().processControl(ProcessControl.of(Specification.EN16931,
+                Specification.PEPPOL_BILLING_PROCESS)).build())).containsExactly("BR-DE-21?");
+        assertThat(broken(VALID.toBuilder().processControl(null).build()))
+                .containsExactly("BR-DE-21?", "PEPPOL-EN16931-R001");
+        assertThat(broken(VALID.toBuilder().processControl(ProcessControl.of(Specification.XRECHNUNG_3_0_EXTENSION,
+                Specification.PEPPOL_BILLING_PROCESS)).build())).isEmpty();
         assertThat(broken(VALID.toBuilder().buyerReference(" ").build())).containsExactly("BR-DE-15");
         assertThat(broken(VALID.toBuilder().typeCode("386").build())).containsExactly("BR-DE-17?");
         assertThat(broken(VALID.toBuilder().typeCode(null).build())).isEmpty();
@@ -238,7 +239,7 @@ class XRechnungRulesTest {
         assertThat(broken(VALID.toBuilder().paymentInstructions(payment("55").paymentCard(card)
                 .directDebit(debit).build()).build())).containsExactly("BR-DE-24-b");
         assertThat(broken(VALID.toBuilder().paymentInstructions(payment("59").build()).build()))
-                .containsExactly("BR-DE-25-a");
+                .containsExactly("BR-DE-25-a", "PEPPOL-EN16931-R061");
         assertThat(broken(VALID.toBuilder().paymentInstructions(payment("59").directDebit(debit)
                 .addCreditTransfer(transfer("12345")).build()).build())).containsExactly("BR-DE-25-b");
         assertThat(broken(VALID.toBuilder().paymentInstructions(payment("59").directDebit(debit).paymentCard(card)
@@ -253,10 +254,12 @@ class XRechnungRulesTest {
                 .directDebit(DirectDebit.builder().mandateReference("M").build()).build()).build()))
                 .containsExactly("BR-DE-30", "BR-DE-31");
         assertThat(broken(VALID.toBuilder().paymentInstructions(payment("59")
-                .directDebit(DirectDebit.builder().creditorIdentifier("C").debitedAccountIdentifier("12345").build())
+                .directDebit(DirectDebit.builder().mandateReference("M").creditorIdentifier("C")
+                        .debitedAccountIdentifier("12345").build())
                 .build()).build())).containsExactly("BR-DE-20?");
         assertThat(broken(VALID.toBuilder().paymentInstructions(payment("49")
-                .directDebit(DirectDebit.builder().creditorIdentifier("C").debitedAccountIdentifier("12345").build())
+                .directDebit(DirectDebit.builder().mandateReference("M").creditorIdentifier("C")
+                        .debitedAccountIdentifier("12345").build())
                 .build()).build())).isEmpty();
     }
 
@@ -300,7 +303,8 @@ class XRechnungRulesTest {
 
     @Test
     void theRuleSetsDifferAsDocumented() {
-        Invoice en16931 = VALID.toBuilder().processControl(ProcessControl.of(Specification.EN16931)).build();
+        Invoice en16931 = VALID.toBuilder().processControl(ProcessControl.of(Specification.EN16931,
+                Specification.PEPPOL_BILLING_PROCESS)).build();
 
         assertThat(BusinessRules.xrechnung().checksXRechnung()).isTrue();
         assertThat(BusinessRules.en16931().checksXRechnung()).isFalse();

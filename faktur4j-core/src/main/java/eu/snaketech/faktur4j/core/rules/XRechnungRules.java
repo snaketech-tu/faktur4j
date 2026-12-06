@@ -27,7 +27,10 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** The rules that XRechnung 3.0 adds to EN16931 (BR-DE and the recommendation BR-DE-TMP-32). */
+/**
+ * The rules that XRechnung 3.0 adds to EN16931: BR-DE, the recommendation BR-DE-TMP-32, and the
+ * Peppol rules and BR-TMP-2 that its Schematron also checks (see {@link PeppolRules}).
+ */
 final class XRechnungRules {
 
     private static final Set<String> TYPE_CODES =
@@ -92,6 +95,7 @@ final class XRechnungRules {
             }
         }
         attachments(invoice.additionalDocuments(), findings);
+        PeppolRules.check(invoice, findings);
         if (!tellsDeliveryDate(invoice)) {
             findings.warning("BR-DE-TMP-32", "BG-13/BT-72", "An invoice should tell when the goods or services were "
                     + "delivered: by the actual delivery date, by the invoicing period (BG-14) or by an invoice "

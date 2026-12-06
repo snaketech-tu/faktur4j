@@ -13,6 +13,7 @@ import eu.snaketech.faktur4j.core.model.DocumentTotals;
 import eu.snaketech.faktur4j.core.model.Identifier;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.InvoiceLine;
+import eu.snaketech.faktur4j.core.model.InvoiceNote;
 import eu.snaketech.faktur4j.core.model.ItemAttribute;
 import eu.snaketech.faktur4j.core.model.ItemClassification;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
@@ -61,6 +62,21 @@ final class InvoiceRules {
         lines(invoice.lines(), extended, findings);
         if (extended) {
             subLines(invoice.lines(), findings);
+            notes(invoice.notes(), findings);
+        }
+    }
+
+    /**
+     * BR-FXEXT-01 of Factur-X EXTENDED: a note with a subject code (BT-21) must have a text (BT-22).
+     * The coded note text BT-X-5 is not part of the model, so the text is required.
+     */
+    private static void notes(List<InvoiceNote> notes, Findings findings) {
+        for (int i = 0; i < notes.size(); i++) {
+            InvoiceNote note = notes.get(i);
+            if (!blank(note.subjectCode()) && blank(note.text())) {
+                findings.error("BR-FXEXT-01", at("BG-1", i) + "/BT-22", "An invoice note with a subject code (BT-21) "
+                        + "must have a text.");
+            }
         }
     }
 
