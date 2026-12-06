@@ -1,7 +1,8 @@
 name: Release
 
 # Pushing a tag like v1.0.0 releases that version: the libraries go to Maven Central, the Docker
-# image to the GitHub Container Registry and the command line tool to a GitHub release.
+# image to the GitHub Container Registry and Docker Hub, and the command line tool to a GitHub
+# release.
 # RELEASING.md describes the steps and the secrets this needs.
 #
 # A pull request that changes the release pipeline, and a manual run, are rehearsals: they do
@@ -12,6 +13,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - .github/workflows/docker-hub.yml
       - Dockerfile
       - scripts/changelog-section.sh
       - scripts/docker-smoke-test.sh
@@ -79,9 +81,17 @@ jobs:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
+          names=(SIGNING_KEY SIGNING_PASSWORD CENTRAL_USERNAME CENTRAL_PASSWORD)
+          # Docker Hub is optional; once its repository is named, it needs its sign-in too.
+          if [ -n "$DOCKERHUB_REPOSITORY" ]; then
+            names+=(DOCKERHUB_USERNAME DOCKERHUB_TOKEN)
+          fi
           missing=0
-          for name in SIGNING_KEY SIGNING_PASSWORD CENTRAL_USERNAME CENTRAL_PASSWORD; do
+          for name in "${names[@]}"; do
             if [ -z "${!name}" ]; then
               echo "::error::The secret $name is not set. See RELEASING.md."
               missing=1
@@ -259,10 +269,23 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.created=${{ steps.image.outputs.created }}
 
+  # The image that is now on GHCR, copied unchanged. A rehearsal only shows what it would push.
+  docker-hub:
+    name: Docker Hub
+    needs: [build, container-image]
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/docker-hub.yml
+    with:
+      version: ${{ needs.build.outputs.version }}
+      dry-run: ${{ github.event_name != 'push' }}
+    secrets: inherit
+
   github-release:
     name: GitHub release
     if: github.event_name == 'push'
-    needs: [build, container-image]
+    needs: [build, container-image, docker-hub]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

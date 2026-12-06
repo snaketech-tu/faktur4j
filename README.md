@@ -70,6 +70,8 @@ docker run --rm -i ghcr.io/snaketech-tu/faktur4j create - --render < invoice.jso
 docker run --rm -i ghcr.io/snaketech-tu/faktur4j validate - < invoice.pdf
 ```
 
+The same image is on Docker Hub as [`faktur4j/faktur4j`](https://hub.docker.com/r/faktur4j/faktur4j), if you prefer to pull from there.
+
 In Java it is one dependency and a few lines:
 
 ```kotlin

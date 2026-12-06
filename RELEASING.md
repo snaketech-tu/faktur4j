@@ -4,7 +4,7 @@ A release is made by pushing a tag. The [release workflow](.github/workflows/rel
 
 1. It builds the tagged commit from scratch and runs everything CI runs: the tests, the KoSIT validator and the Docker smoke test.
 2. It uploads the signed libraries to **Maven Central**.
-3. It pushes the Docker image to the **GitHub Container Registry** (`ghcr.io/snaketech-tu/faktur4j`), for `linux/amd64` and `linux/arm64`.
+3. It pushes the Docker image to the **GitHub Container Registry** (`ghcr.io/snaketech-tu/faktur4j`), for `linux/amd64` and `linux/arm64`, and copies it unchanged to **Docker Hub** (the [Docker Hub workflow](.github/workflows/docker-hub.yml)), when Docker Hub is set up.
 4. It creates the **GitHub release** with the notes from [CHANGELOG.md](CHANGELOG.md) and the command line tool as zip and tar.
 
 Nothing is published before step 1 has passed, and each step only starts when the one before it has succeeded.
@@ -39,12 +39,13 @@ The workflow refuses a tag that is not on `main`, a version without a dated sect
 - **Before the job `Maven Central`:** nothing is public. Fix the problem on `main`, delete the tag (`git push origin :v1.2.3`, `git tag -d v1.2.3`) and tag again.
 - **In the job `Maven Central`:** Central has refused the upload, and the log says why. Nothing is public. Drop the deployment in the Central Portal if it is listed there, then fix and tag again as above.
 - **After it:** do not press "Publish" yet. Start the failed jobs again ("Re-run failed jobs"); pushing the image a second time is harmless. If that does not help, drop the deployment in the Central Portal, delete the image version and the tag, and start over.
-- **A fault in the release itself, found before "Publish":** drop the deployment in the Central Portal, delete the GitHub release, the image versions and the tag, fix the problem on `main` and tag the same version again. Nothing of the version was final yet.
+- **In the job `Docker Hub` only:** everything else is out. Start the failed jobs again, or copy the version by hand as described under [Docker Hub](#docker-hub).
+- **A fault in the release itself, found before "Publish":** drop the deployment in the Central Portal, delete the GitHub release, the image versions (on GHCR and Docker Hub) and the tag, fix the problem on `main` and tag the same version again. Nothing of the version was final yet.
 - **After "Publish":** the version is taken for good. Fix the problem and release the next patch version.
 
 ## Rehearsals
 
-The same workflow runs as a rehearsal for every pull request that changes the release pipeline, and when it is started by hand ("Run workflow"). A rehearsal builds, checks and packs everything, including both Docker images, but signs nothing and publishes nothing.
+The same workflow runs as a rehearsal for every pull request that changes the release pipeline, and when it is started by hand ("Run workflow"). A rehearsal builds, checks and packs everything, including both Docker images, but signs nothing and publishes nothing. For Docker Hub it only shows which tags it would push.
 
 CI checks on every pull request that the libraries meet the requirements of Maven Central (`./gradlew centralBundle -Pversion=0.0.0-ci`): the expected modules and nothing else, complete POM metadata, sources and Javadoc jars, and matching checksums.
 
@@ -89,8 +90,27 @@ Under "Settings", "Secrets and variables", "Actions" of the repository, add thes
 | `SIGNING_KEY` | The private key in ASCII armour, from `-----BEGIN PGP PRIVATE KEY BLOCK-----` to the end |
 | `SIGNING_PASSWORD` | The passphrase of the key |
 
-The Docker image needs no secret: the workflow pushes it with the token that GitHub gives every run.
+The image on the GitHub Container Registry needs no secret: the workflow pushes it with the token that GitHub gives every run. Docker Hub needs its own, see below.
 
 ### 5. After the first release
 
 The package of the Docker image starts out private. To let everyone pull it, open the package `faktur4j` on GitHub, then "Package settings", and change its visibility to public. Maven Central is public from the start.
+
+### 6. Docker Hub
+
+Docker Hub is optional: until the variable `DOCKERHUB_REPOSITORY` is set, a release skips it with a warning.
+
+1. Sign in at [hub.docker.com](https://hub.docker.com) with the account or organization the image should be published under, its **namespace**. faktur4j uses the account `faktur4j`.
+2. Create a repository named `faktur4j` under that namespace, with the visibility "Public". The image is then `<namespace>/faktur4j`.
+3. Under "Account settings", "Personal access tokens", generate a token with the access permissions "Read & Write". If the namespace is an organization, generate it with an account that may push to the repository, or use an organization access token with the permission to push to that repository. The token is shown once.
+4. Under "Settings", "Secrets and variables", "Actions" of the GitHub repository, add:
+
+| Kind | Name | Value |
+|---|---|---|
+| Variable | `DOCKERHUB_REPOSITORY` | `<namespace>/faktur4j`, here `faktur4j/faktur4j` |
+| Secret | `DOCKERHUB_USERNAME` | The Docker Hub user name the token belongs to (for an organization access token, the name of the organization) |
+| Secret | `DOCKERHUB_TOKEN` | The token |
+
+With the variable set, the release refuses to start without the two secrets.
+
+To copy a version that is already on the GitHub Container Registry, for example one released before Docker Hub was set up or after a failed job `Docker Hub`: open the workflow "Docker Hub" under "Actions", press "Run workflow" and enter the version, like `1.2.3`. Leave "Also move the tags" on unless it is an older version than the newest release; otherwise `latest` would point back to it.
