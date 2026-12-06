@@ -4,11 +4,15 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- The browser checker of `main` is published on GitHub Pages at <https://faktur4j.snaketech.eu/>.
+
 ## [1.1.0] - 2026-12-05
 
 ### Added
 
-- **Browser checker** (`faktur4j-web`): a static web page that checks ZUGFeRD and Factur-X invoices entirely in the browser. The faktur4j checks are compiled to JavaScript with TeaVM and pdf.js reads the PDF; the page sends nothing anywhere, which its security policy enforces. It comes as `faktur4j-checker-<version>.zip` with each release, and the page of `main` is published on GitHub Pages at <https://faktur4j.snaketech.eu/>.
+- **Browser checker** (`faktur4j-web`): a static web page that checks ZUGFeRD and Factur-X invoices entirely in the browser. The faktur4j checks are compiled to JavaScript with TeaVM and pdf.js reads the PDF; the page sends nothing anywhere, which its security policy enforces. It comes as `faktur4j-checker-<version>.zip` with each release.
 - **Hybrid PDF check** (`faktur4j-pdf`, package `eu.snaketech.faktur4j.pdf.check`): `HybridPdfCheck` checks how the XML is embedded (file name, Factur-X metadata, PDF/A-3, profile, relationship, MIME type), the business rules of the XML, and with `VisibleContentCheck` whether the visible PDF shows the same invoice number, dates, parties, VAT identifier, totals and IBAN as the XML. `HybridPdfInspector` collects what the check needs from a PDF.
 - **Migrating from Mustang** ([docs/migrating-from-mustang.md](docs/migrating-from-mustang.md)): which faktur4j class and call takes the place of each part of the Mustang API, with examples before and after, the differences that change how code is written, and what faktur4j does not do. The faktur4j examples are compiled and run by `MigrationGuideTest`, which also fails if the guide and the test drift apart.
 - `XmlElement.attributeIn(namespace, localName)` (`faktur4j-core`) returns an attribute that was read with a namespace, so that attributes with the same local name in different namespaces are told apart. `XmlElement.isKept()` tells whether an element is written even without content.
