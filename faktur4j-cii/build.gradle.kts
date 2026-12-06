@@ -44,6 +44,7 @@ tasks.register<eu.snaketech.faktur4j.buildlogic.en16931.En16931CodeListsTask>("c
     configuration.fileProvider(unpackKositConfiguration.map { it.destinationDir })
     source = kositSource
     codeLists = en16931CodeLists
+    facturXExtended = layout.projectDirectory.file("src/test/resources/facturx/EXTENDED/FACTUR-X_EXTENDED.xslt")
     update = false
 }
 
@@ -52,5 +53,6 @@ tasks.register<eu.snaketech.faktur4j.buildlogic.en16931.En16931CodeListsTask>("u
     configuration.fileProvider(unpackKositConfiguration.map { it.destinationDir })
     source = kositSource
     codeLists = en16931CodeLists
+    facturXExtended = layout.projectDirectory.file("src/test/resources/facturx/EXTENDED/FACTUR-X_EXTENDED.xslt")
     update = true
 }

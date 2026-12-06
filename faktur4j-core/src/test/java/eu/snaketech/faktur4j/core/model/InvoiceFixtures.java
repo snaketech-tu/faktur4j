@@ -195,6 +195,8 @@ final class InvoiceFixtures {
                         .parentIdentifier("0")
                         .subtype(LineSubtype.DETAIL)
                         .note("Line note")
+                        .noteContentCode("LN-1")
+                        .noteSubjectCode("AAI")
                         .objectIdentifier(Identifier.of("OBJ-128", "AWV"))
                         .quantity(Quantity.of("2"))
                         .unitCode("C62")
@@ -235,7 +237,7 @@ final class InvoiceFixtures {
                                         ItemClassification.of("30192000", "STI", "2008"),
                                         ItemClassification.of("43211500")))
                                 .originCountry("CN")
-                                .addAttribute(ItemAttribute.of("Colour", "Blue"))
+                                .addAttribute(ItemAttribute.of("Colour", "Blue").withTypeCode("COLOR_TEXT"))
                                 .build())
                         .build())
                 .build();

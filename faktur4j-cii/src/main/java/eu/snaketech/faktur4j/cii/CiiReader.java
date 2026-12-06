@@ -204,6 +204,9 @@ public final class CiiReader {
             line.subtype(known);
         }
         line.note(item.textAt("AssociatedDocumentLineDocument", "IncludedNote", "Content"));
+        // BT-X-9 and BT-X-10 of EXTENDED.
+        line.noteContentCode(item.textAt("AssociatedDocumentLineDocument", "IncludedNote", "ContentCode"));
+        line.noteSubjectCode(item.textAt("AssociatedDocumentLineDocument", "IncludedNote", "SubjectCode"));
         XmlElement product = item.child("SpecifiedTradeProduct");
         if (product != null) {
             line.item(item(product));
@@ -270,7 +273,10 @@ public final class CiiReader {
         for (XmlElement characteristic : product.children("ApplicableProductCharacteristic")) {
             String name = characteristic.textAt("Description");
             if (name != null) {
-                item.addAttribute(ItemAttribute.of(name, characteristic.textAt("Value")));
+                ItemAttribute attribute = ItemAttribute.of(name, characteristic.textAt("Value"));
+                // BT-X-11 of EXTENDED.
+                String typeCode = characteristic.textAt("TypeCode");
+                item.addAttribute(typeCode == null ? attribute : attribute.withTypeCode(typeCode));
             }
         }
         for (XmlElement classification : product.children("DesignatedProductClassification")) {

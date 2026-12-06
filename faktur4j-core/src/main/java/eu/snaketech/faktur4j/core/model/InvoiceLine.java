@@ -17,7 +17,8 @@ import java.util.Objects;
 public final class InvoiceLine extends ModelObject {
 
     private static final String[] NAMES = {
-        "identifier", "parentIdentifier", "subtype", "note", "objectIdentifier", "quantity", "unitCode", "netAmount",
+        "identifier", "parentIdentifier", "subtype", "note", "noteContentCode", "noteSubjectCode", "objectIdentifier",
+        "quantity", "unitCode", "netAmount",
         "orderLineReference", "buyerAccountingReference", "period", "allowances", "charges",
         "price", "vat", "item"
     };
@@ -26,6 +27,8 @@ public final class InvoiceLine extends ModelObject {
     private final String parentIdentifier;
     private final LineSubtype subtype;
     private final String note;
+    private final String noteContentCode;
+    private final String noteSubjectCode;
     private final Identifier objectIdentifier;
     private final Quantity quantity;
     private final String unitCode;
@@ -44,6 +47,8 @@ public final class InvoiceLine extends ModelObject {
         this.parentIdentifier = builder.parentIdentifier;
         this.subtype = builder.subtype;
         this.note = builder.note;
+        this.noteContentCode = builder.noteContentCode;
+        this.noteSubjectCode = builder.noteSubjectCode;
         this.objectIdentifier = builder.objectIdentifier;
         this.quantity = builder.quantity;
         this.unitCode = builder.unitCode;
@@ -78,6 +83,8 @@ public final class InvoiceLine extends ModelObject {
         builder.parentIdentifier = parentIdentifier;
         builder.subtype = subtype;
         builder.note = note;
+        builder.noteContentCode = noteContentCode;
+        builder.noteSubjectCode = noteSubjectCode;
         builder.objectIdentifier = objectIdentifier;
         builder.quantity = quantity;
         builder.unitCode = unitCode;
@@ -129,6 +136,31 @@ public final class InvoiceLine extends ModelObject {
      */
     public String note() {
         return note;
+    }
+
+    /**
+     * Returns the coded invoice line note (BT-X-9, 0..1), a business term of the profile EXTENDED of
+     * Factur-X and ZUGFeRD: a bilaterally agreed code with the same meaning as the note.
+     *
+     * <p>The CII writer writes it only for EXTENDED; the UBL writer leaves it out.
+     *
+     * @return the coded note, or {@code null} if it is not set
+     */
+    public String noteContentCode() {
+        return noteContentCode;
+    }
+
+    /**
+     * Returns the invoice line note subject code (BT-X-10, 0..1), a business term of the profile
+     * EXTENDED: a code of UNTDID 4451. With it, the note or the coded note must be given
+     * (BR-FXEXT-02).
+     *
+     * <p>The CII writer writes it only for EXTENDED; the UBL writer leaves it out.
+     *
+     * @return the subject code, or {@code null} if it is not set
+     */
+    public String noteSubjectCode() {
+        return noteSubjectCode;
     }
 
     /**
@@ -249,8 +281,8 @@ public final class InvoiceLine extends ModelObject {
     @Override
     Object[] values() {
         return new Object[] {
-            identifier, parentIdentifier, subtype, note, objectIdentifier, quantity, unitCode, netAmount,
-            orderLineReference, buyerAccountingReference, period, allowances, charges, price, vat, item
+            identifier, parentIdentifier, subtype, note, noteContentCode, noteSubjectCode, objectIdentifier, quantity,
+            unitCode, netAmount, orderLineReference, buyerAccountingReference, period, allowances, charges, price, vat, item
         };
     }
 
@@ -271,6 +303,8 @@ public final class InvoiceLine extends ModelObject {
         private String parentIdentifier;
         private LineSubtype subtype;
         private String note;
+        private String noteContentCode;
+        private String noteSubjectCode;
         private Identifier objectIdentifier;
         private Quantity quantity;
         private String unitCode;
@@ -328,6 +362,29 @@ public final class InvoiceLine extends ModelObject {
          */
         public Builder note(String note) {
             this.note = note;
+            return this;
+        }
+
+        /**
+         * Sets the coded invoice line note (BT-X-9, 0..1), a business term of the profile EXTENDED.
+         *
+         * @param noteContentCode the coded note, or {@code null} to remove it
+         * @return this builder
+         */
+        public Builder noteContentCode(String noteContentCode) {
+            this.noteContentCode = noteContentCode;
+            return this;
+        }
+
+        /**
+         * Sets the invoice line note subject code (BT-X-10, 0..1), a business term of the profile
+         * EXTENDED.
+         *
+         * @param noteSubjectCode the subject code, a code of UNTDID 4451, or {@code null} to remove it
+         * @return this builder
+         */
+        public Builder noteSubjectCode(String noteSubjectCode) {
+            this.noteSubjectCode = noteSubjectCode;
             return this;
         }
 

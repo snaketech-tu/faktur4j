@@ -12,6 +12,7 @@ import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -126,6 +127,28 @@ object En16931CodeLists {
         return null
     }
 
+    /** The Factur-X rules that check a code list, in the XSLT of the EXTENDED Schematron. */
+    val FACTUR_X_RULES = listOf("BR-FXEXT-04")
+
+    /**
+     * Reads the codes of the Factur-X rules that check a code list. Their ids are written as
+     * `<xsl:attribute name="id">`; the test before the id holds the list.
+     */
+    fun readFacturX(xslt: String): SortedMap<String, SortedSet<String>> {
+        val rules = TreeMap<String, SortedSet<String>>()
+        for (rule in FACTUR_X_RULES) {
+            val at = xslt.indexOf(">$rule<")
+            if (at < 0) {
+                throw GradleException("The Factur-X Schematron has no rule $rule.")
+            }
+            val test = TEST.findAll(xslt.substring(maxOf(0, at - 60_000), at)).last().groupValues[1]
+            val codes = LIST.find(test)?.groupValues?.get(1)?.trim()?.split(Regex("\\s+"))
+                ?: throw GradleException("The test of $rule has no list of codes: $test")
+            rules[rule] = TreeSet(codes)
+        }
+        return rules
+    }
+
     /**
      * Unites the rules of the CII and the UBL artefact. Where the two differ (a handful of codes),
      * faktur4j accepts what either accepts, since its rules do not depend on the syntax.
@@ -153,7 +176,8 @@ object En16931CodeLists {
     fun format(rules: Map<String, Set<String>>, source: String): String = buildString {
         append("# The codes that the code list rules of EN16931 (BR-CL) allow, as the official CEN validation\n")
         append("# artefacts for CII and UBL check them (united where the two differ), and those of the\n")
-        append("# XRechnung extension and CVD rules that replace some of them. Generated from the\n")
+        append("# XRechnung extension and CVD rules that replace some of them, and of the Factur-X EXTENDED\n")
+        append("# rule BR-FXEXT-04 (from faktur4j-cii/src/test/resources/facturx). Generated from the\n")
         append("# KoSIT configuration $source\n")
         append("# by ./gradlew :faktur4j-cii:updateEn16931CodeLists; CI checks it with checkEn16931CodeLists.\n")
         append("# Do not edit.\n")
@@ -179,6 +203,11 @@ abstract class En16931CodeListsTask : DefaultTask() {
     @get:Internal
     abstract val codeLists: RegularFileProperty
 
+    /** The XSLT of the Factur-X EXTENDED Schematron, for the code lists of its own rules. */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val facturXExtended: RegularFileProperty
+
     /** Whether to write the file instead of checking it. */
     @get:Input
     abstract val update: Property<Boolean>
@@ -190,7 +219,9 @@ abstract class En16931CodeListsTask : DefaultTask() {
 
     @TaskAction
     fun run() {
-        val expected = En16931CodeLists.format(En16931CodeLists.read(configuration.get().asFile), source.get())
+        val rules = En16931CodeLists.read(configuration.get().asFile)
+        rules.putAll(En16931CodeLists.readFacturX(facturXExtended.get().asFile.readText()))
+        val expected = En16931CodeLists.format(rules, source.get())
         val file = codeLists.get().asFile
         if (update.get()) {
             file.parentFile.mkdirs()

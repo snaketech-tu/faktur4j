@@ -524,6 +524,17 @@ public final class RuleCases {
                 with(valid, b -> b.paymentDueDate(null).paymentTerms(null)));
         ext("BR-FXEXT-01", "a note with a subject code and no text", valid,
                 with(valid, b -> b.notes(Collections.singletonList(InvoiceNote.of(" ", "AAI")))));
+        Invoice codedNote = line(valid, 0, l -> l.noteSubjectCode("AAI"));
+        ext("BR-FXEXT-02", "a line note subject code without note text or coded note", codedNote,
+                line(codedNote, 0, l -> l.note(null)));
+        Invoice onlyCode = line(codedNote, 0, l -> l.note(null).noteContentCode("FREI-HAUS"));
+        ext("BR-FXEXT-02", "coded", "a line note subject code with only a coded note, which then goes",
+                onlyCode, line(onlyCode, 0, l -> l.noteContentCode(null)));
+        Invoice typed = item(valid, 0, i -> i.attributes(Collections.singletonList(
+                ItemAttribute.of("Material", "Stoff").withTypeCode("MATERIAL"))));
+        warning("BR-FXEXT-04", Profile.EXTENDED, "an item attribute with the type code XYZ", typed,
+                item(valid, 0, i -> i.attributes(Collections.singletonList(
+                        ItemAttribute.of("Material", "Stoff").withTypeCode("XYZ")))));
         Invoice subLines = SampleInvoices.extendedSubLines();
         int detail = lineIndex(subLines, "1.1");
         ext("BR-FXEXT-06", "a line with a parent line but no subtype", subLines,
@@ -895,6 +906,11 @@ public final class RuleCases {
 
     private void ext(String rule, String change, Invoice passing, Invoice violating) {
         error(rule, Profile.EXTENDED, change, passing, violating);
+    }
+
+    /** A further case of an EXTENDED rule, named {@code EXTENDED_<rule>_<variant>}. */
+    private void ext(String rule, String variant, String change, Invoice passing, Invoice violating) {
+        cases.add(new RuleCase(rule, variant, Profile.EXTENDED, Severity.ERROR, change, passing, violating));
     }
 
     private void xr(String rule, String change, Invoice passing, Invoice violating) {

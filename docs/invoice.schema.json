@@ -566,6 +566,14 @@
           "description": "BT-127: Invoice line note",
           "type": "string"
         },
+        "noteContentCode": {
+          "description": "BT-X-9: Coded invoice line note (Factur-X EXTENDED only)",
+          "type": "string"
+        },
+        "noteSubjectCode": {
+          "description": "BT-X-10: Invoice line note subject code (UNTDID 4451, Factur-X EXTENDED only)",
+          "type": "string"
+        },
         "objectIdentifier": {
           "description": "BT-128: Invoice line object identifier",
           "$ref": "#/$defs/Identifier"
@@ -659,6 +667,10 @@
         },
         "value": {
           "description": "BT-161: Item attribute value",
+          "type": "string"
+        },
+        "typeCode": {
+          "description": "BT-X-11: Item attribute type code (UNTDID 6313 and the Factur-X extension of it, Factur-X EXTENDED only)",
           "type": "string"
         }
       },

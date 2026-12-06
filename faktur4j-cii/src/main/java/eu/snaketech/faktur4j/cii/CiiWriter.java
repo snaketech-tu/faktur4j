@@ -268,8 +268,11 @@ public final class CiiWriter {
         document.add("ram:LineID", line.identifier());
         document.add("ram:ParentLineID", line.parentIdentifier());
         document.add("ram:LineStatusReasonCode", line.subtype() == null ? null : line.subtype().code());
-        document.add("ram:IncludedNote").add("ram:Content", line.note());
-        product(item.add("ram:SpecifiedTradeProduct"), line.item());
+        XmlElement lineNote = document.add("ram:IncludedNote");
+        lineNote.add("ram:ContentCode", extended ? line.noteContentCode() : null);
+        lineNote.add("ram:Content", line.note());
+        lineNote.add("ram:SubjectCode", extended ? line.noteSubjectCode() : null);
+        product(item.add("ram:SpecifiedTradeProduct"), line.item(), extended);
 
         XmlElement agreement = item.add("ram:SpecifiedLineTradeAgreement");
         agreement.add("ram:BuyerOrderReferencedDocument").add("ram:LineID", line.orderLineReference());
@@ -306,7 +309,7 @@ public final class CiiWriter {
                 .add("ram:ID", line.buyerAccountingReference());
     }
 
-    private static void product(XmlElement product, ItemInformation item) {
+    private static void product(XmlElement product, ItemInformation item, boolean extended) {
         if (item == null) {
             return;
         }
@@ -320,6 +323,7 @@ public final class CiiWriter {
         product.add("ram:Description", item.description());
         for (ItemAttribute attribute : item.attributes()) {
             XmlElement characteristic = product.add("ram:ApplicableProductCharacteristic");
+            characteristic.add("ram:TypeCode", extended ? attribute.typeCode() : null);
             characteristic.add("ram:Description", attribute.name());
             characteristic.add("ram:Value", attribute.value());
         }

@@ -418,7 +418,13 @@ final class InvoiceShapes {
             "Item attribute")
             .string("name", "BT-160", "Item attribute name", ItemAttribute::name).required()
             .string("value", "BT-161", "Item attribute value", ItemAttribute::value)
-            .build(v -> ItemAttribute.of(v.get("name"), v.get("value")));
+            .string("typeCode", "BT-X-11", "Item attribute type code (UNTDID 6313 and the Factur-X extension of it, "
+                    + "Factur-X EXTENDED only)", ItemAttribute::typeCode)
+            .build(v -> {
+                ItemAttribute attribute = ItemAttribute.of(v.get("name"), v.get("value"));
+                String typeCode = v.get("typeCode");
+                return typeCode == null ? attribute : attribute.withTypeCode(typeCode);
+            });
 
     static final Shape<ItemInformation> ITEM = Shape.<ItemInformation>named("ItemInformation", "BG-31",
             "Item information")
@@ -452,6 +458,10 @@ final class InvoiceShapes {
                     + "GROUP and INFORMATION lines do not", InvoiceLine::subtype, LineSubtype::code,
                     InvoiceShapes::lineSubtype, "DETAIL", "GROUP", "INFORMATION")
             .string("note", "BT-127", "Invoice line note", InvoiceLine::note)
+            .string("noteContentCode", "BT-X-9", "Coded invoice line note (Factur-X EXTENDED only)",
+                    InvoiceLine::noteContentCode)
+            .string("noteSubjectCode", "BT-X-10", "Invoice line note subject code (UNTDID 4451, Factur-X EXTENDED "
+                    + "only)", InvoiceLine::noteSubjectCode)
             .object("objectIdentifier", "BT-128", "Invoice line object identifier", IDENTIFIER,
                     InvoiceLine::objectIdentifier)
             .decimal("quantity", "BT-129", "Invoiced quantity", InvoiceLine::quantity, Quantity::of)
@@ -473,6 +483,8 @@ final class InvoiceShapes {
                     .parentIdentifier(v.get("parentIdentifier"))
                     .subtype(v.get("subtype"))
                     .note(v.get("note"))
+                    .noteContentCode(v.get("noteContentCode"))
+                    .noteSubjectCode(v.get("noteSubjectCode"))
                     .objectIdentifier(v.get("objectIdentifier"))
                     .quantity(v.get("quantity"))
                     .unitCode(v.get("unitCode"))

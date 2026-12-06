@@ -59,7 +59,7 @@ The format carries the content of an invoice, not its correctness: an invoice wi
 `formatVersion` names the version of the format. This is version `1.2`.
 
 - 1.1 added the Factur-X EXTENDED terms for sub-lines (`parentIdentifier`, `subtype` on a line) and logistics service charges (`logisticsServiceCharges`).
-- 1.2 added the VAT exemption reasons of the Factur-X EXTENDED profile on a line (`exemptionReason`, `exemptionReasonCode` in `vat`), on a document level allowance or charge and on a logistics service charge (`vatExemptionReason`, `vatExemptionReasonCode`).
+- 1.2 added the VAT exemption reasons of the Factur-X EXTENDED profile on a line (`exemptionReason`, `exemptionReasonCode` in `vat`), on a document level allowance or charge and on a logistics service charge (`vatExemptionReason`, `vatExemptionReasonCode`), the coded line note and its subject code (`noteContentCode`, `noteSubjectCode`) and the type code of an item attribute (`typeCode`).
 
 - A new optional property raises the minor version. Documents of version 1.0 stay valid.
 - Any change that an older reader cannot handle raises the major version.
