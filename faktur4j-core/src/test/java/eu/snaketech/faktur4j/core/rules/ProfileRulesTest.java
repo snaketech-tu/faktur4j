@@ -164,7 +164,41 @@ class ProfileRulesTest {
         // Group and information lines need no quantity, price or VAT category in EXTENDED.
         assertThat(ruleIds(EXTENDED, invoice)).isEmpty();
         // EN16931 knows neither: the group line breaks the line rules and the totals no longer add up.
-        assertThat(ruleIds(BusinessRules.en16931(), invoice)).contains("BR-22", "BR-CO-10", "BR-CO-12");
+        assertThat(ruleIds(BusinessRules.en16931(), invoice)).contains("BR-22", "BR-CO-10", "BR-CO-12", "PROFILE-01");
+    }
+
+    @Test
+    void otherProfilesReportTheTermsOfExtended() {
+        LogisticsServiceCharge freight = LogisticsServiceCharge.of("Freight", Amount.of("10.00"),
+                VatCategory.STANDARD_RATE, Percentage.of("19"));
+        Invoice subLine = calculated(header()
+                .addLine(line("1", "2", "50", VatCategory.STANDARD_RATE, "19").toBuilder()
+                        .subtype(LineSubtype.DETAIL).build()));
+        Invoice logistics = calculated(header()
+                .addLine(line("1", "2", "50", VatCategory.STANDARD_RATE, "19"))
+                .addLogisticsServiceCharge(freight));
+
+        for (Profile profile : new Profile[] {Profile.BASIC, Profile.EN16931, Profile.XRECHNUNG}) {
+            assertThat(ruleIds(BusinessRules.forProfile(profile), subLine)).as(profile.name()).contains("PROFILE-01");
+            assertThat(ruleIds(BusinessRules.forProfile(profile), logistics)).as(profile.name())
+                    .contains("PROFILE-01");
+        }
+        Issue issue = BusinessRules.forProfile(Profile.BASIC).check(subLine).errors().stream()
+                .filter(found -> found.ruleId().equals("PROFILE-01")).findFirst().get();
+        assertThat(issue.path()).isEqualTo("BT-24");
+        assertThat(issue.message()).isEqualTo("The invoice uses sub-lines (BT-X-8, BT-X-304) or logistics "
+                + "service charges (BT-X-271 to BT-X-274), which only the profile EXTENDED has, but it is checked "
+                + "as BASIC. Give it the specification identifier of EXTENDED (BT-24).");
+        // BASIC WL has no lines but charges; MINIMUM has neither.
+        assertThat(ruleIds(BusinessRules.forProfile(Profile.BASIC_WL), subLine)).doesNotContain("PROFILE-01");
+        assertThat(ruleIds(BusinessRules.forProfile(Profile.BASIC_WL), logistics)).contains("PROFILE-01");
+        assertThat(ruleIds(BusinessRules.forProfile(Profile.MINIMUM), logistics)).doesNotContain("PROFILE-01");
+        assertThat(ruleIds(EXTENDED, subLine)).doesNotContain("PROFILE-01");
+        // The official XRechnung artefacts only warn about sub-lines (BR-DEX-15).
+        assertThat(BusinessRules.xrechnung().check(subLine).warnings()).extracting(Issue::ruleId)
+                .contains("PROFILE-01");
+        assertThat(BusinessRules.xrechnung().check(subLine).errors()).extracting(Issue::ruleId)
+                .doesNotContain("PROFILE-01");
     }
 
     @Test
@@ -225,7 +259,8 @@ class ProfileRulesTest {
                         .parentIdentifier("9").subtype(LineSubtype.DETAIL).build()));
 
         assertThat(ruleIds(EXTENDED, invoice)).containsExactly("BR-FXEXT-06", "BR-FXEXT-11");
-        assertThat(ruleIds(BusinessRules.en16931(), invoice)).isEmpty();
+        // EN16931 has no sub-lines: it only reports that they need EXTENDED.
+        assertThat(ruleIds(BusinessRules.en16931(), invoice)).containsExactly("PROFILE-01");
     }
 
     @Test

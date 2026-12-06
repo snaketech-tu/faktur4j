@@ -115,4 +115,21 @@ class FacturXConformanceTest {
         byte[] xml = CiiWriter.create().profile(Profile.BASIC_WL).toBytes(withoutCharges);
         assertThat(CiiReader.create().read(xml).lines()).isEmpty();
     }
+
+    @Test
+    void anElementWhoseContentTheProfileDoesNotAllowIsLeftOut() {
+        Invoice standard = SampleInvoices.standard();
+        Invoice invoice = standard.toBuilder()
+                .seller(standard.seller().toBuilder().tradingName("Trading name").legalRegistrationIdentifier(null)
+                        .build())
+                .build();
+
+        String xml = new String(CiiWriter.create().profile(Profile.MINIMUM).toBytes(invoice),
+                java.nio.charset.StandardCharsets.UTF_8);
+
+        // The trading name (BT-28) is not part of MINIMUM, and the seller has no legal registration.
+        assertThat(xml).doesNotContain("SpecifiedLegalOrganization").contains("ApplicableHeaderTradeDelivery");
+        assertThat(FacturXValidator.errors(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8), Profile.MINIMUM))
+                .isEmpty();
+    }
 }

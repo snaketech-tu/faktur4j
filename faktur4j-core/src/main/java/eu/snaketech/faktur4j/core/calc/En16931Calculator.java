@@ -8,6 +8,7 @@ import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
 import eu.snaketech.faktur4j.core.model.LineSubtype;
 import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.PriceDetails;
+import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.types.Amount;
@@ -47,10 +48,19 @@ import java.util.Objects;
  *       are kept, since they cannot be derived.
  * </ol>
  *
- * <p>For Factur-X EXTENDED, only detail lines count: a line whose subtype (BT-X-8) is GROUP or
- * INFORMATION gets its net amount filled in but stays out of the VAT breakdown and the totals. The
- * logistics service charges (BT-X-271 to BT-X-274) count as document level charges: they go into
- * the VAT breakdown and into BT-108 and BT-109.
+ * <p>Sub-lines and logistics service charges exist only in Factur-X EXTENDED, so they are always
+ * counted as EXTENDED counts them: only detail lines count, and a line whose subtype (BT-X-8) is
+ * GROUP or INFORMATION gets its net amount filled in but stays out of the VAT breakdown and the
+ * totals. The logistics service charges (BT-X-271 to BT-X-274) count as document level charges:
+ * they go into the VAT breakdown and into BT-108 and BT-109. An invoice that uses them must name
+ * the profile EXTENDED; the business rules of every other profile report it.
+ *
+ * <p>An invoice whose specification identifier (BT-24) names MINIMUM or BASIC WL has no invoice
+ * lines by design, and neither has an invoice without lines that already has totals, as it is
+ * written for these profiles. Its VAT breakdown and the sum of the line net amounts (BT-106)
+ * cannot be derived from lines, so they are kept as they are. Of the totals, only those that
+ * follow from BT-106 and the breakdown are calculated: BT-107 to BT-110, BT-112 and BT-115. If
+ * BT-106 is missing, as in MINIMUM, the totals are kept as well.
  *
  * <p>Values that are missing and cannot be calculated stay missing, so that the business rules
  * report them; the calculator never throws because an invoice is incomplete. It throws
@@ -69,6 +79,16 @@ public final class En16931Calculator implements InvoiceCalculator {
     @Override
     public Invoice calculate(Invoice invoice) {
         Objects.requireNonNull(invoice, "Invoice must not be null");
+        if (withoutLines(invoice)) {
+            // MINIMUM and BASIC WL carry the totals and the breakdown without the lines they come from.
+            List<DocumentAllowanceCharge> allowances = completeDocumentLevel(invoice.allowances());
+            List<DocumentAllowanceCharge> charges = completeDocumentLevel(invoice.charges());
+            DocumentTotals given = invoice.totals();
+            DocumentTotals totals = given == null || given.sumOfLineNetAmounts() == null ? given
+                    : totals(given, given.sumOfLineNetAmounts(), allowances, charges,
+                            invoice.logisticsServiceCharges(), taxSum(invoice.vatBreakdowns(), given.totalVat()));
+            return invoice.toBuilder().allowances(allowances).charges(charges).totals(totals).build();
+        }
         List<InvoiceLine> lines = new ArrayList<>(invoice.lines().size());
         for (InvoiceLine line : invoice.lines()) {
             lines.add(completeLine(line));
@@ -78,7 +98,14 @@ public final class En16931Calculator implements InvoiceCalculator {
         List<LogisticsServiceCharge> logistics = invoice.logisticsServiceCharges();
         List<VatBreakdown> breakdowns = vatBreakdowns(lines, allowances, charges, logistics,
                 invoice.vatBreakdowns());
-        DocumentTotals totals = totals(invoice.totals(), lines, allowances, charges, logistics, breakdowns);
+        Amount lineSum = Amount.ZERO;
+        for (InvoiceLine line : lines) {
+            if (LineSubtype.counts(line)) {
+                lineSum = lineSum.plus(orZero(line.netAmount()));
+            }
+        }
+        DocumentTotals totals = totals(invoice.totals(), lineSum, allowances, charges, logistics,
+                taxSum(breakdowns, Amount.ZERO));
         return invoice.toBuilder()
                 .lines(lines)
                 .allowances(allowances)
@@ -248,25 +275,42 @@ public final class En16931Calculator implements InvoiceCalculator {
         return sameCategory;
     }
 
-    private static DocumentTotals totals(DocumentTotals given, List<InvoiceLine> lines,
-            List<DocumentAllowanceCharge> allowances, List<DocumentAllowanceCharge> charges,
-            List<LogisticsServiceCharge> logistics, List<VatBreakdown> breakdowns) {
-        Amount lineSum = Amount.ZERO;
-        for (InvoiceLine line : lines) {
-            if (LineSubtype.counts(line)) {
-                lineSum = lineSum.plus(orZero(line.netAmount()));
-            }
+    /**
+     * Tells whether the invoice has no lines by design: it names MINIMUM or BASIC WL, or it has no
+     * lines but totals.
+     */
+    private static boolean withoutLines(Invoice invoice) {
+        Profile profile = Profile.of(invoice);
+        if (profile != null && !profile.isCompleteInvoice()) {
+            return true;
         }
+        return invoice.lines().isEmpty() && invoice.totals() != null;
+    }
+
+    /** The sum of the tax amounts of the breakdown, or the given amount if there is none or one is missing. */
+    private static Amount taxSum(List<VatBreakdown> breakdowns, Amount otherwise) {
+        if (breakdowns.isEmpty()) {
+            return orZero(otherwise);
+        }
+        Amount vat = Amount.ZERO;
+        for (VatBreakdown breakdown : breakdowns) {
+            if (breakdown.taxAmount() == null) {
+                return orZero(otherwise);
+            }
+            vat = vat.plus(breakdown.taxAmount());
+        }
+        return vat;
+    }
+
+    private static DocumentTotals totals(DocumentTotals given, Amount lineSum,
+            List<DocumentAllowanceCharge> allowances, List<DocumentAllowanceCharge> charges,
+            List<LogisticsServiceCharge> logistics, Amount vat) {
         Amount allowanceSum = allowances.isEmpty() ? null : sum(allowances);
         Amount chargeSum = charges.isEmpty() && logistics.isEmpty() ? null : sum(charges);
         for (LogisticsServiceCharge charge : logistics) {
             chargeSum = chargeSum.plus(charge.amount());
         }
         Amount withoutVat = lineSum.minus(orZero(allowanceSum)).plus(orZero(chargeSum));
-        Amount vat = Amount.ZERO;
-        for (VatBreakdown breakdown : breakdowns) {
-            vat = vat.plus(breakdown.taxAmount());
-        }
         Amount withVat = withoutVat.plus(vat);
         DocumentTotals.Builder builder = given == null ? DocumentTotals.builder() : given.toBuilder();
         Amount paid = given == null ? null : given.paidAmount();

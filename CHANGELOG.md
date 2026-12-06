@@ -4,13 +4,16 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-05
+
 ### Added
 
 - **Browser checker** (`faktur4j-web`): a static web page that checks ZUGFeRD and Factur-X invoices entirely in the browser. The faktur4j checks are compiled to JavaScript with TeaVM and pdf.js reads the PDF; the page sends nothing anywhere, which its security policy enforces. It comes as `faktur4j-checker-<version>.zip` with each release, and the page of `main` is published on GitHub Pages at <https://faktur4j.snaketech.eu/>.
 - **Hybrid PDF check** (`faktur4j-pdf`, package `eu.snaketech.faktur4j.pdf.check`): `HybridPdfCheck` checks how the XML is embedded (file name, Factur-X metadata, PDF/A-3, profile, relationship, MIME type), the business rules of the XML, and with `VisibleContentCheck` whether the visible PDF shows the same invoice number, dates, parties, VAT identifier, totals and IBAN as the XML. `HybridPdfInspector` collects what the check needs from a PDF.
-- `XmlElement.attributeIn(namespace, localName)` (`faktur4j-core`) returns an attribute that was read with a namespace, so that attributes with the same local name in different namespaces are told apart.
-- **All ZUGFeRD / Factur-X profiles**: MINIMUM, BASIC WL and BASIC besides EN 16931, EXTENDED and XRECHNUNG. `Profile` names them; `CiiWriter.profile(Profile)` writes an invoice in a profile and leaves out what its schema does not allow; `BusinessRules.forProfile(Profile)` checks the rules of the profile, with the rule names and tolerances of the official Factur-X 1.09.2 Schematron (including BR-FXEXT for EXTENDED). The command line tool and the REST server take these profiles in `--profile` and `--rules`.
-- **EXTENDED sub-lines and logistics service charges**: line subtype (BT-X-8) and parent line (BT-X-304), and logistics service charges (BT-X-271 to BT-X-274), in the model, CII, the calculator, the rules, the JSON format and the rendered invoice. All 61 example invoices of the ZUGFeRD 2.5.2 package are read, pass the rules of their profile and are written again valid against the official schema and Schematron.
+- **Migrating from Mustang** ([docs/migrating-from-mustang.md](docs/migrating-from-mustang.md)): which faktur4j class and call takes the place of each part of the Mustang API, with examples before and after, the differences that change how code is written, and what faktur4j does not do. The faktur4j examples are compiled and run by `MigrationGuideTest`, which also fails if the guide and the test drift apart.
+- `XmlElement.attributeIn(namespace, localName)` (`faktur4j-core`) returns an attribute that was read with a namespace, so that attributes with the same local name in different namespaces are told apart. `XmlElement.isKept()` tells whether an element is written even without content.
+- **All ZUGFeRD / Factur-X profiles**: MINIMUM, BASIC WL and BASIC besides EN 16931, EXTENDED and XRECHNUNG. `Profile` names them; `CiiWriter.profile(Profile)` writes an invoice in a profile and leaves out what its schema does not allow; `BusinessRules.forProfile(Profile)` checks the rules of the profile, with the rule names and tolerances of the official Factur-X 1.09.2 Schematron (including BR-FXEXT for EXTENDED). The command line tool and the REST server take these profiles in `--profile` and `--rules`. The calculator keeps the VAT breakdown and the totals of MINIMUM and BASIC WL invoices, which have no lines to derive them from.
+- **EXTENDED sub-lines and logistics service charges**: line subtype (BT-X-8) and parent line (BT-X-304), and logistics service charges (BT-X-271 to BT-X-274), in the model, CII, the calculator, the rules, the JSON format and the rendered invoice. All 61 example invoices of the ZUGFeRD 2.5.2 package are read, pass the rules of their profile and are written again valid against the official schema and Schematron. An invoice that uses these terms but is checked with the rules of another profile gets the error PROFILE-01.
 - **REST server protection** (`faktur4j-cli`): `faktur4j serve` no longer needs a gateway in front of it. Requests have to arrive within `--request-timeout`, the work on one request is limited by `--processing-timeout`, at most `--threads` requests are worked on and `--queue` more wait (the rest get 503 with `Retry-After`), a declared body above the limit is refused before it is read, the number of connections is limited (`--max-connections`, Java 21), and callers can be asked for a token (`--token-file` or `FAKTUR4J_TOKEN`, `Authorization: Bearer`).
 
 ### Changed
@@ -49,5 +52,6 @@ The first release.
 
 The libraries run on Java 8 and newer. `faktur4j-core`, `faktur4j-cii`, `faktur4j-ubl` and `faktur4j-json` have no runtime dependencies.
 
-[Unreleased]: https://github.com/snaketech-tu/faktur4j/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/snaketech-tu/faktur4j/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/snaketech-tu/faktur4j/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/snaketech-tu/faktur4j/releases/tag/v1.0.0

@@ -69,10 +69,12 @@ final class Server {
             "pdf", "invoice", "xml", "profile", "rules", "calculate", "validate", "convert", "verify", "render",
             "language", "logo"));
     /**
-     * Threads beyond the workers and the queue that read requests, so that a full server can still
+     * Threads beyond the connection limit that read requests, so that a full server can still
      * answer "busy" and "health" at once.
      */
     private static final int SPARE_CONNECTION_THREADS = 4;
+    /** How long a thread that reads requests stays when there is nothing to read. */
+    private static final int IDLE_CONNECTION_THREAD_SECONDS = 60;
 
     private final HttpServer http;
     private final ThreadPoolExecutor connections;
@@ -101,7 +103,11 @@ final class Server {
         this.admitted = new Semaphore(limits.threads + limits.queue);
         this.working = new Semaphore(limits.threads);
         configureJdkServer(limits);
-        this.connections = pool("faktur4j-http-", limits.threads + limits.queue + SPARE_CONNECTION_THREADS);
+        // The HTTP server of the JDK reads the request line and the headers on these threads, so a slow
+        // client holds one until --request-timeout. The pool grows up to one thread for every connection
+        // the server lets in, so slow clients cannot starve the others, and shrinks again when idle.
+        this.connections = growingPool("faktur4j-http-", limits.threads + limits.queue + SPARE_CONNECTION_THREADS,
+                Math.max(limits.threads + limits.queue, connectionLimit(limits)) + SPARE_CONNECTION_THREADS);
         this.workers = pool("faktur4j-work-", limits.threads);
         this.http = HttpServer.create(address, 0);
         http.setExecutor(connections);
@@ -125,15 +131,95 @@ final class Server {
         }
     }
 
-    private static ThreadPoolExecutor pool(final String prefix, int size) {
+    /**
+     * The connection limit the HTTP server of the JDK applies: the system property, which wins over
+     * the option. Java versions before 21 may not apply it; the pool is sized by it all the same.
+     */
+    private static int connectionLimit(ServerLimits limits) {
+        Integer property = Integer.getInteger("jdk.httpserver.maxConnections");
+        return property != null && property > 0 ? property : limits.maxConnections;
+    }
+
+    private static ThreadFactory threads(final String prefix) {
         final AtomicInteger number = new AtomicInteger();
-        ThreadFactory threads = runnable -> {
+        return runnable -> {
             Thread thread = new Thread(runnable, prefix + number.incrementAndGet());
             thread.setDaemon(true);
             return thread;
         };
+    }
+
+    private static ThreadPoolExecutor pool(String prefix, int size) {
         return new ThreadPoolExecutor(size, size, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>(),
-                threads);
+                threads(prefix));
+    }
+
+    /**
+     * A pool that keeps {@code core} threads, starts more up to {@code max} while there are more
+     * tasks than threads, ends the extra ones after a minute without work, and queues tasks only when
+     * all {@code max} threads are busy. A plain ThreadPoolExecutor with an unbounded queue never
+     * grows past its core threads.
+     */
+    static ThreadPoolExecutor growingPool(String prefix, int core, int max) {
+        return new GrowingPool(prefix, core, Math.max(core, max));
+    }
+
+    /** See {@link #growingPool}; the technique is the one of many servlet containers. */
+    private static final class GrowingPool extends ThreadPoolExecutor {
+
+        /** Tasks handed to the pool that have not ended yet, running or waiting. */
+        private final AtomicInteger unfinished = new AtomicInteger();
+
+        GrowingPool(String prefix, int core, int max) {
+            super(core, max, IDLE_CONNECTION_THREAD_SECONDS, TimeUnit.SECONDS, new GrowingQueue(), threads(prefix),
+                    (task, executor) -> {
+                        if (executor.isShutdown() || !((GrowingQueue) executor.getQueue()).queue(task)) {
+                            throw new RejectedExecutionException("The server is stopped.");
+                        }
+                    });
+            ((GrowingQueue) getQueue()).pool = this;
+        }
+
+        @Override
+        public void execute(Runnable task) {
+            unfinished.incrementAndGet();
+            try {
+                super.execute(task);
+            } catch (RejectedExecutionException e) {
+                unfinished.decrementAndGet();
+                throw e;
+            }
+        }
+
+        @Override
+        protected void afterExecute(Runnable task, Throwable failure) {
+            unfinished.decrementAndGet();
+        }
+
+        /** Whether a new thread should take the task instead of the queue. */
+        boolean shouldGrow() {
+            int threads = getPoolSize();
+            return unfinished.get() > threads && threads < getMaximumPoolSize();
+        }
+    }
+
+    /** Refuses a task while the pool should start a thread for it, so that the pool grows first. */
+    private static final class GrowingQueue extends LinkedBlockingQueue<Runnable> {
+
+        private static final long serialVersionUID = 1L;
+
+        private transient volatile GrowingPool pool;
+
+        @Override
+        public boolean offer(Runnable task) {
+            GrowingPool executor = pool;
+            return executor != null && executor.shouldGrow() ? false : super.offer(task);
+        }
+
+        /** Queues a task the pool had no thread for. */
+        boolean queue(Runnable task) {
+            return super.offer(task);
+        }
     }
 
     void start() {

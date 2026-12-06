@@ -54,7 +54,8 @@ final class Forms {
     }
 
     /**
-     * Returns the ways of writing an amount, without its sign.
+     * Returns the ways of writing an amount with decimals, without its sign. A whole amount is also
+     * found as {@code 70,-} and {@code 70,--}; for {@code 70} alone see {@link #wholeAmount}.
      *
      * @param amount the amount with two decimals
      */
@@ -73,11 +74,33 @@ final class Forms {
                     forms.add(whole + decimal + "--");
                 }
             }
-            // Some documents print the amount as the XML has it: 70 instead of 70,00.
-            forms.addAll(grouped(units, ','));
-            forms.addAll(grouped(units, '.'));
         } else if (cents.endsWith("0")) {
             addAmount(units, cents.substring(0, 1), forms);
+        }
+        return new ArrayList<>(forms);
+    }
+
+    /**
+     * Returns the ways of writing a whole amount without decimals, as some documents print it: 70
+     * instead of 70,00. Such a number is easily a quantity, a house number or a year, so it only
+     * counts next to a currency, see {@link VisibleText#containsNextToCurrency}. Grouping with a
+     * full stop or a comma is left out, since {@code 1.070} and {@code 1,070} are also prices with
+     * three decimals; a space or an apostrophe may group.
+     *
+     * @param amount the amount with two decimals
+     * @return the forms, or none if the amount has cents
+     */
+    static List<String> wholeAmount(BigDecimal amount) {
+        BigDecimal value = amount.abs().setScale(2, RoundingMode.HALF_UP);
+        if (value.remainder(BigDecimal.ONE).signum() != 0) {
+            return new ArrayList<>();
+        }
+        String units = value.setScale(0, RoundingMode.UNNECESSARY).toPlainString();
+        Set<String> forms = new LinkedHashSet<>();
+        for (String form : grouped(units, ',')) {
+            if (form.indexOf('.') < 0) {
+                forms.add(form);
+            }
         }
         return new ArrayList<>(forms);
     }

@@ -170,6 +170,16 @@ public final class XmlElement {
     }
 
     /**
+     * Tells whether {@link #keep()} was called, so that this element is written even when it has
+     * no content.
+     *
+     * @return {@code true} if the element is kept
+     */
+    public boolean isKept() {
+        return kept;
+    }
+
+    /**
      * Returns the text of this element without surrounding white space.
      *
      * @return the text, or {@code null} if there is none or only white space
