@@ -7,6 +7,7 @@ import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import eu.snaketech.faktur4j.core.io.XmlElement;
 import eu.snaketech.faktur4j.core.io.XmlIo;
 import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.core.model.InvoiceLine;
 import eu.snaketech.faktur4j.core.model.Specification;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.rules.BusinessRules;
@@ -19,6 +20,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -147,6 +150,44 @@ class UblWriterTest {
         assertThatThrownBy(() -> UblWriter.create().toBytes(SampleInvoices.extendedSubLines()))
                 .isInstanceOf(InvoiceFormatException.class)
                 .hasMessageContaining("EXTENDED");
+    }
+
+    @Test
+    void subInvoiceLinesAreNestedInTheirParentAndThirdPartyPaymentsArePrepaidPayments() {
+        Invoice invoice = SampleInvoices.xrechnungExtension();
+
+        XmlElement root = write(invoice);
+
+        assertThat(root.children("InvoiceLine")).extracting(line -> line.textAt("ID")).containsExactly("1", "2", "3");
+        XmlElement second = root.children("InvoiceLine").get(1);
+        assertThat(second.children("SubInvoiceLine")).extracting(line -> line.textAt("ID"))
+                .containsExactly("2.1", "2.2");
+        assertThat(second.children("SubInvoiceLine").get(1).find("SubInvoiceLine").textAt("ID"))
+                .isEqualTo("2.2.1");
+        XmlElement prepaid = root.child("PrepaidPayment");
+        assertThat(prepaid.textAt("ID")).isEqualTo("GKV");
+        assertThat(prepaid.textAt("PaidAmount")).isEqualTo("50.00");
+        assertThat(prepaid.child("PaidAmount").attribute("currencyID")).isEqualTo("EUR");
+        assertThat(prepaid.textAt("InstructionID")).isEqualTo("Anteil der Krankenkasse");
+    }
+
+    @Test
+    void refusesTheTermsOfTheXRechnungExtensionWhereUblCannotHoldThem() {
+        Invoice extension = SampleInvoices.xrechnungExtension();
+        Invoice plain = extension.toBuilder().processControl(SampleInvoices.mixedRates().processControl()).build();
+        assertThatThrownBy(() -> UblWriter.create().toBytes(plain.toBuilder()
+                .lines(SampleInvoices.mixedRates().lines()).build()))
+                .isInstanceOf(InvoiceFormatException.class).hasMessageContaining("BG-DEX-09");
+        assertThatThrownBy(() -> UblWriter.create().toBytes(plain.toBuilder()
+                .thirdPartyPayments(Collections.emptyList()).build()))
+                .isInstanceOf(InvoiceFormatException.class).hasMessageContaining("EXTENDED");
+        assertThatThrownBy(() -> UblWriter.create().toBytes(extension.toBuilder().typeCode("381")
+                .thirdPartyPayments(Collections.emptyList()).build()))
+                .isInstanceOf(InvoiceFormatException.class).hasMessageContaining("EXTENDED");
+        List<InvoiceLine> orphan = new ArrayList<>(extension.lines());
+        orphan.set(2, orphan.get(2).toBuilder().parentIdentifier("9").build());
+        assertThatThrownBy(() -> UblWriter.create().toBytes(extension.toBuilder().lines(orphan).build()))
+                .isInstanceOf(InvoiceFormatException.class).hasMessageContaining("parent line");
     }
 
     @Test

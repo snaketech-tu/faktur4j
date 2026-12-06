@@ -31,7 +31,7 @@ public final class Invoice extends ModelObject {
         "invoicedObjectIdentifier", "buyerAccountingReference", "paymentTerms", "notes",
         "processControl", "precedingInvoices", "seller", "buyer", "payee",
         "sellerTaxRepresentative", "delivery", "paymentInstructions", "allowances", "charges",
-        "logisticsServiceCharges", "totals", "vatBreakdowns", "additionalDocuments", "lines"
+        "logisticsServiceCharges", "thirdPartyPayments", "totals", "vatBreakdowns", "additionalDocuments", "lines"
     };
 
     private final String number;
@@ -65,6 +65,7 @@ public final class Invoice extends ModelObject {
     private final List<DocumentAllowanceCharge> allowances;
     private final List<DocumentAllowanceCharge> charges;
     private final List<LogisticsServiceCharge> logisticsServiceCharges;
+    private final List<ThirdPartyPayment> thirdPartyPayments;
     private final DocumentTotals totals;
     private final List<VatBreakdown> vatBreakdowns;
     private final List<AdditionalDocument> additionalDocuments;
@@ -102,6 +103,7 @@ public final class Invoice extends ModelObject {
         this.allowances = copy(builder.allowances);
         this.charges = copy(builder.charges);
         this.logisticsServiceCharges = copy(builder.logisticsServiceCharges);
+        this.thirdPartyPayments = copy(builder.thirdPartyPayments);
         this.totals = builder.totals;
         this.vatBreakdowns = copy(builder.vatBreakdowns);
         this.additionalDocuments = copy(builder.additionalDocuments);
@@ -155,6 +157,7 @@ public final class Invoice extends ModelObject {
         builder.allowances.addAll(allowances);
         builder.charges.addAll(charges);
         builder.logisticsServiceCharges.addAll(logisticsServiceCharges);
+        builder.thirdPartyPayments.addAll(thirdPartyPayments);
         builder.totals = totals;
         builder.vatBreakdowns.addAll(vatBreakdowns);
         builder.additionalDocuments.addAll(additionalDocuments);
@@ -463,6 +466,16 @@ public final class Invoice extends ModelObject {
     }
 
     /**
+     * Returns the third party payments (BG-DEX-09, 0..n), a group of the XRechnung extension. Their
+     * amounts are added to the amount due for payment (BR-DEX-09).
+     *
+     * @return the third party payments, never {@code null}; the list cannot be modified
+     */
+    public List<ThirdPartyPayment> thirdPartyPayments() {
+        return thirdPartyPayments;
+    }
+
+    /**
      * Returns the document totals (BG-22, 1..1).
      *
      * @return the document totals, or {@code null} if it is not set
@@ -509,7 +522,8 @@ public final class Invoice extends ModelObject {
             despatchAdviceReference, tenderOrLotReference, invoicedObjectIdentifier,
             buyerAccountingReference, paymentTerms, notes, processControl, precedingInvoices,
             seller, buyer, payee, sellerTaxRepresentative, delivery, paymentInstructions,
-            allowances, charges, logisticsServiceCharges, totals, vatBreakdowns, additionalDocuments, lines
+            allowances, charges, logisticsServiceCharges, thirdPartyPayments, totals, vatBreakdowns,
+            additionalDocuments, lines
         };
     }
 
@@ -557,6 +571,7 @@ public final class Invoice extends ModelObject {
         private final List<DocumentAllowanceCharge> allowances = new ArrayList<>();
         private final List<DocumentAllowanceCharge> charges = new ArrayList<>();
         private final List<LogisticsServiceCharge> logisticsServiceCharges = new ArrayList<>();
+        private final List<ThirdPartyPayment> thirdPartyPayments = new ArrayList<>();
         private DocumentTotals totals;
         private final List<VatBreakdown> vatBreakdowns = new ArrayList<>();
         private final List<AdditionalDocument> additionalDocuments = new ArrayList<>();
@@ -1025,6 +1040,35 @@ public final class Invoice extends ModelObject {
             }
             this.logisticsServiceCharges.clear();
             this.logisticsServiceCharges.addAll(entries);
+            return this;
+        }
+
+        /**
+         * Adds a third party payment (XRechnung extension, BG-DEX-09, 0..n).
+         *
+         * @param payment the payment to add
+         * @return this builder
+         * @throws NullPointerException if the payment is {@code null}
+         */
+        public Builder addThirdPartyPayment(ThirdPartyPayment payment) {
+            thirdPartyPayments.add(Objects.requireNonNull(payment, "Third party payments must not contain null"));
+            return this;
+        }
+
+        /**
+         * Replaces the third party payments (XRechnung extension, BG-DEX-09, 0..n).
+         *
+         * @param payments the new entries, in order; the collection is copied
+         * @return this builder
+         * @throws NullPointerException if the collection or one of its entries is {@code null}
+         */
+        public Builder thirdPartyPayments(Collection<? extends ThirdPartyPayment> payments) {
+            List<ThirdPartyPayment> entries = new ArrayList<>(payments);
+            for (ThirdPartyPayment entry : entries) {
+                Objects.requireNonNull(entry, "Third party payments must not contain null");
+            }
+            this.thirdPartyPayments.clear();
+            this.thirdPartyPayments.addAll(entries);
             return this;
         }
 

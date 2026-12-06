@@ -13,6 +13,7 @@ import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.rules.BusinessRules;
 import eu.snaketech.faktur4j.core.rules.Issue;
+import eu.snaketech.faktur4j.core.rules.Severity;
 import eu.snaketech.faktur4j.core.types.Amount;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -62,13 +63,23 @@ class OfficialDifferentialTest {
             Matcher matcher = RULE.matcher(error);
             ids.add(matcher.find() ? matcher.group(1) : error);
         }
+        if (ids.isEmpty() || ids.stream().noneMatch(id -> id.startsWith("XSD"))) {
+            // The warnings of EXTENDED that are business rules (BR-FXEXT-04, -08ini, -08rev).
+            for (String warning : FacturXValidator.warnings(xml, profile)) {
+                if (warning.startsWith("BR-FXEXT-")) {
+                    ids.add(warning);
+                }
+            }
+        }
         return ids;
     }
 
     private static Set<String> ours(Invoice invoice, Profile profile) {
         Set<String> ids = new TreeSet<>();
-        for (Issue issue : BusinessRules.forProfile(profile).check(invoice).errors()) {
-            ids.add(issue.ruleId());
+        for (Issue issue : BusinessRules.forProfile(profile).check(invoice).issues()) {
+            if (issue.severity() == Severity.ERROR || issue.ruleId().startsWith("BR-FXEXT-")) {
+                ids.add(issue.ruleId());
+            }
         }
         return ids;
     }

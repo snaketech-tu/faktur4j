@@ -89,6 +89,13 @@ final class ProfileRuleSets {
             "BR-O-05", "BR-O-06", "BR-O-07", "BR-O-09", "BR-O-10", "BR-S-02", "BR-S-03", "BR-S-04", "BR-S-05",
             "BR-S-06", "BR-S-07", "BR-Z-02", "BR-Z-03", "BR-Z-04", "BR-Z-05", "BR-Z-06", "BR-Z-07", "BR-Z-09");
 
+    /** The warnings of the Schematron of EXTENDED that are business rules. */
+    private static final Set<String> EXTENDED_WARNINGS = set(
+            "BR-FXEXT-04", "BR-FXEXT-AE-08ini", "BR-FXEXT-AE-08rev", "BR-FXEXT-AF-08ini", "BR-FXEXT-AF-08rev",
+            "BR-FXEXT-AG-08ini", "BR-FXEXT-AG-08rev", "BR-FXEXT-E-08ini", "BR-FXEXT-E-08rev", "BR-FXEXT-G-08ini",
+            "BR-FXEXT-G-08rev", "BR-FXEXT-IC-08ini", "BR-FXEXT-IC-08rev", "BR-FXEXT-O-08ini", "BR-FXEXT-O-08rev",
+            "BR-FXEXT-S-08ini", "BR-FXEXT-S-08rev", "BR-FXEXT-Z-08ini", "BR-FXEXT-Z-08rev");
+
     /** The rules of EN16931 that EXTENDED checks in a changed form, under the name it gives them. */
     private static final Map<String, String> EXTENDED_NAMES = new HashMap<>();
 
@@ -130,6 +137,14 @@ final class ProfileRuleSets {
     }
 
     /**
+     * Returns the warnings of the Schematron of a Factur-X profile that are business rules, or an
+     * empty set. They are not part of {@link #official(Profile)}, which lists the errors.
+     */
+    static Set<String> warnings(Profile profile) {
+        return profile == Profile.EXTENDED ? EXTENDED_WARNINGS : Collections.<String>emptySet();
+    }
+
+    /**
      * Keeps the issues of the rules a profile checks, under the names the profile gives them.
      *
      * @param profile the profile, or {@code null} for EN16931
@@ -150,7 +165,7 @@ final class ProfileRuleSets {
             if (profile == Profile.EXTENDED && EXTENDED_NAMES.containsKey(name)) {
                 name = EXTENDED_NAMES.get(name);
             }
-            if (official.contains(name)) {
+            if (official.contains(name) || warnings(profile).contains(name)) {
                 kept.add(name.equals(rule) ? issue
                         : Issue.of(name, issue.severity(), issue.path(), issue.message()));
             }

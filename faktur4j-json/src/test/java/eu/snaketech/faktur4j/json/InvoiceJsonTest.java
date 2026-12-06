@@ -57,9 +57,9 @@ class InvoiceJsonTest {
         WRITER.write(invoice, out);
 
         assertThat(WRITER.indent(false).toJson(invoice))
-                .isEqualTo("{\"formatVersion\":\"1.1\",\"number\":\"1\",\"issueDate\":\"2026-12-04\"}");
+                .isEqualTo("{\"formatVersion\":\"1.2\",\"number\":\"1\",\"issueDate\":\"2026-12-04\"}");
         assertThat(new String(out.toByteArray(), StandardCharsets.UTF_8)).isEqualTo(WRITER.toJson(invoice))
-                .isEqualTo("{\n  \"formatVersion\": \"1.1\",\n  \"number\": \"1\",\n  \"issueDate\": \"2026-12-04\"\n}\n");
+                .isEqualTo("{\n  \"formatVersion\": \"1.2\",\n  \"number\": \"1\",\n  \"issueDate\": \"2026-12-04\"\n}\n");
         assertThat(WRITER.indent(false).indent(true)).isSameAs(WRITER);
         assertThat(WRITER.toMap(invoice)).containsOnlyKeys("formatVersion", "number", "issueDate");
     }
@@ -111,8 +111,8 @@ class InvoiceJsonTest {
         assertThat(READER.read("{\"formatVersion\":null,\"$schema\":\"x\"}")).isNotNull();
         assertRefused("{\"formatVersion\":\"2.0\"}", "$.formatVersion: this library reads version 1 of the format, "
                 + "the document is of version 2.0.");
-        assertRefused("{\"formatVersion\":1}", "$.formatVersion: expected a version such as \"1.1\".");
-        assertRefused("{\"formatVersion\":\"one\"}", "$.formatVersion: expected a version such as \"1.1\".");
+        assertRefused("{\"formatVersion\":1}", "$.formatVersion: expected a version such as \"1.2\".");
+        assertRefused("{\"formatVersion\":\"one\"}", "$.formatVersion: expected a version such as \"1.2\".");
     }
 
     @Test

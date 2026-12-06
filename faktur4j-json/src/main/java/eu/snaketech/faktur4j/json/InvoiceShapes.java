@@ -32,6 +32,7 @@ import eu.snaketech.faktur4j.core.model.PriceDetails;
 import eu.snaketech.faktur4j.core.model.ProcessControl;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
+import eu.snaketech.faktur4j.core.model.ThirdPartyPayment;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.model.VatPointDateCode;
@@ -270,6 +271,10 @@ final class InvoiceShapes {
             .string("reason", "BT-97, BT-104", "Reason", DocumentAllowanceCharge::reason)
             .string("reasonCode", "BT-98, BT-105", "Reason code (UNTDID 5189 for allowances, UNTDID 7161 for "
                     + "charges)", DocumentAllowanceCharge::reasonCode)
+            .string("vatExemptionReason", "BT-173, BT-175", "VAT exemption reason text (Factur-X EXTENDED only)",
+                    DocumentAllowanceCharge::vatExemptionReason)
+            .string("vatExemptionReasonCode", "BT-174, BT-176", "VAT exemption reason code (VATEX, Factur-X "
+                    + "EXTENDED only)", DocumentAllowanceCharge::vatExemptionReasonCode)
             .build(v -> DocumentAllowanceCharge.builder()
                     .amount(v.get("amount"))
                     .baseAmount(v.get("baseAmount"))
@@ -278,6 +283,8 @@ final class InvoiceShapes {
                     .vatRate(v.get("vatRate"))
                     .reason(v.get("reason"))
                     .reasonCode(v.get("reasonCode"))
+                    .vatExemptionReason(v.get("vatExemptionReason"))
+                    .vatExemptionReasonCode(v.get("vatExemptionReasonCode"))
                     .build());
 
     static final Shape<DocumentTotals> TOTALS = Shape.<DocumentTotals>named("DocumentTotals", "BG-22",
@@ -389,7 +396,17 @@ final class InvoiceShapes {
             .code("category", "BT-151", "Invoiced item VAT category code (UNTDID 5305)",
                     LineVatInformation::category, VatCategory::code, VatCategory::of).required()
             .decimal("rate", "BT-152", "Invoiced item VAT rate", LineVatInformation::rate, Percentage::of)
-            .build(v -> LineVatInformation.of(v.<VatCategory>get("category"), v.<Percentage>get("rate")));
+            .string("exemptionReason", "BT-X-96", "VAT exemption reason text (Factur-X EXTENDED only)",
+                    LineVatInformation::exemptionReason)
+            .string("exemptionReasonCode", "BT-X-97", "VAT exemption reason code (VATEX, Factur-X EXTENDED only)",
+                    LineVatInformation::exemptionReasonCode)
+            .build(v -> {
+                LineVatInformation vat = LineVatInformation.of(v.<VatCategory>get("category"),
+                        v.<Percentage>get("rate"));
+                String reason = v.get("exemptionReason");
+                String code = v.get("exemptionReasonCode");
+                return reason == null && code == null ? vat : vat.withExemption(reason, code);
+            });
 
     static final Shape<ItemClassification> ITEM_CLASSIFICATION = Shape.<ItemClassification>named(
             "ItemClassification", "BT-158", "Item classification identifier")
@@ -402,7 +419,13 @@ final class InvoiceShapes {
             "Item attribute")
             .string("name", "BT-160", "Item attribute name", ItemAttribute::name).required()
             .string("value", "BT-161", "Item attribute value", ItemAttribute::value)
-            .build(v -> ItemAttribute.of(v.get("name"), v.get("value")));
+            .string("typeCode", "BT-X-11", "Item attribute type code (UNTDID 6313 and the Factur-X extension of it, "
+                    + "Factur-X EXTENDED only)", ItemAttribute::typeCode)
+            .build(v -> {
+                ItemAttribute attribute = ItemAttribute.of(v.get("name"), v.get("value"));
+                String typeCode = v.get("typeCode");
+                return typeCode == null ? attribute : attribute.withTypeCode(typeCode);
+            });
 
     static final Shape<ItemInformation> ITEM = Shape.<ItemInformation>named("ItemInformation", "BG-31",
             "Item information")
@@ -436,6 +459,10 @@ final class InvoiceShapes {
                     + "GROUP and INFORMATION lines do not", InvoiceLine::subtype, LineSubtype::code,
                     InvoiceShapes::lineSubtype, "DETAIL", "GROUP", "INFORMATION")
             .string("note", "BT-127", "Invoice line note", InvoiceLine::note)
+            .string("noteContentCode", "BT-X-9", "Coded invoice line note (Factur-X EXTENDED only)",
+                    InvoiceLine::noteContentCode)
+            .string("noteSubjectCode", "BT-X-10", "Invoice line note subject code (UNTDID 4451, Factur-X EXTENDED "
+                    + "only)", InvoiceLine::noteSubjectCode)
             .object("objectIdentifier", "BT-128", "Invoice line object identifier", IDENTIFIER,
                     InvoiceLine::objectIdentifier)
             .decimal("quantity", "BT-129", "Invoiced quantity", InvoiceLine::quantity, Quantity::of)
@@ -457,6 +484,8 @@ final class InvoiceShapes {
                     .parentIdentifier(v.get("parentIdentifier"))
                     .subtype(v.get("subtype"))
                     .note(v.get("note"))
+                    .noteContentCode(v.get("noteContentCode"))
+                    .noteSubjectCode(v.get("noteSubjectCode"))
                     .objectIdentifier(v.get("objectIdentifier"))
                     .quantity(v.get("quantity"))
                     .unitCode(v.get("unitCode"))
@@ -481,8 +510,27 @@ final class InvoiceShapes {
             .code("vatCategory", "BT-X-273", "VAT category code (UNTDID 5305)", LogisticsServiceCharge::vatCategory,
                     VatCategory::code, VatCategory::of).required()
             .decimal("vatRate", "BT-X-274", "VAT rate", LogisticsServiceCharge::vatRate, Percentage::of)
-            .build(v -> LogisticsServiceCharge.of(v.get("description"), v.<Amount>get("amount"),
-                    v.<VatCategory>get("vatCategory"), v.<Percentage>get("vatRate")));
+            .string("vatExemptionReason", "BT-X-591", "VAT exemption reason text",
+                    LogisticsServiceCharge::vatExemptionReason)
+            .string("vatExemptionReasonCode", "BT-X-592", "VAT exemption reason code (VATEX)",
+                    LogisticsServiceCharge::vatExemptionReasonCode)
+            .build(v -> {
+                LogisticsServiceCharge charge = LogisticsServiceCharge.of(v.get("description"),
+                        v.<Amount>get("amount"), v.<VatCategory>get("vatCategory"), v.<Percentage>get("vatRate"));
+                String reason = v.get("vatExemptionReason");
+                String code = v.get("vatExemptionReasonCode");
+                return reason == null && code == null ? charge : charge.withVatExemption(reason, code);
+            });
+
+    static final Shape<ThirdPartyPayment> THIRD_PARTY_PAYMENT = Shape.<ThirdPartyPayment>named(
+            "ThirdPartyPayment", "BG-DEX-09", "Third party payment (XRechnung extension, UBL only); its amount "
+                    + "is added to the amount due for payment")
+            .string("type", "BT-DEX-001", "Third party payment type", ThirdPartyPayment::type).required()
+            .decimal("amount", "BT-DEX-002", "Third party payment amount", ThirdPartyPayment::amount, Amount::of)
+                    .required()
+            .string("description", "BT-DEX-003", "Third party payment description", ThirdPartyPayment::description)
+                    .required()
+            .build(v -> ThirdPartyPayment.of(v.get("type"), v.<Amount>get("amount"), v.get("description")));
 
     static final Shape<Invoice> INVOICE = Shape.<Invoice>named("Invoice", null, "An EN16931 invoice")
             .string("number", "BT-1", "Invoice number", Invoice::number)
@@ -529,6 +577,8 @@ final class InvoiceShapes {
             .list("charges", "BG-21", "Document level charges", DOCUMENT_ALLOWANCE_CHARGE, Invoice::charges)
             .list("logisticsServiceCharges", "BT-X-271 to BT-X-274", "Logistics service charges (Factur-X "
                     + "EXTENDED only)", LOGISTICS_SERVICE_CHARGE, Invoice::logisticsServiceCharges)
+            .list("thirdPartyPayments", "BG-DEX-09", "Third party payments (XRechnung extension, UBL only)",
+                    THIRD_PARTY_PAYMENT, Invoice::thirdPartyPayments)
             .object("totals", "BG-22", "Document totals", TOTALS, Invoice::totals)
             .list("vatBreakdowns", "BG-23", "VAT breakdown", VAT_BREAKDOWN, Invoice::vatBreakdowns)
             .list("additionalDocuments", "BG-24", "Additional supporting documents", ADDITIONAL_DOCUMENT,
@@ -566,6 +616,7 @@ final class InvoiceShapes {
                     .allowances(v.<DocumentAllowanceCharge>list("allowances"))
                     .charges(v.<DocumentAllowanceCharge>list("charges"))
                     .logisticsServiceCharges(v.<LogisticsServiceCharge>list("logisticsServiceCharges"))
+                    .thirdPartyPayments(v.<ThirdPartyPayment>list("thirdPartyPayments"))
                     .totals(v.get("totals"))
                     .vatBreakdowns(v.<VatBreakdown>list("vatBreakdowns"))
                     .additionalDocuments(v.<AdditionalDocument>list("additionalDocuments"))

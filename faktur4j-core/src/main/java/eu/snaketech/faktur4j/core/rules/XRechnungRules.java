@@ -28,8 +28,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The rules that XRechnung 3.0 adds to EN16931: BR-DE, the recommendation BR-DE-TMP-32, and the
- * Peppol rules and BR-TMP-2 that its Schematron also checks (see {@link PeppolRules}).
+ * The rules that XRechnung 3.0 adds to EN16931: BR-DE, the recommendation BR-DE-TMP-32, the
+ * Peppol rules and BR-TMP-2 that its Schematron also checks (see {@link PeppolRules}), and the rules
+ * of the extension and of the invoice for clean vehicles (see {@link XRechnungVariantRules}).
  */
 final class XRechnungRules {
 
@@ -64,7 +65,8 @@ final class XRechnungRules {
         String specification = invoice.processControl() == null ? null
                 : invoice.processControl().specificationIdentifier();
         if (!Specification.XRECHNUNG_3_0.equals(specification)
-                && !Specification.XRECHNUNG_3_0_EXTENSION.equals(specification)) {
+                && !Specification.XRECHNUNG_3_0_EXTENSION.equals(specification)
+                && !Specification.XRECHNUNG_3_0_CVD.equals(specification)) {
             findings.warning("BR-DE-21", "BG-2/BT-24", "The specification identifier should be that of XRechnung "
                     + "3.0: " + Specification.XRECHNUNG_3_0);
         }

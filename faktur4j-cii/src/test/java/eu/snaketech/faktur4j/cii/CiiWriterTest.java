@@ -30,6 +30,13 @@ class CiiWriterTest {
     }
 
     @Test
+    void refusesThirdPartyPaymentsWhichOnlyUblHas() {
+        assertThatThrownBy(() -> CiiWriter.create().toBytes(SampleInvoices.xrechnungExtension()))
+                .isInstanceOf(InvoiceFormatException.class)
+                .hasMessageContaining("BG-DEX-09");
+    }
+
+    @Test
     void writesTheSameDocumentToAStreamAStringAndBytes() {
         Invoice invoice = SampleInvoices.standard();
         ByteArrayOutputStream out = new ByteArrayOutputStream();

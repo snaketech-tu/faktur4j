@@ -31,6 +31,9 @@ import eu.snaketech.faktur4j.core.model.ProcessControl;
 import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
+import eu.snaketech.faktur4j.core.model.Specification;
+import eu.snaketech.faktur4j.core.model.SubInvoiceLines;
+import eu.snaketech.faktur4j.core.model.ThirdPartyPayment;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.types.Amount;
@@ -41,8 +44,11 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -119,7 +125,9 @@ public final class UblWriter {
      * @throws InvoiceFormatException if a text of the invoice holds a character that XML cannot
      *     hold, or the invoice is a credit note with a payment due date but without payment
      *     instructions, which UBL cannot express, or it uses terms of the Factur-X profile
-     *     EXTENDED (see {@link Profile#needsExtended})
+     *     EXTENDED (see {@link Profile#needsExtended}) other than the sub invoice lines of an XRechnung
+     *     extension invoice (see {@link SubInvoiceLines}), or it has third party payments (BG-DEX-09)
+     *     but is not an XRechnung extension invoice
      * @throws UncheckedIOException if the stream cannot be written
      */
     public void write(Invoice invoice, OutputStream out) {
@@ -160,19 +168,28 @@ public final class UblWriter {
 
     private static XmlElement document(Invoice invoice) {
         boolean creditNote = isCreditNote(invoice);
+        ProcessControl control = invoice.processControl();
         String currency = invoice.currency() == null ? null : invoice.currency().code();
         PaymentInstructions payment = invoice.paymentInstructions();
         if (creditNote && invoice.paymentDueDate() != null && payment == null) {
             throw new InvoiceFormatException("A UBL credit note holds the payment due date (BT-9) inside the "
                     + "payment instructions (BG-16), but the invoice has none.");
         }
-        if (Profile.needsExtended(invoice)) {
+        boolean subInvoiceLines = !creditNote && SubInvoiceLines.used(invoice);
+        if (Profile.needsExtended(invoice) && (!subInvoiceLines || !invoice.logisticsServiceCharges().isEmpty())) {
             throw new InvoiceFormatException("Sub-lines (BT-X-8, BT-X-304) and logistics service charges "
                     + "(BT-X-271 to BT-X-274) belong to the Factur-X profile EXTENDED, which UBL cannot express. "
-                    + "Write the invoice as CII in the profile EXTENDED.");
+                    + "Write the invoice as CII in the profile EXTENDED. UBL holds parent lines only as the sub "
+                    + "invoice lines of an XRechnung extension invoice.");
+        }
+        boolean extension = control != null
+                && Specification.XRECHNUNG_3_0_EXTENSION.equals(control.specificationIdentifier());
+        if (!invoice.thirdPartyPayments().isEmpty() && (creditNote || !extension)) {
+            throw new InvoiceFormatException("Third party payments (BG-DEX-09) belong to the XRechnung extension: "
+                    + "only an invoice (not a credit note) with the specification identifier "
+                    + Specification.XRECHNUNG_3_0_EXTENSION + " can hold them.");
         }
         XmlElement root = XmlElement.of(creditNote ? "CreditNote" : "Invoice");
-        ProcessControl control = invoice.processControl();
         if (control != null) {
             root.add("cbc:CustomizationID", control.specificationIdentifier());
             root.add("cbc:ProfileID", control.businessProcessType());
@@ -212,6 +229,12 @@ public final class UblWriter {
         delivery(root, delivery);
         paymentMeans(root, payment, creditNote ? invoice.paymentDueDate() : null);
         root.add("cac:PaymentTerms").add("cbc:Note", invoice.paymentTerms());
+        for (ThirdPartyPayment thirdParty : invoice.thirdPartyPayments()) {
+            XmlElement prepaid = root.add("cac:PrepaidPayment");
+            prepaid.add("cbc:ID", thirdParty.type());
+            amount(prepaid, "cbc:PaidAmount", thirdParty.amount(), currency);
+            prepaid.add("cbc:InstructionID", thirdParty.description());
+        }
         for (DocumentAllowanceCharge allowance : invoice.allowances()) {
             documentAllowanceCharge(root, false, allowance, currency);
         }
@@ -220,10 +243,51 @@ public final class UblWriter {
         }
         taxTotals(root, invoice, currency);
         totals(root.add("cac:LegalMonetaryTotal"), invoice.totals(), currency);
-        for (InvoiceLine line : invoice.lines()) {
-            line(root.add(creditNote ? "cac:CreditNoteLine" : "cac:InvoiceLine"), line, creditNote, currency);
+        if (subInvoiceLines) {
+            subInvoiceLines(root, invoice.lines(), currency);
+        } else {
+            for (InvoiceLine line : invoice.lines()) {
+                line(root.add(creditNote ? "cac:CreditNoteLine" : "cac:InvoiceLine"), line, creditNote, currency);
+            }
         }
         return root;
+    }
+
+    /**
+     * Writes the lines of an XRechnung extension invoice: each line with a parent line identifier
+     * (BT-X-304) as a {@code cac:SubInvoiceLine} inside its parent, in the order of the lines.
+     */
+    private static void subInvoiceLines(XmlElement root, List<InvoiceLine> lines, String currency) {
+        Map<String, List<InvoiceLine>> children = new HashMap<>();
+        for (InvoiceLine line : lines) {
+            if (line.parentIdentifier() != null) {
+                children.computeIfAbsent(line.parentIdentifier(), parent -> new ArrayList<>()).add(line);
+            }
+        }
+        int[] written = {0};
+        for (InvoiceLine line : lines) {
+            if (line.parentIdentifier() == null) {
+                nestedLine(root.add("cac:InvoiceLine"), line, children, currency, written);
+            }
+        }
+        if (written[0] != lines.size()) {
+            throw new InvoiceFormatException("A line names a parent line (BT-X-304) that the invoice does not have, "
+                    + "or the lines name each other as parents; " + (lines.size() - written[0])
+                    + " lines cannot be written as sub invoice lines.");
+        }
+    }
+
+    private static void nestedLine(XmlElement element, InvoiceLine line, Map<String, List<InvoiceLine>> children,
+            String currency, int[] written) {
+        line(element, line, false, currency);
+        written[0]++;
+        // Taken out of the map so that a line that is its own ancestor cannot be written twice.
+        List<InvoiceLine> below = line.identifier() == null ? null : children.remove(line.identifier());
+        if (below != null) {
+            for (InvoiceLine child : below) {
+                nestedLine(element.add("cac:SubInvoiceLine"), child, children, currency, written);
+            }
+        }
     }
 
     private static void notes(XmlElement root, List<InvoiceNote> notes) {

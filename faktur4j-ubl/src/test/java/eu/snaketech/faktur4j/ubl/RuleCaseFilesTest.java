@@ -3,6 +3,7 @@ package eu.snaketech.faktur4j.ubl;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import eu.snaketech.faktur4j.core.model.Profile;
+import eu.snaketech.faktur4j.core.model.Syntax;
 import eu.snaketech.faktur4j.core.samples.OfficialExpectations;
 import eu.snaketech.faktur4j.core.samples.RuleCase;
 import eu.snaketech.faktur4j.core.samples.RuleCases;
@@ -28,7 +29,8 @@ class RuleCaseFilesTest {
         int written = 0;
         StringBuilder expected = new StringBuilder();
         for (RuleCase rule : RuleCases.all()) {
-            if (rule.profile() != Profile.EN16931 && rule.profile() != Profile.XRECHNUNG) {
+            if (rule.profile() != Profile.EN16931 && rule.profile() != Profile.XRECHNUNG
+                    || rule.syntax() == Syntax.CII) {
                 continue;
             }
             Files.write(directory.resolve(rule.name() + ".pass.ubl.xml"),

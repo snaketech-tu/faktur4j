@@ -34,6 +34,7 @@ import eu.snaketech.faktur4j.core.model.ProcessControl;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
 import eu.snaketech.faktur4j.core.model.Specification;
+import eu.snaketech.faktur4j.core.model.ThirdPartyPayment;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.model.VatPointDateCode;
@@ -44,7 +45,9 @@ import eu.snaketech.faktur4j.core.types.Quantity;
 import eu.snaketech.faktur4j.core.types.UnitPrice;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -502,6 +505,30 @@ public final class SampleInvoices {
                 .addLine(line("2", "3", "10.00", "H87", VatCategory.STANDARD_RATE, "7"))
                 .addLogisticsServiceCharge(LogisticsServiceCharge.of("Fracht", Amount.of("12.50"),
                         VatCategory.STANDARD_RATE, Percentage.of("7"))));
+    }
+
+    /**
+     * An XRechnung extension invoice (UBL only): line 2 is broken down into the sub invoice lines 2.1
+     * and 2.2, and 2.2 again into 2.2.1, and a health insurer pays 50.00 of it (BG-DEX-09). Only the
+     * top-level lines count, so BT-106 is 485.00 + 43.21 + 0.00 and the amount due is raised by the
+     * third party payment.
+     *
+     * @return the calculated invoice
+     */
+    public static Invoice xrechnungExtension() {
+        Invoice rich = mixedRates();
+        List<InvoiceLine> lines = new ArrayList<>(rich.lines());
+        lines.add(2, line("2.1", "2", "12.345", "KGM", VatCategory.STANDARD_RATE, "7").toBuilder()
+                .parentIdentifier("2").build());
+        lines.add(3, line("2.2", "1.5", "12.345", "KGM", VatCategory.STANDARD_RATE, "7").toBuilder()
+                .parentIdentifier("2").build());
+        lines.add(4, line("2.2.1", "1.5", "12.345", "KGM", VatCategory.STANDARD_RATE, "7").toBuilder()
+                .parentIdentifier("2.2").build());
+        return calculated(rich.toBuilder()
+                .processControl(ProcessControl.of(Specification.XRECHNUNG_3_0_EXTENSION,
+                        Specification.PEPPOL_BILLING_PROCESS))
+                .lines(lines)
+                .addThirdPartyPayment(ThirdPartyPayment.of("GKV", Amount.of("50.00"), "Anteil der Krankenkasse")));
     }
 
     /** The header of a valid XRechnung without lines: a German seller and buyer, SEPA credit transfer. */

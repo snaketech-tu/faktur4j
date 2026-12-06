@@ -30,19 +30,22 @@ class ProfileRuleSetsTest {
         URL url = getClass().getResource("/facturx/" + folder + "/FACTUR-X_" + folder + ".sch");
         String schematron = new String(Files.readAllBytes(Paths.get(url.toURI())), StandardCharsets.UTF_8);
         Set<String> rules = new TreeSet<>();
+        Set<String> warnings = new TreeSet<>();
         Matcher assertion = ASSERT.matcher(schematron);
         while (assertion.find()) {
             Matcher id = ID.matcher(assertion.group(1));
-            if (!assertion.group(1).contains("flag=\"warning\"") && id.find()) {
-                String rule = id.group(1);
-                // Decimals are guaranteed by the model types; the CII date rules by the writer.
-                if (rule.startsWith("BR-") && !rule.startsWith("BR-DEC") && !rule.contains("CII-DT")) {
-                    rules.add(rule);
-                }
+            if (!id.find()) {
+                continue;
+            }
+            String rule = id.group(1);
+            // Decimals are guaranteed by the model types; the CII date rules by the writer.
+            if (rule.startsWith("BR-") && !rule.startsWith("BR-DEC") && !rule.contains("CII-DT")) {
+                (assertion.group(1).contains("flag=\"warning\"") ? warnings : rules).add(rule);
             }
         }
 
         assertThat(new TreeSet<>(ProfileRuleSets.official(profile))).containsExactlyElementsOf(rules);
+        assertThat(new TreeSet<>(ProfileRuleSets.warnings(profile))).containsExactlyElementsOf(warnings);
     }
 
     @ParameterizedTest

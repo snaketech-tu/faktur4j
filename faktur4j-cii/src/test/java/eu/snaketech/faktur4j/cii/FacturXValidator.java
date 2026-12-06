@@ -98,7 +98,27 @@ final class FacturXValidator {
         return errors;
     }
 
+    /**
+     * Returns the identifiers of the warnings of the Schematron of the profile that fail, for an
+     * invoice the schema accepts, in order and without repeats.
+     */
+    static synchronized List<String> warnings(byte[] xml, Profile profile) {
+        List<String> ids = new ArrayList<>();
+        for (String warning : schematron(xml, profile, true)) {
+            String id = warning.substring(1, warning.indexOf(']'));
+            if (!ids.contains(id)) {
+                ids.add(id);
+            }
+        }
+        return ids;
+    }
+
     private static List<String> schematronErrors(byte[] xml, Profile profile) {
+        return schematron(xml, profile, false);
+    }
+
+    /** The failed assertions of the Schematron: the warnings, or all others. */
+    private static List<String> schematron(byte[] xml, Profile profile, boolean warnings) {
         try {
             XsltTransformer transformer = schematron(profile).load();
             transformer.setSource(new StreamSource(new ByteArrayInputStream(xml), "invoice.xml"));
@@ -113,7 +133,7 @@ final class FacturXValidator {
             List<String> errors = new ArrayList<>();
             for (int i = 0; i < asserts.getLength(); i++) {
                 Element failed = (Element) asserts.item(i);
-                if (!"warning".equals(failed.getAttribute("flag"))) {
+                if ("warning".equals(failed.getAttribute("flag")) == warnings) {
                     errors.add("[" + failed.getAttribute("id") + "] " + failed.getTextContent().trim()
                             .replaceAll("\\s+", " ") + " at " + failed.getAttribute("location"));
                 }

@@ -8,6 +8,7 @@ import eu.snaketech.faktur4j.core.io.XmlElement;
 import eu.snaketech.faktur4j.core.io.XmlIo;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.Profile;
+import eu.snaketech.faktur4j.core.model.Syntax;
 import eu.snaketech.faktur4j.core.rules.BusinessRules;
 import eu.snaketech.faktur4j.core.rules.Issue;
 import eu.snaketech.faktur4j.core.rules.ValidationResult;
@@ -115,9 +116,28 @@ final class Documents {
      *        {@code null} for the rules that the specification identifier of the invoice names
      */
     static ValidationResult check(Invoice invoice, String rules) {
+        return check(invoice, rules, null);
+    }
+
+    /**
+     * Checks the business rules of an invoice read from a syntax, see
+     * {@link BusinessRules#check(Invoice, Syntax)}.
+     */
+    private static ValidationResult check(Invoice invoice, String rules, Syntax syntax) {
         Profile profile = rulesProfile(rules);
-        return profile == null ? BusinessRules.matching(invoice).check(invoice)
-                : BusinessRules.forProfile(profile).check(invoice);
+        return (profile == null ? BusinessRules.matching(invoice) : BusinessRules.forProfile(profile))
+                .check(invoice, syntax);
+    }
+
+    /** The XML syntax of a document, or {@code null} for JSON. */
+    private static Syntax syntax(byte[] data) {
+        Kind kind = kind(data);
+        if (kind == Kind.JSON) {
+            return null;
+        }
+        byte[] xml = kind == Kind.PDF ? HybridPdfReader.create().extract(data).xml() : data;
+        XmlElement root = XmlIo.parse(new ByteArrayInputStream(xml));
+        return CiiReader.isCii(root) ? Syntax.CII : UblReader.isUbl(root) ? Syntax.UBL : null;
     }
 
     /** Returns the profile whose rules are asked for, {@code null} for auto, or refuses an unknown name. */
@@ -143,7 +163,7 @@ final class Documents {
      */
     static ValidationResult validate(byte[] data, boolean calculate, String rules) {
         if (calculate || kind(data) != Kind.PDF) {
-            return check(prepare(read(data), calculate, false, null), rules);
+            return check(prepare(read(data), calculate, false, null), rules, syntax(data));
         }
         Profile profile = rulesProfile(rules);
         HybridPdfReport report = HybridPdfCheck.create(root -> CiiReader.create().read(root))
@@ -152,7 +172,7 @@ final class Documents {
             return ValidationResult.of(report.issues());
         }
         List<Issue> issues = new ArrayList<>(report.embedding().issues());
-        issues.addAll(BusinessRules.forProfile(profile).check(report.invoice()).issues());
+        issues.addAll(BusinessRules.forProfile(profile).check(report.invoice(), Syntax.CII).issues());
         issues.addAll(report.visibleContent().issues());
         return ValidationResult.of(issues);
     }

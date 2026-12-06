@@ -63,6 +63,35 @@ final class InvoiceRules {
         if (extended) {
             subLines(invoice.lines(), findings);
             notes(invoice.notes(), findings);
+            lineNotesAndAttributes(invoice.lines(), findings);
+        }
+    }
+
+    /**
+     * BR-FXEXT-02 of Factur-X EXTENDED: a line note with a subject code (BT-X-10) has a text
+     * (BT-127) or a coded note (BT-X-9). The warning BR-FXEXT-04: the type code of an item attribute
+     * (BT-X-11) comes from UNTDID 6313 or the Factur-X extension of it.
+     */
+    private static void lineNotesAndAttributes(List<InvoiceLine> lines, Findings findings) {
+        for (int i = 0; i < lines.size(); i++) {
+            InvoiceLine line = lines.get(i);
+            String path = at("BG-25", i);
+            if (!blank(line.noteSubjectCode()) && blank(line.note()) && blank(line.noteContentCode())) {
+                findings.error("BR-FXEXT-02", path + "/BT-127", "A line note with a subject code (BT-X-10) must "
+                        + "have a text (BT-127) or a coded note (BT-X-9).");
+            }
+            if (line.item() == null) {
+                continue;
+            }
+            List<ItemAttribute> attributes = line.item().attributes();
+            for (int j = 0; j < attributes.size(); j++) {
+                String typeCode = attributes.get(j).typeCode();
+                if (typeCode != null && !En16931CodeLists.allows("BR-FXEXT-04", typeCode.trim())) {
+                    findings.warning("BR-FXEXT-04", path + "/BG-31/" + at("BG-32", j) + "/BT-X-11", "The item "
+                            + "attribute type code '" + typeCode + "' should come from UNTDID 6313 or the Factur-X "
+                            + "extension of it, so that the attribute can be processed without agreement.");
+                }
+            }
         }
     }
 

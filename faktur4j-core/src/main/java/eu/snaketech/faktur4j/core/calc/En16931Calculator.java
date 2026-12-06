@@ -9,6 +9,8 @@ import eu.snaketech.faktur4j.core.model.LineSubtype;
 import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.PriceDetails;
 import eu.snaketech.faktur4j.core.model.Profile;
+import eu.snaketech.faktur4j.core.model.SubInvoiceLines;
+import eu.snaketech.faktur4j.core.model.ThirdPartyPayment;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.types.Amount;
@@ -45,7 +47,8 @@ import java.util.Objects;
  *   <li>The document totals (BG-22): BT-106 to BT-110, BT-112 and BT-115 are calculated. BT-107 and
  *       BT-108 are only set if the invoice has document allowances or charges. The paid amount
  *       (BT-113), the rounding amount (BT-114) and the VAT total in accounting currency (BT-111)
- *       are kept, since they cannot be derived.
+ *       are kept, since they cannot be derived. The amounts of the third party payments of the
+ *       XRechnung extension (BG-DEX-09) are added to BT-115 (BR-DEX-09).
  * </ol>
  *
  * <p>Sub-lines and logistics service charges exist only in Factur-X EXTENDED, so they are always
@@ -53,7 +56,9 @@ import java.util.Objects;
  * GROUP or INFORMATION gets its net amount filled in but stays out of the VAT breakdown and the
  * totals. The logistics service charges (BT-X-271 to BT-X-274) count as document level charges:
  * they go into the VAT breakdown and into BT-108 and BT-109. An invoice that uses them must name
- * the profile EXTENDED; the business rules of every other profile report it.
+ * the profile EXTENDED; the business rules of every other profile report it. The sub invoice lines
+ * of the XRechnung extension are counted as UBL counts them: only the top-level lines count, see
+ * {@link SubInvoiceLines}.
  *
  * <p>An invoice whose specification identifier (BT-24) names MINIMUM or BASIC WL has no invoice
  * lines by design, and neither has an invoice without lines that already has totals, as it is
@@ -86,7 +91,8 @@ public final class En16931Calculator implements InvoiceCalculator {
             DocumentTotals given = invoice.totals();
             DocumentTotals totals = given == null || given.sumOfLineNetAmounts() == null ? given
                     : totals(given, given.sumOfLineNetAmounts(), allowances, charges,
-                            invoice.logisticsServiceCharges(), taxSum(invoice.vatBreakdowns(), given.totalVat()));
+                            invoice.logisticsServiceCharges(), taxSum(invoice.vatBreakdowns(), given.totalVat()),
+                            thirdPartySum(invoice));
             return invoice.toBuilder().allowances(allowances).charges(charges).totals(totals).build();
         }
         List<InvoiceLine> lines = new ArrayList<>(invoice.lines().size());
@@ -96,16 +102,17 @@ public final class En16931Calculator implements InvoiceCalculator {
         List<DocumentAllowanceCharge> allowances = completeDocumentLevel(invoice.allowances());
         List<DocumentAllowanceCharge> charges = completeDocumentLevel(invoice.charges());
         List<LogisticsServiceCharge> logistics = invoice.logisticsServiceCharges();
-        List<VatBreakdown> breakdowns = vatBreakdowns(lines, allowances, charges, logistics,
+        boolean subInvoiceLines = SubInvoiceLines.used(invoice);
+        List<VatBreakdown> breakdowns = vatBreakdowns(lines, subInvoiceLines, allowances, charges, logistics,
                 invoice.vatBreakdowns());
         Amount lineSum = Amount.ZERO;
         for (InvoiceLine line : lines) {
-            if (LineSubtype.counts(line)) {
+            if (counts(line, subInvoiceLines)) {
                 lineSum = lineSum.plus(orZero(line.netAmount()));
             }
         }
         DocumentTotals totals = totals(invoice.totals(), lineSum, allowances, charges, logistics,
-                taxSum(breakdowns, Amount.ZERO));
+                taxSum(breakdowns, Amount.ZERO), thirdPartySum(invoice));
         return invoice.toBuilder()
                 .lines(lines)
                 .allowances(allowances)
@@ -178,12 +185,12 @@ public final class En16931Calculator implements InvoiceCalculator {
         return base.percentage(percentage);
     }
 
-    private static List<VatBreakdown> vatBreakdowns(List<InvoiceLine> lines,
+    private static List<VatBreakdown> vatBreakdowns(List<InvoiceLine> lines, boolean subInvoiceLines,
             List<DocumentAllowanceCharge> allowances, List<DocumentAllowanceCharge> charges,
             List<LogisticsServiceCharge> logistics, List<VatBreakdown> given) {
         Map<VatKey, Amount> taxable = new LinkedHashMap<>();
         for (InvoiceLine line : lines) {
-            if (LineSubtype.counts(line) && line.vat() != null) {
+            if (counts(line, subInvoiceLines) && line.vat() != null) {
                 add(taxable, new VatKey(line.vat().category(), line.vat().rate()), line.netAmount());
             }
         }
@@ -304,7 +311,7 @@ public final class En16931Calculator implements InvoiceCalculator {
 
     private static DocumentTotals totals(DocumentTotals given, Amount lineSum,
             List<DocumentAllowanceCharge> allowances, List<DocumentAllowanceCharge> charges,
-            List<LogisticsServiceCharge> logistics, Amount vat) {
+            List<LogisticsServiceCharge> logistics, Amount vat, Amount thirdParty) {
         Amount allowanceSum = allowances.isEmpty() ? null : sum(allowances);
         Amount chargeSum = charges.isEmpty() && logistics.isEmpty() ? null : sum(charges);
         for (LogisticsServiceCharge charge : logistics) {
@@ -322,8 +329,22 @@ public final class En16931Calculator implements InvoiceCalculator {
                 .totalWithoutVat(withoutVat)
                 .totalVat(vat)
                 .totalWithVat(withVat)
-                .amountDueForPayment(withVat.minus(orZero(paid)).plus(orZero(rounding)))
+                .amountDueForPayment(withVat.minus(orZero(paid)).plus(orZero(rounding)).plus(thirdParty))
                 .build();
+    }
+
+    /** Whether a line counts: see {@link SubInvoiceLines#counts}, with {@link SubInvoiceLines#used} given. */
+    private static boolean counts(InvoiceLine line, boolean subInvoiceLines) {
+        return subInvoiceLines ? line.parentIdentifier() == null : LineSubtype.counts(line);
+    }
+
+    /** The third party payments of the XRechnung extension raise the amount due (BR-DEX-09). */
+    private static Amount thirdPartySum(Invoice invoice) {
+        Amount sum = Amount.ZERO;
+        for (ThirdPartyPayment payment : invoice.thirdPartyPayments()) {
+            sum = sum.plus(orZero(payment.amount()));
+        }
+        return sum;
     }
 
     private static Amount sum(List<DocumentAllowanceCharge> entries) {

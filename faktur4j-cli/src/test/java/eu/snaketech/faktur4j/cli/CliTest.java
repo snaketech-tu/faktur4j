@@ -385,7 +385,7 @@ class CliTest {
     @Test
     void schemaVersionAndHelpPrint() throws IOException {
         assertThat(run("schema")).isEqualTo(Cli.OK);
-        assertThat(((Map<?, ?>) Json.parse(output())).get("$id")).isEqualTo("urn:faktur4j:schema:invoice:1.1");
+        assertThat(((Map<?, ?>) Json.parse(output())).get("$id")).isEqualTo("urn:faktur4j:schema:invoice:1.2");
 
         assertThat(run("version")).isEqualTo(Cli.OK);
         assertThat(output()).startsWith("faktur4j ");

@@ -35,6 +35,8 @@ import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
 import eu.snaketech.faktur4j.core.model.Specification;
+import eu.snaketech.faktur4j.core.model.Syntax;
+import eu.snaketech.faktur4j.core.model.ThirdPartyPayment;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.model.VatPointDateCode;
@@ -99,6 +101,8 @@ public final class RuleCases {
         extended();
         xrechnung();
         peppol();
+        xrechnungExtension();
+        cleanVehicles();
         Invoice subLine = line(rich(), 0, l -> l.subtype(LineSubtype.DETAIL));
         error("PROFILE-01", Profile.EN16931, "a line subtype, which only EXTENDED has", rich(), subLine);
         warning("PROFILE-01", Profile.XRECHNUNG, "a line subtype, which only EXTENDED has", rich(), subLine);
@@ -522,6 +526,17 @@ public final class RuleCases {
                 with(valid, b -> b.paymentDueDate(null).paymentTerms(null)));
         ext("BR-FXEXT-01", "a note with a subject code and no text", valid,
                 with(valid, b -> b.notes(Collections.singletonList(InvoiceNote.of(" ", "AAI")))));
+        Invoice codedNote = line(valid, 0, l -> l.noteSubjectCode("AAI"));
+        ext("BR-FXEXT-02", "a line note subject code without note text or coded note", codedNote,
+                line(codedNote, 0, l -> l.note(null)));
+        Invoice onlyCode = line(codedNote, 0, l -> l.note(null).noteContentCode("FREI-HAUS"));
+        ext("BR-FXEXT-02", "coded", "a line note subject code with only a coded note, which then goes",
+                onlyCode, line(onlyCode, 0, l -> l.noteContentCode(null)));
+        Invoice typed = item(valid, 0, i -> i.attributes(Collections.singletonList(
+                ItemAttribute.of("Material", "Stoff").withTypeCode("MATERIAL"))));
+        warning("BR-FXEXT-04", Profile.EXTENDED, "an item attribute with the type code XYZ", typed,
+                item(valid, 0, i -> i.attributes(Collections.singletonList(
+                        ItemAttribute.of("Material", "Stoff").withTypeCode("XYZ")))));
         Invoice subLines = SampleInvoices.extendedSubLines();
         int detail = lineIndex(subLines, "1.1");
         ext("BR-FXEXT-06", "a line with a parent line but no subtype", subLines,
@@ -547,7 +562,60 @@ public final class RuleCases {
                 ext("BR-FXEXT-S-09b", "a tax amount 5.00 too high", valid2,
                         breakdown(valid2, index, v -> v.taxAmount(plus(breakdown.taxAmount(), "5.00"))));
             }
+            exemptionReasons(category, name);
         }
+    }
+
+    /**
+     * The warnings 08ini and 08rev of EXTENDED: the taxable amount compared with the entries of the
+     * same rate, and with those that also have the exemption reason of the breakdown.
+     */
+    private void exemptionReasons(Category category, String name) {
+        Invoice valid = withEntryReasons(category(category, Profile.EXTENDED), category);
+        int index = breakdownIndex(valid, category.vat);
+        Invoice otherReason = line(valid, 0, l -> l.vat(l.build().vat().withExemption("Other reason", null)));
+        warning("BR-FXEXT-" + name + "-08rev", Profile.EXTENDED,
+                "the line has another exemption reason than the breakdown", valid, otherReason);
+        // The breakdown counts only the entries with its reason, so the line is left out of it.
+        Amount withoutLine = valid.vatBreakdowns().get(index).taxableAmount()
+                .minus(valid.lines().get(0).netAmount());
+        warning("BR-FXEXT-" + name + "-08ini", Profile.EXTENDED,
+                "the line has another exemption reason and the breakdown leaves it out", valid,
+                restated(otherReason, index, withoutLine));
+    }
+
+    /** Gives the line, the allowance and the charge of the category the exemption reason of its breakdown. */
+    private static Invoice withEntryReasons(Invoice invoice, Category category) {
+        if (!category.exempt) {
+            return invoice;
+        }
+        VatBreakdown breakdown = invoice.vatBreakdowns().get(breakdownIndex(invoice, category.vat));
+        String reason = breakdown.exemptionReason();
+        String code = breakdown.exemptionReasonCode();
+        Invoice lines = line(invoice, 0, l -> l.vat(l.build().vat().withExemption(reason, code)));
+        Invoice allowances = allowance(lines, 0, a -> a.vatExemptionReason(reason).vatExemptionReasonCode(code));
+        return charge(allowances, 0, c -> c.vatExemptionReason(reason).vatExemptionReasonCode(code));
+    }
+
+    /**
+     * Gives a breakdown another taxable amount, with the tax amount and the totals that follow from
+     * it, as if the invoice had been calculated so.
+     */
+    private static Invoice restated(Invoice invoice, int index, Amount taxableAmount) {
+        VatBreakdown breakdown = invoice.vatBreakdowns().get(index);
+        Amount tax = breakdown.rate() == null ? Amount.ZERO : Amount.rounded(taxableAmount.toBigDecimal()
+                .multiply(breakdown.rate().toBigDecimal()).movePointLeft(2));
+        Invoice changed = breakdown(invoice, index, v -> v.taxableAmount(taxableAmount).taxAmount(tax));
+        Amount totalVat = Amount.ZERO;
+        for (VatBreakdown each : changed.vatBreakdowns()) {
+            totalVat = totalVat.plus(each.taxAmount());
+        }
+        DocumentTotals totals = changed.totals();
+        Amount totalWithVat = totals.totalWithoutVat().plus(totalVat);
+        Amount due = totalWithVat.minus(totals.paidAmount() == null ? Amount.ZERO : totals.paidAmount())
+                .plus(totals.roundingAmount() == null ? Amount.ZERO : totals.roundingAmount());
+        Amount vat = totalVat;
+        return totals(changed, t -> t.totalVat(vat).totalWithVat(totalWithVat).amountDueForPayment(due));
     }
 
     /** A group line 1 with a group sub-line 1.1 (which has a detail line 1.1.1) and a detail line 1.2. */
@@ -688,6 +756,91 @@ public final class RuleCases {
                 document(rich, 1, d -> d.externalLocation("seller.example/docs/da-23.pdf")));
     }
 
+    // ---------------------------------------------------------------- XRechnung extension: BR-DEX
+
+    private void xrechnungExtension() {
+        Invoice extension = extension();
+        // BR-DEX-01 replaces BR-CL-24 and also allows XML attachments.
+        Invoice xml = document(extension, 0, d -> d.attachment(Attachment.of(
+                "<Stunden/>".getBytes(StandardCharsets.UTF_8), MimeCode.of("application/xml"), "stunden.xml")));
+        xr("BR-DEX-01", "an attachment of type application/zip", xml, document(extension, 0, d -> d.attachment(
+                Attachment.of(new byte[] {80, 75, 5, 6}, MimeCode.of("application/zip"), "stunden.zip"))));
+        // BR-DEX-04 to 08 replace BR-CL-10, 11, 21, 25 and 26 and also allow the DiGA codes XR01 to XR03.
+        Invoice buyerXr = buyer(extension, b -> b.identifier(Identifier.of("B-46", "XR01")));
+        xr("BR-DEX-04", "a buyer identifier with the scheme Q999", buyerXr,
+                buyer(extension, b -> b.identifier(Identifier.of("B-46", "Q999"))));
+        xr("BR-DEX-04", "sepa", "a buyer identifier with the scheme SEPA, which only the seller and payee may use",
+                buyerXr, buyer(extension, b -> b.identifier(Identifier.of("DE98ZZZ09999999999", "SEPA"))));
+        xr("BR-DEX-05", "a seller legal registration identifier with the scheme Q999",
+                seller(extension, s -> s.legalRegistrationIdentifier(Identifier.of("HRB 12345", "XR02"))),
+                seller(extension, s -> s.legalRegistrationIdentifier(Identifier.of("HRB 12345", "Q999"))));
+        xr("BR-DEX-06", "an item standard identifier with the scheme Q999",
+                item(extension, 0, i -> i.standardIdentifier(Identifier.of("4012345678901", "XR03"))),
+                item(extension, 0, i -> i.standardIdentifier(Identifier.of("4012345678901", "Q999"))));
+        xr("BR-DEX-07", "a buyer electronic address with the scheme Q999",
+                buyer(extension, b -> b.electronicAddress(ElectronicAddress.of("diga-4711", "XR01"))),
+                buyer(extension, b -> b.electronicAddress(ElectronicAddress.of("diga-4711", "Q999"))));
+        xr("BR-DEX-08", "a deliver to location identifier with the scheme Q999",
+                delivery(extension, d -> d.deliverToLocationIdentifier(Identifier.of("IK-123456789", "XR02"))),
+                delivery(extension, d -> d.deliverToLocationIdentifier(Identifier.of("IK-123456789", "Q999"))));
+        // Sub invoice lines exist in UBL only; CII warns about parent lines (BR-DEX-15).
+        Invoice sub = subInvoiceLines();
+        cases.add(new RuleCase("BR-DEX-02", "", Syntax.UBL, Profile.XRECHNUNG, Severity.WARNING,
+                "a sub invoice line whose net amount makes the sum differ from its parent line", sub,
+                line(sub, 3, l -> l.price(PriceDetails.builder().netPrice(UnitPrice.of("20.00")).build())
+                        .netAmount(Amount.of("30.00")))));
+        cases.add(new RuleCase("BR-DEX-03", "", Syntax.UBL, Profile.XRECHNUNG, Severity.ERROR,
+                "a sub invoice line without a VAT category", sub, recalculated(line(sub, 2, l -> l.vat(null)))));
+        // The code lists also apply to the sub invoice lines, the CEN rules on lines do not.
+        cases.add(new RuleCase("BR-CL-15", "sub_invoice_line", Syntax.UBL, Profile.XRECHNUNG, Severity.ERROR,
+                "a sub invoice line whose item comes from the country XX", sub,
+                item(sub, 3, i -> i.originCountry("XX"))));
+        cases.add(new RuleCase("BR-DEX-15", "", Syntax.CII, Profile.XRECHNUNG, Severity.WARNING,
+                "a line with a parent line identifier, which CII cannot express as a sub invoice line", extension,
+                recalculated(line(extension, 2, l -> l.parentIdentifier("2")))));
+        // Third party payments exist in UBL only and raise the amount due.
+        Invoice paid = thirdPartyPayment();
+        ubl("BR-DEX-09", "an amount due that leaves out the third party payment", paid,
+                totals(paid, t -> t.amountDueForPayment(extension.totals().amountDueForPayment())));
+        ubl("BR-DEX-10", "a third party payment without a type", paid,
+                thirdParty(paid, ThirdPartyPayment.of(null, Amount.of("50.00"), "Anteil der Krankenkasse")));
+        ubl("BR-DEX-11", "a third party payment without an amount", paid,
+                recalculated(thirdParty(paid, ThirdPartyPayment.of("GKV", null, "Anteil der Krankenkasse"))));
+        ubl("BR-DEX-12", "a third party payment without a description", paid,
+                thirdParty(paid, ThirdPartyPayment.of("GKV", Amount.of("50.00"), null)));
+    }
+
+    /** A case of a rule of the XRechnung extension that exists in UBL only. */
+    private void ubl(String rule, String change, Invoice passing, Invoice violating) {
+        cases.add(new RuleCase(rule, "", Syntax.UBL, Profile.XRECHNUNG, Severity.ERROR, change, passing, violating));
+    }
+
+    private static Invoice thirdParty(Invoice invoice, ThirdPartyPayment payment) {
+        return with(invoice, b -> b.thirdPartyPayments(Collections.singletonList(payment)));
+    }
+
+    // ---------------------------------------------------------------- XRechnung for clean vehicles: BR-DE-CVD
+
+    private void cleanVehicles() {
+        Invoice cvd = cleanVehicle();
+        xr("BR-DE-CVD-01", "no contract reference", cvd, with(cvd, b -> b.contractReference(null)));
+        xr("BR-DE-CVD-02", "no tender or lot reference", cvd, with(cvd, b -> b.tenderOrLotReference(null)));
+        xr("BR-DE-CVD-03", "no item with a CVD classification and an attribute 'cva'", cvd,
+                item(cvd, 0, i -> i.classifications(Collections.singletonList(ItemClassification.of("39111500", "TST",
+                        "19.05"))).attributes(Collections.singletonList(ItemAttribute.of("Farbe", "Schwarz")))));
+        xr("BR-DE-CVD-04", "the vehicle category L3", cvd, item(cvd, 0, i -> i.classifications(
+                Collections.singletonList(ItemClassification.of("L3", "CVD")))));
+        xr("BR-DE-CVD-05", "the attribute 'cva' with the value 'electric'", cvd, item(cvd, 0, i -> i.attributes(
+                Collections.singletonList(ItemAttribute.of("cva", "electric")))));
+        xr("BR-DE-CVD-06-a", "two attributes 'cva' on one item", cvd, item(cvd, 0, i -> i.addAttribute(
+                ItemAttribute.of("cva", "other"))));
+        xr("BR-DE-CVD-06-b", "two CVD classifications on one item", cvd, item(cvd, 0, i -> i.addClassification(
+                ItemClassification.of("N1", "CVD"))));
+        // BR-TMP-CVD-01 replaces BR-CL-13 and also allows the scheme CVD.
+        xr("BR-TMP-CVD-01", "an item classification with the scheme Q99", cvd, item(cvd, 1,
+                i -> i.addClassification(ItemClassification.of("4711", "Q99"))));
+    }
+
     // ---------------------------------------------------------------- invoices
 
     /**
@@ -757,6 +910,51 @@ public final class RuleCases {
 
     // ---------------------------------------------------------------- registering cases
 
+    /** An XRechnung with the specification identifier of the XRechnung extension. */
+    private static Invoice extension() {
+        Invoice rich = rich();
+        return with(rich, b -> b.processControl(ProcessControl.of(Specification.XRECHNUNG_3_0_EXTENSION,
+                Specification.PEPPOL_BILLING_PROCESS)));
+    }
+
+    /**
+     * An XRechnung extension invoice whose second line is broken down into two sub invoice lines
+     * (2.1 and 2.2) that add up to it.
+     */
+    private static Invoice subInvoiceLines() {
+        Invoice extension = extension();
+        List<InvoiceLine> lines = new ArrayList<>(extension.lines());
+        lines.add(2, SampleInvoices.line("2.1", "2", "12.345", "KGM", VatCategory.STANDARD_RATE, "7").toBuilder()
+                .parentIdentifier("2").build());
+        lines.add(3, SampleInvoices.line("2.2", "1.5", "12.345", "KGM", VatCategory.STANDARD_RATE, "7").toBuilder()
+                .parentIdentifier("2").build());
+        return calculated(extension.toBuilder().lines(lines));
+    }
+
+    /** An XRechnung extension invoice of which a health insurer pays 50.00 (BG-DEX-09). */
+    private static Invoice thirdPartyPayment() {
+        return recalculated(thirdParty(extension(), ThirdPartyPayment.of("GKV", Amount.of("50.00"),
+                "Anteil der Krankenkasse")));
+    }
+
+    private static Invoice recalculated(Invoice invoice) {
+        return calculated(invoice.toBuilder());
+    }
+
+    /** An XRechnung for clean vehicles: the first line buys a clean bus of category M3. */
+    private static Invoice cleanVehicle() {
+        Invoice rich = rich();
+        Invoice cvd = with(rich, b -> b.processControl(ProcessControl.of(Specification.XRECHNUNG_3_0_CVD,
+                Specification.PEPPOL_BILLING_PROCESS)));
+        return item(cvd, 0, i -> i.addClassification(ItemClassification.of("M3", "CVD"))
+                .addAttribute(ItemAttribute.of("cva", "clean")));
+    }
+
+    /** A further case of an XRechnung rule, named {@code XRECHNUNG_<rule>_<variant>}. */
+    private void xr(String rule, String variant, String change, Invoice passing, Invoice violating) {
+        cases.add(new RuleCase(rule, variant, Profile.XRECHNUNG, Severity.ERROR, change, passing, violating));
+    }
+
     private void en(String rule, String change, Invoice passing, Invoice violating) {
         error(rule, Profile.EN16931, change, passing, violating);
     }
@@ -768,6 +966,11 @@ public final class RuleCases {
 
     private void ext(String rule, String change, Invoice passing, Invoice violating) {
         error(rule, Profile.EXTENDED, change, passing, violating);
+    }
+
+    /** A further case of an EXTENDED rule, named {@code EXTENDED_<rule>_<variant>}. */
+    private void ext(String rule, String variant, String change, Invoice passing, Invoice violating) {
+        cases.add(new RuleCase(rule, variant, Profile.EXTENDED, Severity.ERROR, change, passing, violating));
     }
 
     private void xr(String rule, String change, Invoice passing, Invoice violating) {

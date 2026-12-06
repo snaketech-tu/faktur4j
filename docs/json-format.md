@@ -9,7 +9,7 @@ The faktur4j JSON invoice format is the EN16931 invoice model as JSON. It is wha
 
 ```json
 {
-  "formatVersion": "1.1",
+  "formatVersion": "1.2",
   "number": "2026-0001",
   "issueDate": "2026-12-04",
   "typeCode": "380",
@@ -56,9 +56,10 @@ The format carries the content of an invoice, not its correctness: an invoice wi
 
 ## Versions
 
-`formatVersion` names the version of the format. This is version `1.1`.
+`formatVersion` names the version of the format. This is version `1.2`.
 
 - 1.1 added the Factur-X EXTENDED terms for sub-lines (`parentIdentifier`, `subtype` on a line) and logistics service charges (`logisticsServiceCharges`).
+- 1.2 added the VAT exemption reasons of the Factur-X EXTENDED profile on a line (`exemptionReason`, `exemptionReasonCode` in `vat`), on a document level allowance or charge and on a logistics service charge (`vatExemptionReason`, `vatExemptionReasonCode`), the coded line note and its subject code (`noteContentCode`, `noteSubjectCode`) and the type code of an item attribute (`typeCode`), and the third party payments of the XRechnung extension (`thirdPartyPayments`, UBL only).
 
 - A new optional property raises the minor version. Documents of version 1.0 stay valid.
 - Any change that an older reader cannot handle raises the major version.

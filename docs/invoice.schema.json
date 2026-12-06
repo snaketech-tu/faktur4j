@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:faktur4j:schema:invoice:1.1",
-  "title": "faktur4j invoice, format version 1.1",
+  "$id": "urn:faktur4j:schema:invoice:1.2",
+  "title": "faktur4j invoice, format version 1.2",
   "type": "object",
   "description": "An EN16931 invoice. Each property stands for the business term (BT) or business group (BG) named in its description. Decimal values may be given as numbers or as strings.",
   "properties": {
@@ -159,6 +159,13 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/LogisticsServiceCharge"
+      }
+    },
+    "thirdPartyPayments": {
+      "description": "BG-DEX-09: Third party payments (XRechnung extension, UBL only)",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ThirdPartyPayment"
       }
     },
     "totals": {
@@ -406,6 +413,14 @@
         "reasonCode": {
           "description": "BT-98, BT-105: Reason code (UNTDID 5189 for allowances, UNTDID 7161 for charges)",
           "type": "string"
+        },
+        "vatExemptionReason": {
+          "description": "BT-173, BT-175: VAT exemption reason text (Factur-X EXTENDED only)",
+          "type": "string"
+        },
+        "vatExemptionReasonCode": {
+          "description": "BT-174, BT-176: VAT exemption reason code (VATEX, Factur-X EXTENDED only)",
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -558,6 +573,14 @@
           "description": "BT-127: Invoice line note",
           "type": "string"
         },
+        "noteContentCode": {
+          "description": "BT-X-9: Coded invoice line note (Factur-X EXTENDED only)",
+          "type": "string"
+        },
+        "noteSubjectCode": {
+          "description": "BT-X-10: Invoice line note subject code (UNTDID 4451, Factur-X EXTENDED only)",
+          "type": "string"
+        },
         "objectIdentifier": {
           "description": "BT-128: Invoice line object identifier",
           "$ref": "#/$defs/Identifier"
@@ -651,6 +674,10 @@
         },
         "value": {
           "description": "BT-161: Item attribute value",
+          "type": "string"
+        },
+        "typeCode": {
+          "description": "BT-X-11: Item attribute type code (UNTDID 6313 and the Factur-X extension of it, Factur-X EXTENDED only)",
           "type": "string"
         }
       },
@@ -780,6 +807,14 @@
             "string"
           ],
           "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "exemptionReason": {
+          "description": "BT-X-96: VAT exemption reason text (Factur-X EXTENDED only)",
+          "type": "string"
+        },
+        "exemptionReasonCode": {
+          "description": "BT-X-97: VAT exemption reason code (VATEX, Factur-X EXTENDED only)",
+          "type": "string"
         }
       },
       "required": [
@@ -814,6 +849,14 @@
             "string"
           ],
           "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "vatExemptionReason": {
+          "description": "BT-X-591: VAT exemption reason text",
+          "type": "string"
+        },
+        "vatExemptionReasonCode": {
+          "description": "BT-X-592: VAT exemption reason code (VATEX)",
+          "type": "string"
         }
       },
       "required": [
@@ -1093,6 +1136,34 @@
           "$ref": "#/$defs/PostalAddress"
         }
       },
+      "additionalProperties": false
+    },
+    "ThirdPartyPayment": {
+      "type": "object",
+      "description": "BG-DEX-09: Third party payment (XRechnung extension, UBL only); its amount is added to the amount due for payment",
+      "properties": {
+        "type": {
+          "description": "BT-DEX-001: Third party payment type",
+          "type": "string"
+        },
+        "amount": {
+          "description": "BT-DEX-002: Third party payment amount",
+          "type": [
+            "number",
+            "string"
+          ],
+          "pattern": "^-?[0-9]+([.][0-9]+)?$"
+        },
+        "description": {
+          "description": "BT-DEX-003: Third party payment description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "amount",
+        "description"
+      ],
       "additionalProperties": false
     },
     "VatBreakdown": {

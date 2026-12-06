@@ -4,6 +4,7 @@ import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import eu.snaketech.faktur4j.core.io.XmlElement;
 import eu.snaketech.faktur4j.core.io.XmlIo;
 import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.core.model.Syntax;
 import eu.snaketech.faktur4j.core.rules.BusinessRules;
 import eu.snaketech.faktur4j.core.rules.Issue;
 import eu.snaketech.faktur4j.core.rules.Severity;
@@ -167,8 +168,16 @@ public final class HybridPdfCheck {
             return new HybridPdfReport(file.name(), profile, null, ValidationResult.of(structure), null, null);
         }
         return new HybridPdfReport(file.name(), profile, invoice, ValidationResult.of(structure),
-                BusinessRules.matching(invoice).check(invoice),
+                BusinessRules.matching(invoice).check(invoice, syntax(root)),
                 VisibleContentCheck.create().check(invoice, facts.visibleText()));
+    }
+
+    /** The syntax of the embedded XML, told by its root element: Factur-X and ZUGFeRD embed CII. */
+    private static Syntax syntax(XmlElement root) {
+        if ("CrossIndustryInvoice".equals(root.localName())) {
+            return Syntax.CII;
+        }
+        return "Invoice".equals(root.localName()) || "CreditNote".equals(root.localName()) ? Syntax.UBL : null;
     }
 
     private static HybridPdfFacts.EmbeddedFile invoiceFile(List<HybridPdfFacts.EmbeddedFile> files) {

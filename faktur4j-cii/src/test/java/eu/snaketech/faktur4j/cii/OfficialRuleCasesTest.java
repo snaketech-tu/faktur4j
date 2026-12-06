@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.Profile;
+import eu.snaketech.faktur4j.core.rules.Severity;
 import eu.snaketech.faktur4j.core.samples.OfficialExpectations;
 import eu.snaketech.faktur4j.core.samples.RuleCase;
 import eu.snaketech.faktur4j.core.samples.RuleCases;
@@ -42,6 +43,23 @@ class OfficialRuleCasesTest {
         assertThat(outcome(rule.passing(), rule.profile())).as("passing invoice " + (passing == null ? "" : passing))
                 .isEqualTo(passing == null ? "accepted" : passing.substring(0, passing.indexOf(':')));
 
+        if (rule.severity() == Severity.WARNING && passing == null) {
+            // A warning of the Schematron: the passing invoice does not get it, the violating one
+            // is accepted with it.
+            String official = OfficialExpectations.officialName(rule.ruleId());
+            assertThat(warnings(rule.passing(), rule.profile())).as("warnings of the passing invoice")
+                    .doesNotContain(official);
+            String expected = OfficialExpectations.facturX(rule.name());
+            String outcome = outcome(rule.violating(), rule.profile());
+            if (expected != null) {
+                assertThat(outcome).as(expected).isEqualTo(expected.substring(0, expected.indexOf(':')));
+                return;
+            }
+            assertThat(outcome).as("the violating invoice has no error").isEqualTo("accepted");
+            assertThat(warnings(rule.violating(), rule.profile())).as("warnings of the violating invoice")
+                    .contains(official);
+            return;
+        }
         String outcome = outcome(rule.violating(), rule.profile());
         String expected = OfficialExpectations.facturX(rule.name());
         if (expected != null) {
@@ -62,6 +80,11 @@ class OfficialRuleCasesTest {
         for (Map.Entry<String, String> expectation : OfficialExpectations.facturX().entrySet()) {
             assertThat(names).as(expectation.getValue()).contains(expectation.getKey().replaceFirst("\\.pass$", ""));
         }
+    }
+
+    /** The warnings of the official Schematron for an invoice. */
+    private static List<String> warnings(Invoice invoice, Profile profile) {
+        return FacturXValidator.warnings(CiiWriter.create().profile(profile).toBytes(invoice), profile);
     }
 
     /**

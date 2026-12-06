@@ -19,6 +19,12 @@ public final class Specification {
             XRECHNUNG_3_0 + "#conformant#urn:xeinkauf.de:kosit:extension:xrechnung_3.0";
 
     /**
+     * XRechnung 3.0 for clean vehicles (CVD 0.9): an invoice that reports the purchase of road
+     * vehicles under the Clean Vehicles Directive (EU) 2019/1161.
+     */
+    public static final String XRECHNUNG_3_0_CVD = XRECHNUNG_3_0 + "#compliant#urn:xeinkauf.de:kosit:xrechnung:cvd_0.9";
+
+    /**
      * The MINIMUM profile of Factur-X and ZUGFeRD. Its invoices are not complete invoices in the
      * sense of EN16931: they carry the data for booking only, and the PDF is the invoice.
      */
@@ -50,7 +56,7 @@ public final class Specification {
      * Tells whether a specification identifier names a version of XRechnung.
      *
      * @param specificationIdentifier the specification identifier, or {@code null}
-     * @return {@code true} for XRechnung with or without its extension
+     * @return {@code true} for XRechnung, also with its extension or for clean vehicles
      */
     public static boolean isXRechnung(String specificationIdentifier) {
         return specificationIdentifier != null

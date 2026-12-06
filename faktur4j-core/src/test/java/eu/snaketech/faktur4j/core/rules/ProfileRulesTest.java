@@ -322,7 +322,11 @@ class ProfileRulesTest {
                 .addVatBreakdown(VatBreakdown.builder().category(VatCategory.EXEMPT).exemptionReason("Exempt").build()));
         List<VatBreakdown> withReason = new ArrayList<>();
         withReason.add(invoice.vatBreakdowns().get(0).toBuilder().exemptionReason("Exempt").build());
-        Invoice valid = invoice.toBuilder().vatBreakdowns(withReason).build();
+        // The line repeats the exemption reason of the breakdown, or the warning BR-FXEXT-E-08rev fires.
+        List<InvoiceLine> lineWithReason = new ArrayList<>();
+        lineWithReason.add(invoice.lines().get(0).toBuilder()
+                .vat(invoice.lines().get(0).vat().withExemption("Exempt", null)).build());
+        Invoice valid = invoice.toBuilder().vatBreakdowns(withReason).lines(lineWithReason).build();
         List<VatBreakdown> noRate = new ArrayList<>();
         noRate.add(withReason.get(0).toBuilder().rate(null).build());
         List<InvoiceLine> lineWithoutRate = new ArrayList<>();
@@ -332,6 +336,8 @@ class ProfileRulesTest {
         assertThat(ruleIds(EXTENDED, valid)).isEmpty();
         assertThat(ruleIds(EXTENDED, valid.toBuilder().vatBreakdowns(noRate).build())).contains("BR-FXEXT-E-08b");
         assertThat(ruleIds(EXTENDED, valid.toBuilder().lines(lineWithoutRate).build())).contains("BR-FXEXT-E-08b");
+        assertThat(ruleIds(EXTENDED, valid.toBuilder().lines(invoice.lines()).build()))
+                .containsExactly("BR-FXEXT-E-08rev");
     }
 
     @Test
