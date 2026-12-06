@@ -4,6 +4,10 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- The browser checker of `main` is published on GitHub Pages at <https://faktur4j.snaketech.eu/>.
+
 ## [1.1.0] - 2026-12-05
 
 ### Added

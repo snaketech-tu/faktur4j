@@ -26,6 +26,12 @@ Two things are only checked by the command line tool and the library:
 
 ## Run it
 
+### Online
+
+The page of the current `main` is published at <https://faktur4j.snaketech.eu/> by the workflow `pages.yml` (GitHub Pages). GitHub only serves the files; the check runs in your browser like on your own server, and the invoice is not uploaded.
+
+### On your own server
+
 The page is a folder of static files. Each [release](https://github.com/snaketech-tu/faktur4j/releases) has it as `faktur4j-checker-<version>.zip`; CI builds it as the artifact `browser-checker`.
 
 Any static web server can serve it, on your own computer or on an intranet server. It has to come from a server (also `localhost`), because browsers do not run its modules from a `file://` address. For example:

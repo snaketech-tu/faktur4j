@@ -1,0 +1,57 @@
+name: Browser checker on GitHub Pages
+
+# Publishes the browser checker (faktur4j-web) as the GitHub Pages site of this repository, each
+# time main changes. The page runs entirely in the visitor's browser: GitHub only serves the files,
+# and the invoices that are checked never leave the browser.
+#
+# Needs, once, in Settings > Pages: Source "GitHub Actions", and the custom domain if one is used.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a newer push waits instead of cancelling a deployment under way.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the page
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # The open-source cache. The default provider is proprietary and has its own terms of use.
+          cache-provider: basic
+      # The same checks as in CI, so that a page that gives wrong verdicts is never published.
+      - name: Build and try the browser checker
+        run: scripts/browser-checker-smoke-test.sh
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: faktur4j-web/build/site/
+
+  deploy:
+    name: Publish the page
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
