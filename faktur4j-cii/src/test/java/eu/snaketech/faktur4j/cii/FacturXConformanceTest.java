@@ -10,14 +10,26 @@ import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.PrecedingInvoiceReference;
 import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.rules.BusinessRules;
+import eu.snaketech.faktur4j.core.samples.RuleCase;
+import eu.snaketech.faktur4j.core.samples.RuleCases;
 import eu.snaketech.faktur4j.core.samples.SampleInvoices;
 import eu.snaketech.faktur4j.core.types.Amount;
+import java.io.ByteArrayInputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.xpath.XPath;
+import javax.xml.xpath.XPathConstants;
+import javax.xml.xpath.XPathFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 
 /**
  * Writes every valid sample invoice in each Factur-X profile and checks the XML with the official
@@ -131,5 +143,41 @@ class FacturXConformanceTest {
         assertThat(xml).doesNotContain("SpecifiedLegalOrganization").contains("ApplicableHeaderTradeDelivery");
         assertThat(FacturXValidator.errors(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8), Profile.MINIMUM))
                 .isEmpty();
+    }
+
+    /**
+     * BR-FXEXT-03: outside the seller, EXTENDED allows only VAT registrations (schemeID VA). The
+     * parties it names besides the buyer, the tax representative and the payee are not part of the
+     * model, and the writer gives every other party only its VAT identifier, so no invoice can break
+     * the rule. This checks every invoice of the rule cases and every sample.
+     */
+    @Test
+    void outsideTheSellerOnlyVatRegistrationsAreWritten() throws Exception {
+        List<Invoice> invoices = new ArrayList<>(SampleInvoices.valid().values());
+        invoices.add(SampleInvoices.everything());
+        for (RuleCase rule : RuleCases.all()) {
+            invoices.add(rule.passing());
+            invoices.add(rule.violating());
+        }
+        XPath xpath = XPathFactory.newInstance().newXPath();
+        int registrations = 0;
+        for (Invoice invoice : invoices) {
+            byte[] xml;
+            try {
+                xml = CiiWriter.create().profile(Profile.EXTENDED).toBytes(invoice);
+            } catch (InvoiceFormatException e) {
+                continue;
+            }
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
+            NodeList ids = (NodeList) xpath.evaluate("//*[local-name()='SpecifiedTaxRegistration']"
+                    + "[not(ancestor::*[local-name()='SellerTradeParty'])]/*[local-name()='ID']", document,
+                    XPathConstants.NODESET);
+            for (int i = 0; i < ids.getLength(); i++) {
+                assertThat(((Element) ids.item(i)).getAttribute("schemeID")).isEqualTo("VA");
+                registrations++;
+            }
+        }
+        assertThat(registrations).isPositive();
     }
 }
