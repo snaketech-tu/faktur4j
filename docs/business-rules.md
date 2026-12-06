@@ -7,6 +7,7 @@ Every business rule of the official validation artefacts, and what faktur4j does
 - **One case per rule.** `RuleCases` (core test fixtures) holds, for every rule faktur4j reports, an invoice that keeps the rule and one that breaks it with a single change. `EveryRuleTest` checks that the first has no issue of the rule and no error at all, and that the second reports exactly that rule with its severity. It also fails when a rule in the code has no case, or when a check reports a rule that has none.
 - **Against the official Factur-X Schematron.** `OfficialRuleCasesTest` writes both invoices of every EN16931, BASIC and EXTENDED case as CII and runs the official schema and Schematron of the profile on them: the first must be accepted, the second refused for the same rule.
 - **Against the KoSIT validator.** The tests write both invoices of every EN16931 and XRechnung case as CII and as UBL; the task `kositRuleCases` runs the KoSIT validator with the official XRechnung configuration on them in CI and fails on any disagreement.
+- **Rules of one syntax.** A few rules of the XRechnung extension exist in one syntax only: the sub invoice lines and third party payments in UBL (BR-DEX-02, 03, 09 to 12), the warning on parent lines in CII (BR-DEX-15). Their cases name the syntax, are checked with `BusinessRules.check(invoice, syntax)` and are written in that syntax only.
 - **Code lists.** The code list rules take their codes from `en16931-code-lists.properties`, which is written from the CEN artefacts; the task `checkEn16931CodeLists` fails in CI when the file no longer matches them.
 - Where an official validator does not report the same rule, `OfficialExpectations` says what it does instead and why. The tests fail when such a case starts to behave as the default, so the list stays true. These differences are listed [below](#differences-from-the-official-artefacts).
 
@@ -16,29 +17,20 @@ Run them with `./gradlew test` (and `./gradlew kositRuleCases :faktur4j-cii:chec
 
 | Status | Rules | Meaning |
 |---|---|---|
-| Tested | 282 | Implemented, with a passing and a violating case, checked against the official validators |
-| Model | 26 | The model cannot hold an invoice that breaks the rule |
-| Writer | 13 | A rule on the XML itself; the writers never write what it forbids, and the official validators check every written test invoice |
+| Tested | 323 | Implemented, with a passing and a violating case, checked against the official validators |
+| Model | 27 | The model cannot hold an invoice that breaks the rule |
+| Writer | 15 | A rule on the XML itself; the writers never write what it forbids, and the official validators check every written test invoice |
 | Not checkable | 4 | The rule needs a human; the official artefacts never fail it either |
-| **Not implemented** | 44 | See [the list below](#rules-that-are-not-implemented) |
+| Not implemented | 0 | None left, see [below](#rules-that-are-not-implemented) |
 | Total | 369 | Rules of the official artefacts, without the syntax rules |
 
-Besides these, faktur4j reports **PROFILE-01**, a rule of its own (tested for EN16931 and XRechnung): an invoice uses terms that only EXTENDED has. It is an error for the Factur-X profiles, whose schemas refuse such terms, and a warning for XRechnung.
+Besides these, faktur4j reports **PROFILE-01**, a rule of its own (tested for EN16931 and XRechnung): an invoice uses terms that only EXTENDED has. It is an error for the Factur-X profiles, whose schemas refuse such terms, and a warning for XRechnung. An XRechnung extension invoice may have parent lines: in UBL they are its sub invoice lines, which are not reported, and in CII they get the official warning BR-DEX-15 instead.
 
 The syntax rules (CII-SR, CII-DT, UBL-SR, UBL-CR, UBL-DT, FX-SCH-A) check the XML itself, such as the order of elements or the format of a date. They are not business rules of the model: the writers produce XML that keeps them, and every test invoice the writers produce is checked by the official schema and Schematron, both by the Factur-X tests and by the KoSIT validator in CI.
 
 ## Rules that are not implemented
 
-These rules of the official artefacts are not checked by faktur4j. An invoice that breaks one of them passes `BusinessRules`, but the official validators refuse it (or warn).
-
-| Rules | Severity | Why |
-|---|---|---|
-| BR-DE-CVD-01, BR-DE-CVD-02, BR-DE-CVD-03, BR-DE-CVD-04, BR-DE-CVD-05, BR-DE-CVD-06-a, BR-DE-CVD-06-b, BR-TMP-CVD-01 | error | XRechnung extension for the Clean Vehicles Directive (CVD); faktur4j does not model its terms. Only for invoices that declare the CVD extension. |
-| BR-DEX-01 to BR-DEX-15 (15 rules) | error, warning | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-FXEXT-02 | error | Needs the line note subject code (BT-X-10), which faktur4j does not model. |
-| BR-FXEXT-03 | error | Names EXTENDED parties (line ship-to, sales agent, buyer agent, ...) that faktur4j does not model. |
-| BR-FXEXT-04 | warning | Needs the code of a product characteristic (UNTDED 6313), which faktur4j does not model. |
-| BR-FXEXT-AE-08ini to BR-FXEXT-Z-08rev (18 rules) | warning | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
+None: every rule of the official artefacts is implemented and tested, or kept by the model or the writers.
 
 ## Differences from the official artefacts
 
@@ -65,6 +57,10 @@ Each of these is a test expectation in `OfficialExpectations`, so a change in fa
 
 - **BR-CL-21 and BR-CL-23** for XRechnung: the KoSIT configuration lowers both to warnings, and faktur4j does the same for `Profile.XRECHNUNG`. For EN16931 they stay errors.
 - **BR-DE-21**: KoSIT gives an invoice with the identifier of EN16931 the EN16931 scenario, without the XRechnung rules, so the KoSIT check of this case accepts it.
+- **XRechnung extension and CVD**: in the scenarios of the XRechnung extension the KoSIT configuration lowers BR-CL-10, 11, 21, 24, 25, 26 and BR-CO-16 to information, and in the scenario for clean vehicles BR-CL-13, because BR-DEX-01 and 04 to 09 and BR-TMP-CVD-01 replace them. faktur4j leaves the replaced rules out for those invoices and checks the replacing ones.
+- **Sub invoice lines** (UBL): the CEN rules on lines only see the top-level `cac:InvoiceLine`, while the code lists, BR-54 and the Peppol price rules (R046, R130) also apply to `cac:SubInvoiceLine`. `BusinessRules` checks an extension invoice with sub invoice lines the same way.
+- **BR-DEX-15** (CII): `CiiWriter` refuses parent lines for XRechnung, since CII would count them as lines of their own; the test puts `ram:ParentLineID` into the written file by hand so that the validator sees it.
+- **BR-FXEXT-..-08ini and 08rev**: warnings of EXTENDED that recompute the taxable amount of a breakdown by rate and by rate and exemption reason. faktur4j follows the official Schematron, including its rounding of each sum to cents and its tolerance of 0.01 per amount; the error ..-08b fires when both fail.
 - **BR-01**: the KoSIT validator finds no scenario without a specification identifier, and the Factur-X writer always writes the identifier of its profile.
 
 ### Names
@@ -329,25 +325,25 @@ The rules for the Canary Islands (category L) and for Ceuta and Melilla (categor
 | Rule | Official | Severity | Status | Tested in / why not |
 |---|---|---|---|---|
 | BR-FXEXT-01 | Factur-X EXTENDED | error | Tested | EXTENDED |
-| BR-FXEXT-02 | Factur-X EXTENDED | error | **Not implemented** | Needs the line note subject code (BT-X-10), which faktur4j does not model. |
-| BR-FXEXT-03 | Factur-X EXTENDED | error | **Not implemented** | Names EXTENDED parties (line ship-to, sales agent, buyer agent, ...) that faktur4j does not model. |
-| BR-FXEXT-04 | Factur-X EXTENDED | warning | **Not implemented** (warning) | Needs the code of a product characteristic (UNTDED 6313), which faktur4j does not model. |
+| BR-FXEXT-02 | Factur-X EXTENDED | error | Tested | EXTENDED |
+| BR-FXEXT-03 | Factur-X EXTENDED | error | Writer | Outside the seller CiiWriter writes VAT registrations only (schemeID VA); `FacturXConformanceTest` checks every written EXTENDED test invoice. |
+| BR-FXEXT-04 | Factur-X EXTENDED | warning | Tested | EXTENDED |
 | BR-FXEXT-06 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-08 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-11 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-12 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-AE-01 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-AE-08b | Factur-X EXTENDED | error | Tested | EXTENDED |
-| BR-FXEXT-AE-08ini | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
-| BR-FXEXT-AE-08rev | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
+| BR-FXEXT-AE-08ini | Factur-X EXTENDED | warning | Tested | EXTENDED |
+| BR-FXEXT-AE-08rev | Factur-X EXTENDED | warning | Tested | EXTENDED |
 | BR-FXEXT-AF-01 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-AF-08b | Factur-X EXTENDED | error | Tested | EXTENDED |
-| BR-FXEXT-AF-08ini | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
-| BR-FXEXT-AF-08rev | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
+| BR-FXEXT-AF-08ini | Factur-X EXTENDED | warning | Tested | EXTENDED |
+| BR-FXEXT-AF-08rev | Factur-X EXTENDED | warning | Tested | EXTENDED |
 | BR-FXEXT-AG-01 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-AG-08b | Factur-X EXTENDED | error | Tested | EXTENDED |
-| BR-FXEXT-AG-08ini | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
-| BR-FXEXT-AG-08rev | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
+| BR-FXEXT-AG-08ini | Factur-X EXTENDED | warning | Tested | EXTENDED |
+| BR-FXEXT-AG-08rev | Factur-X EXTENDED | warning | Tested | EXTENDED |
 | BR-FXEXT-BR-22 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-BR-23 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-BR-24 | Factur-X EXTENDED | error | Tested | EXTENDED |
@@ -366,29 +362,29 @@ The rules for the Canary Islands (category L) and for Ceuta and Melilla (categor
 | BR-FXEXT-CO-16 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-E-01 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-E-08b | Factur-X EXTENDED | error | Tested | EXTENDED |
-| BR-FXEXT-E-08ini | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
-| BR-FXEXT-E-08rev | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
+| BR-FXEXT-E-08ini | Factur-X EXTENDED | warning | Tested | EXTENDED |
+| BR-FXEXT-E-08rev | Factur-X EXTENDED | warning | Tested | EXTENDED |
 | BR-FXEXT-G-01 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-G-08b | Factur-X EXTENDED | error | Tested | EXTENDED |
-| BR-FXEXT-G-08ini | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
-| BR-FXEXT-G-08rev | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
+| BR-FXEXT-G-08ini | Factur-X EXTENDED | warning | Tested | EXTENDED |
+| BR-FXEXT-G-08rev | Factur-X EXTENDED | warning | Tested | EXTENDED |
 | BR-FXEXT-IC-01 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-IC-08b | Factur-X EXTENDED | error | Tested | EXTENDED |
-| BR-FXEXT-IC-08ini | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
-| BR-FXEXT-IC-08rev | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
+| BR-FXEXT-IC-08ini | Factur-X EXTENDED | warning | Tested | EXTENDED |
+| BR-FXEXT-IC-08rev | Factur-X EXTENDED | warning | Tested | EXTENDED |
 | BR-FXEXT-O-01 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-O-08b | Factur-X EXTENDED | error | Tested | EXTENDED |
-| BR-FXEXT-O-08ini | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
-| BR-FXEXT-O-08rev | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
+| BR-FXEXT-O-08ini | Factur-X EXTENDED | warning | Tested | EXTENDED |
+| BR-FXEXT-O-08rev | Factur-X EXTENDED | warning | Tested | EXTENDED |
 | BR-FXEXT-S08b | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-S-01 | Factur-X EXTENDED | error | Tested | EXTENDED |
-| BR-FXEXT-S-08ini | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
-| BR-FXEXT-S-08rev | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
+| BR-FXEXT-S-08ini | Factur-X EXTENDED | warning | Tested | EXTENDED |
+| BR-FXEXT-S-08rev | Factur-X EXTENDED | warning | Tested | EXTENDED |
 | BR-FXEXT-S-09b | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-Z-01 | Factur-X EXTENDED | error | Tested | EXTENDED |
 | BR-FXEXT-Z-08b | Factur-X EXTENDED | error | Tested | EXTENDED |
-| BR-FXEXT-Z-08ini | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
-| BR-FXEXT-Z-08rev | Factur-X EXTENDED | warning | **Not implemented** (warning) | Warnings of EXTENDED that recompute the taxable amount of a breakdown in two more ways than the error BR-FXEXT-..-08b, which faktur4j checks. |
+| BR-FXEXT-Z-08ini | Factur-X EXTENDED | warning | Tested | EXTENDED |
+| BR-FXEXT-Z-08rev | Factur-X EXTENDED | warning | Tested | EXTENDED |
 
 ### XRechnung (BR-DE, BR-TMP)
 
@@ -465,31 +461,31 @@ The rules for the Canary Islands (category L) and for Ceuta and Melilla (categor
 
 | Rule | Official | Severity | Status | Tested in / why not |
 |---|---|---|---|---|
-| BR-DEX-01 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-02 | XRechnung | warning | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-03 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-04 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-05 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-06 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-07 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-08 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-09 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-10 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-11 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-12 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-13 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-14 | XRechnung | error | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
-| BR-DEX-15 | XRechnung | warning | **Not implemented** | XRechnung extension (third party payments, sub-invoice lines, ...); faktur4j does not model its terms. Only for invoices that declare the extension. |
+| BR-DEX-01 | XRechnung | error | Tested | XRechnung |
+| BR-DEX-02 | XRechnung | warning | Tested | XRechnung (UBL only) |
+| BR-DEX-03 | XRechnung | error | Tested | XRechnung (UBL only) |
+| BR-DEX-04 | XRechnung | error | Tested | XRechnung |
+| BR-DEX-05 | XRechnung | error | Tested | XRechnung |
+| BR-DEX-06 | XRechnung | error | Tested | XRechnung |
+| BR-DEX-07 | XRechnung | error | Tested | XRechnung |
+| BR-DEX-08 | XRechnung | error | Tested | XRechnung |
+| BR-DEX-09 | XRechnung | error | Tested | XRechnung (UBL only) |
+| BR-DEX-10 | XRechnung | error | Tested | XRechnung (UBL only) |
+| BR-DEX-11 | XRechnung | error | Tested | XRechnung (UBL only) |
+| BR-DEX-12 | XRechnung | error | Tested | XRechnung (UBL only) |
+| BR-DEX-13 | XRechnung | error | Model | `Amount` keeps at most two decimals, so a third party payment amount cannot hold more. |
+| BR-DEX-14 | XRechnung | error | Writer | The UBL writer writes every amount with the invoice currency (BT-5). |
+| BR-DEX-15 | XRechnung | warning | Tested | XRechnung (CII only) |
 
 ### XRechnung extension: Clean Vehicles Directive (BR-DE-CVD)
 
 | Rule | Official | Severity | Status | Tested in / why not |
 |---|---|---|---|---|
-| BR-DE-CVD-01 | XRechnung | error | **Not implemented** | XRechnung extension for the Clean Vehicles Directive (CVD); faktur4j does not model its terms. Only for invoices that declare the CVD extension. |
-| BR-DE-CVD-02 | XRechnung | error | **Not implemented** | XRechnung extension for the Clean Vehicles Directive (CVD); faktur4j does not model its terms. Only for invoices that declare the CVD extension. |
-| BR-DE-CVD-03 | XRechnung | error | **Not implemented** | XRechnung extension for the Clean Vehicles Directive (CVD); faktur4j does not model its terms. Only for invoices that declare the CVD extension. |
-| BR-DE-CVD-04 | XRechnung | error | **Not implemented** | XRechnung extension for the Clean Vehicles Directive (CVD); faktur4j does not model its terms. Only for invoices that declare the CVD extension. |
-| BR-DE-CVD-05 | XRechnung | error | **Not implemented** | XRechnung extension for the Clean Vehicles Directive (CVD); faktur4j does not model its terms. Only for invoices that declare the CVD extension. |
-| BR-DE-CVD-06-a | XRechnung | error | **Not implemented** | XRechnung extension for the Clean Vehicles Directive (CVD); faktur4j does not model its terms. Only for invoices that declare the CVD extension. |
-| BR-DE-CVD-06-b | XRechnung | error | **Not implemented** | XRechnung extension for the Clean Vehicles Directive (CVD); faktur4j does not model its terms. Only for invoices that declare the CVD extension. |
-| BR-TMP-CVD-01 | XRechnung | error | **Not implemented** | XRechnung extension for the Clean Vehicles Directive (CVD); faktur4j does not model its terms. Only for invoices that declare the CVD extension. |
+| BR-DE-CVD-01 | XRechnung | error | Tested | XRechnung |
+| BR-DE-CVD-02 | XRechnung | error | Tested | XRechnung |
+| BR-DE-CVD-03 | XRechnung | error | Tested | XRechnung |
+| BR-DE-CVD-04 | XRechnung | error | Tested | XRechnung |
+| BR-DE-CVD-05 | XRechnung | error | Tested | XRechnung |
+| BR-DE-CVD-06-a | XRechnung | error | Tested | XRechnung |
+| BR-DE-CVD-06-b | XRechnung | error | Tested | XRechnung |
+| BR-TMP-CVD-01 | XRechnung | error | Tested | XRechnung |
