@@ -1,0 +1,132 @@
+name: Docker Hub
+
+# Copies a released image from the GitHub Container Registry to Docker Hub, unchanged: the same
+# images for Intel and ARM processors, with the same digests. The release workflow calls this after
+# it has pushed the image to GHCR. Started by hand ("Run workflow"), it copies a version that was
+# released before, for example one released before Docker Hub was set up.
+#
+# Docker Hub is optional. Without the repository variable DOCKERHUB_REPOSITORY a release skips it
+# with a warning. RELEASING.md describes the variable and the two secrets this needs.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version to copy, like 1.2.3
+        type: string
+        required: true
+      dry-run:
+        description: Only show what would be pushed
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to copy, like 1.2.3 (it must be on ghcr.io already)
+        type: string
+        required: true
+      aliases:
+        description: Also move the tags 1.2, 1 and latest (leave this on unless it is an older version)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: read
+
+# Actions are pinned to full commit hashes; the comment names the release.
+jobs:
+  copy:
+    name: Copy the image to Docker Hub
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Name the images
+        id: image
+        env:
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          # Empty when started from the release workflow, which always moves the aliases of a
+          # release; workflow_dispatch passes the box that was ticked.
+          ALIASES: ${{ inputs.aliases }}
+          TARGET: ${{ vars.DOCKERHUB_REPOSITORY }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
+            echo "::error::\"$VERSION\" is not a version like 1.2.3 or 1.2.3-rc.1."
+            exit 1
+          fi
+          source="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if [ "$DRY_RUN" = true ]; then
+            # A rehearsal has no new version on GHCR yet; the last release stands in for it.
+            source_ref="$source:latest"
+            target="docker.io/${TARGET:-example/faktur4j}"
+          else
+            source_ref="$source:$VERSION"
+            if [ -z "$TARGET" ]; then
+              if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+                echo "::error::The repository variable DOCKERHUB_REPOSITORY is not set. See RELEASING.md."
+                exit 1
+              fi
+              echo "::warning::Docker Hub is skipped: the repository variable DOCKERHUB_REPOSITORY is not set. See RELEASING.md."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            target="docker.io/$TARGET"
+          fi
+          tags=("$target:$VERSION")
+          # 1.2.3 also moves 1.2, 1 and latest; a pre-release moves nothing.
+          if [[ "$VERSION" != *-* && "$ALIASES" != false ]]; then
+            tags+=("$target:${VERSION%.*}" "$target:${VERSION%%.*}" "$target:latest")
+          fi
+          {
+            echo "skip=false"
+            echo "source=$source_ref"
+            echo "target=$target:$VERSION"
+            echo "tags=${tags[*]}"
+          } >> "$GITHUB_OUTPUT"
+          echo "From $source_ref to ${tags[*]}"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.image.outputs.skip == 'false'
+      # The package is public, but signed in GHCR allows more pulls.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.image.outputs.skip == 'false'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.image.outputs.skip == 'false' && !inputs.dry-run
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Copy the image
+        if: steps.image.outputs.skip == 'false'
+        env:
+          SOURCE: ${{ steps.image.outputs.source }}
+          TAGS: ${{ steps.image.outputs.tags }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          docker buildx imagetools inspect "$SOURCE"
+          args=()
+          for tag in $TAGS; do
+            args+=(--tag "$tag")
+          done
+          if [ "$DRY_RUN" = true ]; then
+            args+=(--dry-run)
+          fi
+          # Copies the image index with both images as it is, layers and labels included.
+          docker buildx imagetools create "${args[@]}" "$SOURCE"
+      - name: Compare the copy with the original
+        if: steps.image.outputs.skip == 'false' && !inputs.dry-run
+        env:
+          SOURCE: ${{ steps.image.outputs.source }}
+          TARGET: ${{ steps.image.outputs.target }}
+        run: |
+          expected=$(docker buildx imagetools inspect "$SOURCE" --format '{{json .Manifest.Digest}}')
+          actual=$(docker buildx imagetools inspect "$TARGET" --format '{{json .Manifest.Digest}}')
+          docker buildx imagetools inspect "$TARGET"
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::$TARGET has the digest $actual, $SOURCE has $expected."
+            exit 1
+          fi
+          echo "$TARGET has the same digest as $SOURCE: $actual"
