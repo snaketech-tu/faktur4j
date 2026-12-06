@@ -60,7 +60,7 @@ final class FacturXValidator {
 
     /**
      * Returns the errors the schema and the Schematron of the profile find: schema errors first, then
-     * the failed assertions of the Schematron that are not warnings, each as "[rule]-text".
+     * the failed assertions of the Schematron that are not warnings, each as "[id] text at location".
      */
     static synchronized List<String> errors(byte[] xml, Profile profile) {
         List<String> errors = schemaErrors(xml, profile);
@@ -114,8 +114,8 @@ final class FacturXValidator {
             for (int i = 0; i < asserts.getLength(); i++) {
                 Element failed = (Element) asserts.item(i);
                 if (!"warning".equals(failed.getAttribute("flag"))) {
-                    errors.add(failed.getTextContent().trim().replaceAll("\\s+", " ") + " at "
-                            + failed.getAttribute("location"));
+                    errors.add("[" + failed.getAttribute("id") + "] " + failed.getTextContent().trim()
+                            .replaceAll("\\s+", " ") + " at " + failed.getAttribute("location"));
                 }
             }
             return errors;
