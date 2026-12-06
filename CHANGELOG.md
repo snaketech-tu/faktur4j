@@ -4,6 +4,8 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-06
+
 ### Added
 
 - The browser checker of `main` is published on GitHub Pages at <https://faktur4j.snaketech.eu/>.
@@ -75,6 +77,7 @@ The first release.
 
 The libraries run on Java 8 and newer. `faktur4j-core`, `faktur4j-cii`, `faktur4j-ubl` and `faktur4j-json` have no runtime dependencies.
 
-[Unreleased]: https://github.com/snaketech-tu/faktur4j/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/snaketech-tu/faktur4j/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/snaketech-tu/faktur4j/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/snaketech-tu/faktur4j/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/snaketech-tu/faktur4j/releases/tag/v1.0.0

@@ -74,7 +74,7 @@ In Java it is one dependency and a few lines:
 
 ```kotlin
 dependencies {
-    implementation(platform("eu.snaketech.faktur4j:faktur4j-bom:1.1.0"))
+    implementation(platform("eu.snaketech.faktur4j:faktur4j-bom:1.2.0"))
     implementation("eu.snaketech.faktur4j:faktur4j-cii")
 }
 ```
@@ -108,7 +108,7 @@ faktur4j is on Maven Central and runs on Java 8 and newer. The BOM keeps the ver
 
 ```kotlin
 dependencies {
-    implementation(platform("eu.snaketech.faktur4j:faktur4j-bom:1.1.0"))
+    implementation(platform("eu.snaketech.faktur4j:faktur4j-bom:1.2.0"))
 
     implementation("eu.snaketech.faktur4j:faktur4j-cii")       // write and read CII: ZUGFeRD, Factur-X, XRechnung
     implementation("eu.snaketech.faktur4j:faktur4j-ubl")       // write and read UBL: XRechnung, Peppol
@@ -129,7 +129,7 @@ dependencies {
     <dependency>
       <groupId>eu.snaketech.faktur4j</groupId>
       <artifactId>faktur4j-bom</artifactId>
-      <version>1.1.0</version>
+      <version>1.2.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -233,7 +233,7 @@ If your application already holds its invoices as JSON, `InvoiceJsonReader` in `
 
 For an application in PHP, Python, C#, Node.js or any other language: write the invoice as JSON in the [JSON invoice format](docs/json-format.md), start `faktur4j` and take the result. The tool needs Java 8 or newer, or no Java at all with the Docker image.
 
-1. Download `faktur4j-1.1.0.zip` from the [releases](https://github.com/snaketech-tu/faktur4j/releases) and unpack it. `bin/faktur4j` (`bin\faktur4j.bat` on Windows) is the tool.
+1. Download `faktur4j-1.2.0.zip` from the [releases](https://github.com/snaketech-tu/faktur4j/releases) and unpack it. `bin/faktur4j` (`bin\faktur4j.bat` on Windows) is the tool.
 2. Call it from your application:
 
 ```shell
@@ -266,14 +266,14 @@ All commands and options: [docs/cli.md](docs/cli.md).
 The Docker image runs the same tool as a small HTTP server. It keeps no state and stores nothing, so it can run next to your application as a sidecar and be scaled freely.
 
 ```shell
-docker run --rm -p 8080:8080 ghcr.io/snaketech-tu/faktur4j:1.1.0
+docker run --rm -p 8080:8080 ghcr.io/snaketech-tu/faktur4j:1.2.0
 ```
 
 ```yaml
 # docker-compose.yml
 services:
   faktur4j:
-    image: ghcr.io/snaketech-tu/faktur4j:1.1.0
+    image: ghcr.io/snaketech-tu/faktur4j:1.2.0
     ports:
       - "127.0.0.1:8080:8080"
 ```
