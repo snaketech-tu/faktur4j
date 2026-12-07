@@ -71,7 +71,8 @@ final class XRechnungRules {
                     + "3.0: " + Specification.XRECHNUNG_3_0);
         }
         if (blank(invoice.buyerReference())) {
-            findings.error("BR-DE-15", "BT-10", "The buyer reference (in Germany the Leitweg-ID) must be given.");
+            findings.error("BR-DE-15", "BT-10", "An XRechnung must have a buyer reference. Any reference the buyer "
+                    + "gave works; public buyers in Germany expect their Leitweg-ID here.");
         }
         if (!blank(invoice.typeCode()) && !TYPE_CODES.contains(invoice.typeCode())) {
             findings.warning("BR-DE-17", "BT-3", "The invoice type code should be one of 326, 380, 384, 389, 381, "

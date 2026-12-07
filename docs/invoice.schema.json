@@ -55,7 +55,7 @@
       "format": "date"
     },
     "buyerReference": {
-      "description": "BT-10: Buyer reference, in Germany the Leitweg-ID",
+      "description": "BT-10: Buyer reference, such as the Leitweg-ID of a German public buyer",
       "type": "string"
     },
     "projectReference": {
