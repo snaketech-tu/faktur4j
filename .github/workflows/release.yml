@@ -168,11 +168,22 @@ jobs:
           context: .
           load: true
           tags: faktur4j:smoke-test
+          # A new value for every run: the system packages get Ubuntu's latest security updates.
+          build-args: APT_REFRESH=${{ github.run_id }}
           cache-from: type=gha,scope=image-amd64
       - name: Try the image
         run: scripts/docker-smoke-test.sh
         env:
           SKIP_BUILD: 'true'
+      # Fails on a high or critical vulnerability that has a fix: an upgraded system package or a
+      # dependency update would remove it. Lists the fixable findings of every severity.
+      - name: Scan the image for vulnerabilities
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: faktur4j:smoke-test
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
 
   # Nothing is published before everything above has passed. Then one step after the other, the
   # one that can still be taken back first.
@@ -251,6 +262,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
+          build-args: APT_REFRESH=${{ github.run_id }}
           # The Intel layers come from the cache that CI fills on main. The ARM layers, built under
           # emulation and so the slowest, go into a cache of their own; GitHub lets a run read it
           # only on the same branch or tag, so it speeds up re-runs and later rehearsals of a PR.

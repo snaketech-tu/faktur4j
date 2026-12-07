@@ -18,6 +18,10 @@ on:
         description: Only show what would be pushed
         type: boolean
         default: false
+      aliases:
+        description: Also move the tags 1.2, 1 and latest
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       version:
@@ -45,8 +49,8 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           DRY_RUN: ${{ inputs.dry-run }}
-          # Empty when started from the release workflow, which always moves the aliases of a
-          # release; workflow_dispatch passes the box that was ticked.
+          # The release workflow leaves it at true; the weekly image refresh and workflow_dispatch
+          # pass false for an older version.
           ALIASES: ${{ inputs.aliases }}
           TARGET: ${{ vars.DOCKERHUB_REPOSITORY }}
         run: |

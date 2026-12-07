@@ -1,3 +1,5 @@
 # Only the installed tool goes into the image.
 *
 !faktur4j-cli/build/install/faktur4j
+# The weekly image refresh builds the released tool in a second checkout, release/.
+!release/faktur4j-cli/build/install/faktur4j

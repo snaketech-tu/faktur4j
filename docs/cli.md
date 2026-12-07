@@ -7,8 +7,8 @@
 Download `faktur4j-<version>.zip` (or `.tar`) from the [releases](https://github.com/snaketech-tu/faktur4j/releases) and unpack it. The directory is self-contained and needs Java 8 or newer; `bin/faktur4j` (`bin\faktur4j.bat` on Windows) is the tool. `SHA256SUMS` next to the downloads has their checksums.
 
 ```shell
-unzip faktur4j-1.2.0.zip
-faktur4j-1.2.0/bin/faktur4j help
+unzip faktur4j-1.2.1.zip
+faktur4j-1.2.1/bin/faktur4j help
 ```
 
 With Docker there is nothing to install. The image `ghcr.io/snaketech-tu/faktur4j` (also on Docker Hub as `faktur4j/faktur4j`) holds the tool, Java and Ghostscript:
