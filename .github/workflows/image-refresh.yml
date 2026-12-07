@@ -1,0 +1,160 @@
+name: Image refresh
+
+# Rebuilds the Docker image of the newest release once a week, so that it gets Ubuntu's latest
+# security updates, and pushes it under the same tags to the GitHub Container Registry and Docker
+# Hub. faktur4j itself stays as released: the tool is built from the release tag, only the system
+# packages are new. The Dockerfile and the scripts come from main, so that a fix to the image
+# reaches the release image too.
+#
+# Before it pushes, the rebuilt image must pass the smoke test of its release and must have no high
+# or critical vulnerability that has a fix. A failure here means that a dependency update or a
+# change to the Dockerfile is needed. Started by hand, it can refresh an older version; then only
+# its own tag moves, like 1.1.0, not 1.1, 1 or latest.
+#
+# A pull request that changes this workflow rehearses it: everything but the push.
+on:
+  schedule:
+    # Mondays, 05:23 UTC.
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The released version to rebuild, like 1.2.3 (empty for the newest release)
+        type: string
+        required: false
+  pull_request:
+    paths:
+      - .github/workflows/image-refresh.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-refresh-${{ github.ref }}
+  cancel-in-progress: false
+
+# Actions are pinned to full commit hashes; the comment names the release.
+jobs:
+  refresh:
+    name: Rebuild the release image
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      aliases: ${{ steps.version.outputs.aliases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tags, to find the newest release.
+          fetch-depth: 0
+      - name: Find the version
+        id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          releases=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V)
+          newest=$(tail -n 1 <<< "$releases")
+          version="${REQUESTED:-$newest}"
+          if ! grep -qx -- "$version" <<< "$releases"; then
+            echo "::error::\"$version\" is not a released version like 1.2.3."
+            exit 1
+          fi
+          # The newest release also moves 1.2, 1 and latest, as in the release workflow. An older
+          # version keeps only its own tag.
+          tags="$version"
+          aliases=false
+          if [ "$version" = "$newest" ]; then
+            tags="$tags ${version%.*} ${version%%.*} latest"
+            aliases=true
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "aliases=$aliases" >> "$GITHUB_OUTPUT"
+          echo "tags=$(for tag in $tags; do printf '%s:%s,' "$image" "$tag"; done | sed 's/,$//')" >> "$GITHUB_OUTPUT"
+          echo "revision=$(git rev-parse "v$version^{commit}")" >> "$GITHUB_OUTPUT"
+          echo "Version $version, tags: $tags"
+      # The tool exactly as released, in a checkout of its own.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ steps.version.outputs.version }}
+          path: release
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # The open-source cache. The default provider is proprietary and has its own terms of use.
+          cache-provider: basic
+          cache-disabled: true
+      - name: Build the tool
+        working-directory: release
+        env:
+          ORG_GRADLE_PROJECT_version: ${{ steps.version.outputs.version }}
+        run: ./gradlew :faktur4j-cli:installDist
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # First the Intel image alone, to try it. The multi-platform build below takes its layers
+      # from the same builder.
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: faktur4j:smoke-test
+          build-args: |
+            DIST=release/faktur4j-cli/build/install/faktur4j
+            APT_REFRESH=${{ github.run_id }}
+      - name: Try the image
+        working-directory: release
+        run: scripts/docker-smoke-test.sh
+        env:
+          SKIP_BUILD: 'true'
+      - name: Scan the image for vulnerabilities
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: faktur4j:smoke-test
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            DIST=release/faktur4j-cli/build/install/faktur4j
+            APT_REFRESH=${{ github.run_id }}
+          # A rehearsal builds both images and throws them away.
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.version.outputs.tags }}
+          labels: |
+            org.opencontainers.image.title=faktur4j
+            org.opencontainers.image.description=Command line tool and REST server for EN16931 e-invoices: ZUGFeRD, Factur-X and XRechnung
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.version.outputs.revision }}
+
+  # The refreshed image, copied unchanged. A rehearsal only shows what it would push.
+  docker-hub:
+    name: Docker Hub
+    needs: refresh
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/docker-hub.yml
+    with:
+      version: ${{ needs.refresh.outputs.version }}
+      aliases: ${{ needs.refresh.outputs.aliases == 'true' }}
+      dry-run: ${{ github.event_name == 'pull_request' }}
+    secrets: inherit

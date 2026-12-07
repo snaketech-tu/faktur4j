@@ -45,7 +45,7 @@ Mustang comes as one large artifact (`library`, or `validator`, which also holds
 
 ```kotlin
 dependencies {
-    implementation(platform("eu.snaketech.faktur4j:faktur4j-bom:1.2.0"))
+    implementation(platform("eu.snaketech.faktur4j:faktur4j-bom:1.2.1"))
 
     implementation("eu.snaketech.faktur4j:faktur4j-cii")       // ZUGFeRD, Factur-X, XRechnung as CII
     implementation("eu.snaketech.faktur4j:faktur4j-ubl")       // XRechnung and Peppol as UBL

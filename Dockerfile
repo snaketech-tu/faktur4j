@@ -11,6 +11,9 @@
 # works as well, for example:
 #   docker run --rm -v "$PWD:/work" faktur4j create /work/invoice.json -o /work/invoice.xml
 #
+# The weekly workflow "Image refresh" rebuilds the newest release with the latest security updates
+# of the system packages, and fails when the image has a fixable high or critical vulnerability.
+#
 # The layers go from the one that changes least to the one that changes most, so that a change to
 # faktur4j itself rebuilds only the last, small layers: the system packages, then the third-party
 # libraries (they change only with a dependency update), then faktur4j's own jars, then the start
@@ -18,7 +21,12 @@
 # COPY --exclude needs the Dockerfile syntax 1.19 or later, hence the syntax line above.
 FROM eclipse-temurin:21-jre-noble
 
+# The base image is often behind Ubuntu's security updates, so the system packages are upgraded
+# here. A different APT_REFRESH (the release and the weekly rebuild pass the date) makes the build
+# run this step again instead of taking it from the layer cache; every RUN after an ARG sees it.
+ARG APT_REFRESH=none
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends ghostscript \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --no-create-home faktur4j

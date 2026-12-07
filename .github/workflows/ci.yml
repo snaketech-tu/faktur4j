@@ -101,12 +101,17 @@ jobs:
       # The image layers are kept in the GitHub Actions cache, so an unchanged system package or
       # dependency layer is taken from there instead of being built again.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Find the week
+        id: week
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
       - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           tags: faktur4j:smoke-test
+          # The system packages are upgraded again once a week; in between they come from the cache.
+          build-args: APT_REFRESH=${{ steps.week.outputs.week }}
           cache-from: type=gha,scope=image-amd64
           cache-to: type=gha,scope=image-amd64,mode=max,ignore-error=true
       # Starts the server and builds a hybrid invoice from an ordinary PDF.
@@ -114,6 +119,15 @@ jobs:
         run: scripts/docker-smoke-test.sh
         env:
           SKIP_BUILD: 'true'
+      # Fails on a high or critical vulnerability that has a fix: an upgraded system package or a
+      # dependency update would remove it. Lists the fixable findings of every severity.
+      - name: Scan the image for vulnerabilities
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: faktur4j:smoke-test
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
 
   browser-checker:
     name: Browser checker

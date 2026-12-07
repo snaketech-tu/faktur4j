@@ -43,6 +43,16 @@ The workflow refuses a tag that is not on `main`, a version without a dated sect
 - **A fault in the release itself, found before "Publish":** drop the deployment in the Central Portal, delete the GitHub release, the image versions (on GHCR and Docker Hub) and the tag, fix the problem on `main` and tag the same version again. Nothing of the version was final yet.
 - **After "Publish":** the version is taken for good. Fix the problem and release the next patch version.
 
+## Security updates of the Docker image
+
+The image is based on Ubuntu, whose packages get security fixes all the time. The image does not wait for the next faktur4j release to get them:
+
+- Every build upgrades the system packages. A release always takes the newest ones; CI takes them again once a week and from the layer cache in between.
+- CI, the release and the refresh below scan the image with [Grype](https://github.com/anchore/grype) and fail on a high or critical vulnerability that has a fix. Unfixed findings (Ubuntu has no update yet) are not counted, since no build can remove them.
+- The workflow [Image refresh](.github/workflows/image-refresh.yml) runs every Monday. It builds the tool of the newest release from its tag, builds the image with the Dockerfile of `main`, runs the release's smoke test and the scan, and then pushes the image under the release's tags (`1.2.3`, `1.2`, `1` and `latest`) to the GitHub Container Registry and Docker Hub. So the version tags of the image move once a week, while faktur4j in it stays the same; pin an image by its digest to keep exactly one build. "Run workflow" with a version rebuilds an older release under its own tag only.
+
+When the scan fails, a dependency update or a change to the Dockerfile is needed; a new release is not.
+
 ## Rehearsals
 
 The same workflow runs as a rehearsal for every pull request that changes the release pipeline, and when it is started by hand ("Run workflow"). A rehearsal builds, checks and packs everything, including both Docker images, but signs nothing and publishes nothing. For Docker Hub it only shows which tags it would push.

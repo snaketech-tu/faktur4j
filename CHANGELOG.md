@@ -4,6 +4,14 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-07
+
+### Security
+
+- The Docker image upgrades its Ubuntu packages when it is built, so it no longer waits for the base image to take Ubuntu's security fixes. This removes the 15 vulnerabilities of the 1.2.0 image that had a fix (sqlite, OpenSSL, util-linux). None of the image's findings were high or critical, and none were in faktur4j or its Java libraries. The rest have no fix from Ubuntu yet.
+- CI and the release scan the Docker image and fail on a high or critical vulnerability that has a fix.
+- The new weekly workflow "Image refresh" rebuilds the image of the newest release with the latest Ubuntu updates and pushes it under the same tags (RELEASING.md).
+
 ### Added
 
 - The Docker image is also published on Docker Hub as `faktur4j/faktur4j`, as a copy of the one on the GitHub Container Registry with the same digest. Versions released before can be copied with the new workflow "Docker Hub".
@@ -87,7 +95,8 @@ The first release.
 
 The libraries run on Java 8 and newer. `faktur4j-core`, `faktur4j-cii`, `faktur4j-ubl` and `faktur4j-json` have no runtime dependencies.
 
-[Unreleased]: https://github.com/snaketech-tu/faktur4j/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/snaketech-tu/faktur4j/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/snaketech-tu/faktur4j/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/snaketech-tu/faktur4j/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/snaketech-tu/faktur4j/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/snaketech-tu/faktur4j/releases/tag/v1.0.0
