@@ -81,13 +81,13 @@ jobs:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
-          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
+          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY || secrets.DOCKERHUB_REPOSITORY }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           names=(SIGNING_KEY SIGNING_PASSWORD CENTRAL_USERNAME CENTRAL_PASSWORD)
-          # Docker Hub is optional; once its repository is named, it needs its sign-in too.
-          if [ -n "$DOCKERHUB_REPOSITORY" ]; then
+          # Docker Hub is optional; once it is set up in part, it needs the rest too.
+          if [ -n "$DOCKERHUB_REPOSITORY$DOCKERHUB_USERNAME$DOCKERHUB_TOKEN" ]; then
             names+=(DOCKERHUB_USERNAME DOCKERHUB_TOKEN)
           fi
           missing=0

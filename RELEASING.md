@@ -98,7 +98,7 @@ The package of the Docker image starts out private. To let everyone pull it, ope
 
 ### 6. Docker Hub
 
-Docker Hub is optional: until the variable `DOCKERHUB_REPOSITORY` is set, a release skips it with a warning.
+Docker Hub is optional: until the secret `DOCKERHUB_USERNAME` is set, a release skips it with a warning (the job `Docker Hub` still shows as passed, so look for the warning).
 
 1. Sign in at [hub.docker.com](https://hub.docker.com) with the account or organization the image should be published under, its **namespace**. faktur4j uses the account `faktur4j`.
 2. Create a repository named `faktur4j` under that namespace, with the visibility "Public". The image is then `<namespace>/faktur4j`.
@@ -107,10 +107,10 @@ Docker Hub is optional: until the variable `DOCKERHUB_REPOSITORY` is set, a rele
 
 | Kind | Name | Value |
 |---|---|---|
-| Variable | `DOCKERHUB_REPOSITORY` | `<namespace>/faktur4j`, here `faktur4j/faktur4j` |
-| Secret | `DOCKERHUB_USERNAME` | The Docker Hub user name the token belongs to (for an organization access token, the name of the organization) |
+| Secret | `DOCKERHUB_USERNAME` | The Docker Hub user name the token belongs to (for an organization access token, the name of the organization), here `faktur4j` |
 | Secret | `DOCKERHUB_TOKEN` | The token |
+| Variable or secret, optional | `DOCKERHUB_REPOSITORY` | Only if the image is not `<DOCKERHUB_USERNAME>/faktur4j`: its full name, like `myorg/faktur4j` |
 
-With the variable set, the release refuses to start without the two secrets.
+Once any of them is set, the release refuses to start without the two secrets.
 
 To copy a version that is already on the GitHub Container Registry, for example one released before Docker Hub was set up or after a failed job `Docker Hub`: open the workflow "Docker Hub" under "Actions", press "Run workflow" and enter the version, like `1.2.3`. Leave "Also move the tags" on unless it is an older version than the newest release; otherwise `latest` would point back to it.
