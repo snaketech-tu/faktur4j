@@ -17,7 +17,7 @@ A version with a suffix (`1.1.0-rc.1`, also `-alpha.N` and `-beta.N`) is a pre-r
 
 ## Releasing a version
 
-1. In `CHANGELOG.md`, give the section of the version its date, `## [1.2.3] - 2027-01-31`, start a new empty `## [Unreleased]` section above it and update the links at the end. In `README.md` and `docs/`, change the version in the examples. Merge that to `main`.
+1. In `CHANGELOG.md`, give the section of the version its date, `## [1.2.3] - 2027-01-31`, start a new empty `## [Unreleased]` section above it and update the links at the end. In `README.md`, `docs/` and `docker/README.md` (the overview on Docker Hub), change the version in the examples. Merge that to `main`.
 2. Wait until CI on `main` is green.
 3. Tag the commit on `main` and push the tag:
 
@@ -112,5 +112,7 @@ Docker Hub is optional: until the secret `DOCKERHUB_USERNAME` is set, a release 
 | Variable or secret, optional | `DOCKERHUB_REPOSITORY` | Only if the image is not `<DOCKERHUB_USERNAME>/faktur4j`: its full name, like `myorg/faktur4j` |
 
 Once any of them is set, the release refuses to start without the two secrets.
+
+The overview page on Docker Hub is [docker/README.md](docker/README.md). The workflow "Docker Hub overview" copies it there whenever it changes on `main`; it can also be started by hand. Docker Hub lets only a token with the access permissions **"Read, Write, Delete"** change the overview. Generate one as in step 3 with those permissions and add it as the secret `DOCKERHUB_DESCRIPTION_TOKEN`, so the token of the release can stay at "Read & Write". Without that secret the workflow tries `DOCKERHUB_TOKEN`.
 
 To copy a version that is already on the GitHub Container Registry, for example one released before Docker Hub was set up or after a failed job `Docker Hub`: open the workflow "Docker Hub" under "Actions", press "Run workflow" and enter the version, like `1.2.3`. Leave "Also move the tags" on unless it is an older version than the newest release; otherwise `latest` would point back to it.

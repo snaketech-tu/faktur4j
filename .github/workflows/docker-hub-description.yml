@@ -1,0 +1,57 @@
+name: Docker Hub overview
+
+# Keeps the overview page of the image on Docker Hub in step with docker/README.md: on every change
+# of it on main, and when started by hand ("Run workflow").
+#
+# Docker Hub only lets a token with the access permissions "Read, Write, Delete" change the
+# overview. Such a token goes into the secret DOCKERHUB_DESCRIPTION_TOKEN; without it the workflow
+# tries DOCKERHUB_TOKEN. RELEASING.md describes the setup.
+on:
+  push:
+    branches: [main]
+    paths:
+      - docker/README.md
+      - .github/workflows/docker-hub-description.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-hub-description
+  cancel-in-progress: true
+
+# Actions are pinned to full commit hashes; the comment names the release.
+jobs:
+  overview:
+    name: Update the overview on Docker Hub
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Name the repository
+        id: repository
+        env:
+          TARGET: ${{ vars.DOCKERHUB_REPOSITORY || secrets.DOCKERHUB_REPOSITORY }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          if [ -z "$TARGET" ] && [ -n "$DOCKERHUB_USERNAME" ]; then
+            name="${GITHUB_REPOSITORY#*/}"
+            TARGET="$DOCKERHUB_USERNAME/${name,,}"
+          fi
+          if [ -z "$TARGET" ]; then
+            echo "::warning::Docker Hub is not set up: the secret DOCKERHUB_USERNAME is missing. See RELEASING.md."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "repository=$TARGET" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.repository.outputs.skip == 'false'
+      - uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        if: steps.repository.outputs.skip == 'false'
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_DESCRIPTION_TOKEN || secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ steps.repository.outputs.repository }}
+          short-description: Create, read, render and validate ZUGFeRD, Factur-X and XRechnung e-invoices
+          readme-filepath: docker/README.md
