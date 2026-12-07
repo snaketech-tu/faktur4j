@@ -1,6 +1,6 @@
 # Business rules: what faktur4j checks and how it is tested
 
-Every business rule of the official validation artefacts, and what faktur4j does with it. The artefacts are the CEN Schematron of EN 16931 for CII and UBL and the XRechnung 3.0.2 Schematron (both from the KoSIT configuration pinned in `gradle/kosit.properties`), and the Schematron of the five Factur-X 1.09.2 profiles in `faktur4j-cii/src/test/resources/facturx`.
+Every business rule of the official validation artefacts, and what faktur4j does with it. The message faktur4j gives for each rule, and the rules of its own, are listed in [error-codes.md](error-codes.md). The artefacts are the CEN Schematron of EN 16931 for CII and UBL and the XRechnung 3.0.2 Schematron (both from the KoSIT configuration pinned in `gradle/kosit.properties`), and the Schematron of the five Factur-X 1.09.2 profiles in `faktur4j-cii/src/test/resources/facturx`.
 
 ## How the rules are tested
 

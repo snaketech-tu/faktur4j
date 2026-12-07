@@ -18,3 +18,11 @@ dependencies {
     testImplementation(project(":faktur4j-verapdf"))
     testImplementation(testFixtures(project(":faktur4j-core")))
 }
+
+// ErrorCodesDocTest compares docs/error-codes.md with the rules; -PupdateDocs writes the page again.
+tasks.named<Test>("test") {
+    inputs.file(rootProject.file("docs/error-codes.md"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+        .withPropertyName("errorCodes")
+    systemProperty("faktur4j.updateDocs", providers.gradleProperty("updateDocs").isPresent.toString())
+}
