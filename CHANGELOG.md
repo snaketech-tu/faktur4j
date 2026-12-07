@@ -4,16 +4,7 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
-### Added
-
-- The Docker image is also published on Docker Hub as `faktur4j/faktur4j`, as a copy of the one on the GitHub Container Registry with the same digest. Versions released before can be copied with the new workflow "Docker Hub".
-
-### Fixed
-
-- The message of BR-DE-15 no longer suggests that BT-10 must be a Leitweg-ID: an XRechnung needs a buyer reference, but any reference the buyer gave meets the rule. The rule is checked for XRechnung invoices only, as before; a test now asserts that no other profile asks for a buyer reference.
-- The browser checker put no spaces between the rule, the path and the message of an issue, so copied issues read "BR-DE-15BT-10The buyer ...".
-
-## [1.2.0] - 2026-12-06
+## [1.2.0] - 2026-12-07
 
 ### Added
 
@@ -26,6 +17,7 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 - `BusinessRules.check(Invoice, Syntax)` checks an invoice as the official artefacts of its syntax (`Syntax.CII`, `Syntax.UBL`) do, for the few rules that exist in one syntax only. The command line tool, the REST server and `HybridPdfCheck` pass the syntax of the XML they read.
 - EXTENDED: the warnings BR-FXEXT-..-08ini and 08rev of every VAT category, with the VAT exemption reasons of a line (BT-X-96, BT-X-97), a document level allowance or charge and a logistics service charge that they need; the coded line note (BT-X-9, BT-X-10) with BR-FXEXT-02, and the type code of an item attribute (BT-X-11) with the warning BR-FXEXT-04. These terms are written in EXTENDED only.
 - The rendered invoice shows third party payments, and the amounts of sub invoice lines in brackets.
+- The Docker image is also published on Docker Hub as `faktur4j/faktur4j`, as a copy of the one on the GitHub Container Registry with the same digest. Versions released before can be copied with the new workflow "Docker Hub".
 
 ### Changed
 
@@ -38,6 +30,8 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 - `faktur4j serve` could answer a request with 503 "busy" when the client sent it right after the answer to its previous request, while the server still held the place of that request. The place is now given back before the answer is sent.
 - `CiiWriter` dropped a buyer or deliver-to party identifier with the scheme SEPA. Only the seller's and the payee's are the SEPA creditor identifier; the others are now written as party identifiers.
+- The message of BR-DE-15 no longer suggests that BT-10 must be a Leitweg-ID: an XRechnung needs a buyer reference, but any reference the buyer gave meets the rule. The rule is checked for XRechnung invoices only, as before; a test now asserts that no other profile asks for a buyer reference.
+- The browser checker put no spaces between the rule, the path and the message of an issue, so copied issues read "BR-DE-15BT-10The buyer ...".
 
 ## [1.1.0] - 2026-12-05
 
