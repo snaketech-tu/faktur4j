@@ -1,0 +1,64 @@
+name: Image vulnerability scan
+
+# Scans the published container image and candidate base images (each with Ghostscript added, as
+# in the Dockerfile) with Grype, and prints every finding with its package type, so that operating
+# system packages and Java libraries can be told apart.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - Dockerfile
+      - .github/workflows/image-scan.yml
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Scan ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: published 1.2.0
+            image: ghcr.io/snaketech-tu/faktur4j:1.2.0
+          - name: temurin 21 noble + ghostscript
+            base: eclipse-temurin:21-jre-noble
+            install: apt-get update && apt-get install -y --no-install-recommends ghostscript && rm -rf /var/lib/apt/lists/*
+          - name: temurin 25 noble + ghostscript
+            base: eclipse-temurin:25-jre-noble
+            install: apt-get update && apt-get install -y --no-install-recommends ghostscript && rm -rf /var/lib/apt/lists/*
+          - name: temurin 21 alpine + ghostscript
+            base: eclipse-temurin:21-jre-alpine
+            install: apk add --no-cache ghostscript
+          - name: temurin 21 noble, no ghostscript
+            base: eclipse-temurin:21-jre-noble
+            install: 'true'
+    steps:
+      - name: Build the candidate image
+        if: matrix.base
+        env:
+          BASE: ${{ matrix.base }}
+          INSTALL: ${{ matrix.install }}
+        run: |
+          printf 'FROM %s\nRUN %s\n' "$BASE" "$INSTALL" > Dockerfile.candidate
+          docker build -q -t candidate -f Dockerfile.candidate .
+      - name: Scan
+        id: scan
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ${{ matrix.base && 'candidate' || matrix.image }}
+          fail-build: false
+          output-format: json
+          by-cve: true
+      - name: List the findings
+        env:
+          REPORT: ${{ steps.scan.outputs.json }}
+        run: |
+          echo "## ${{ matrix.name }}" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.matches | group_by(.vulnerability.severity) | map("\(.[0].vulnerability.severity): \(length)") | .[]' "$REPORT" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "--- by package type and severity"
+          jq -r '.matches | group_by([.artifact.type, .vulnerability.severity]) | map("\(.[0].artifact.type) \(.[0].vulnerability.severity): \(length)") | .[]' "$REPORT"
+          echo "--- findings (severity, id, type, package, installed, fixed in, fix state)"
+          jq -r '.matches | sort_by(.vulnerability.severity) | .[] | [.vulnerability.severity, .vulnerability.id, .artifact.type, .artifact.name, .artifact.version, ((.vulnerability.fix.versions // []) | join(",")), .vulnerability.fix.state] | @tsv' "$REPORT"
