@@ -26,6 +26,12 @@ jobs:
           - name: temurin 21 noble + ghostscript
             base: eclipse-temurin:21-jre-noble
             install: apt-get update && apt-get install -y --no-install-recommends ghostscript && rm -rf /var/lib/apt/lists/*
+          - name: temurin 21 noble + ghostscript + upgrade
+            base: eclipse-temurin:21-jre-noble
+            install: apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends ghostscript && rm -rf /var/lib/apt/lists/*
+          - name: ubuntu chiseled jre 21
+            base: ubuntu/jre:21-24.04_stable
+            install: ''
           - name: temurin 25 noble + ghostscript
             base: eclipse-temurin:25-jre-noble
             install: apt-get update && apt-get install -y --no-install-recommends ghostscript && rm -rf /var/lib/apt/lists/*
@@ -42,7 +48,9 @@ jobs:
           BASE: ${{ matrix.base }}
           INSTALL: ${{ matrix.install }}
         run: |
-          printf 'FROM %s\nRUN %s\n' "$BASE" "$INSTALL" > Dockerfile.candidate
+          printf 'FROM %s\n' "$BASE" > Dockerfile.candidate
+          # A chiseled image has no shell, so it gets no RUN line.
+          if [ -n "$INSTALL" ]; then printf 'RUN %s\n' "$INSTALL" >> Dockerfile.candidate; fi
           docker build -q -t candidate -f Dockerfile.candidate .
       - name: Scan
         id: scan
