@@ -147,6 +147,14 @@ jobs:
       # XML does not match the visible PDF. The page must not ask for anything outside the site.
       - name: Try the browser checker
         run: scripts/browser-checker-smoke-test.sh
+      # The site that pages.yml publishes: the page plus robots.txt and sitemap.xml.
+      - name: Build the GitHub Pages site
+        run: |
+          ./gradlew -q :faktur4j-web:pagesSite
+          for file in index.html robots.txt sitemap.xml og-image.png apple-touch-icon.png; do
+            test -s "faktur4j-web/build/pages-site/$file" || { echo "missing in the Pages site: $file" >&2; exit 1; }
+          done
+          python3 -c 'import sys, xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])' faktur4j-web/build/pages-site/sitemap.xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-checker

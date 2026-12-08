@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://faktur4j.snaketech.eu/sitemap.xml
