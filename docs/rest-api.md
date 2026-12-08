@@ -128,7 +128,7 @@ curl --data-binary @invoice.xml "http://localhost:8080/v1/invoice/render?languag
 
 Answers with status 200 and the validation result, whether the invoice is valid or not; `valid` in the result tells. Takes the query parameters `rules` and `calculate`.
 
-A hybrid PDF is checked as a whole, as by `faktur4j validate`: how the XML is embedded (rules HYB-01 to HYB-12), its business rules, and whether the visible PDF shows the same invoice as the XML (rules VIS-00 to VIS-13). See [cli.md](cli.md#validate).
+A hybrid PDF is checked as a whole, as by `faktur4j validate`: how the XML is embedded (rules HYB-01 to HYB-12), its business rules, and whether the visible PDF shows the same invoice as the XML (rules VIS-00 to VIS-13). See [cli.md](cli.md#validate), and [error-codes.md](error-codes.md) for every rule.
 
 ### POST /v1/invoice/json
 

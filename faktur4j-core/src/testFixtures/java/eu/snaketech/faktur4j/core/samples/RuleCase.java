@@ -63,7 +63,6 @@ public final class RuleCase {
         return BusinessRules.forProfile(profile);
     }
 
-    /** Whether breaking the rule is an error or a warning. */
     /**
      * Returns the syntax the rule exists in, for the few rules that exist in one syntax only.
      *
@@ -83,6 +82,7 @@ public final class RuleCase {
         return rules().check(invoice, syntax);
     }
 
+    /** Whether breaking the rule is an error or a warning. */
     public Severity severity() {
         return severity;
     }

@@ -9,13 +9,15 @@ The page runs the same checks as `faktur4j validate` (see [cli.md](cli.md#valida
 | Group | Rules | What |
 |---|---|---|
 | Embedded XML and metadata | HYB-01 to HYB-08, HYB-12 | An embedded `factur-x.xml`, `xrechnung.xml` or `zugferd-invoice.xml` with a Cross Industry Invoice, named as its profile asks; the Factur-X properties in the XMP metadata (file name, document type, version, a profile that matches the XML); PDF/A-3 declared |
-| Business rules | BR, BR-CO, BR-CL, BR-DE and the VAT category rules | The EN16931 rules and, for XRechnung, the XRechnung rules, on the embedded XML |
+| Business rules | BR, BR-CO, BR-CL, the VAT category rules, BR-FXEXT, BR-DE, PEPPOL-EN16931 and the others | The rules of the profile that the embedded XML names, as `BusinessRules.matching` checks them |
 | Visible PDF against the XML | VIS-00 to VIS-13 | The text of the pages must show the invoice number, the issue date, seller and buyer, the VAT identifier of the seller, the totals and the IBAN of the XML |
 
 Two things are only checked by the command line tool and the library:
 
 - The relationship (`AFRelationship`) and MIME type of the embedded file (HYB-09 to HYB-11), which pdf.js does not expose.
 - Full PDF/A conformance, which needs veraPDF: `faktur4j verify-pdf`.
+
+Every rule and what it checks: [error-codes.md](error-codes.md).
 
 ## Why nothing leaves the browser
 
