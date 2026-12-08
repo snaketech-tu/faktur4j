@@ -6,7 +6,7 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ### Added
 
-- The browser checker page has a description, a canonical address, link previews with their own image (Open Graph, Twitter), structured data (schema.org `WebApplication`) and, on faktur4j.snaketech.eu, `robots.txt` and `sitemap.xml`. Its header links to the GitHub repository, its footer to SnakeTech, the source code and the issue tracker. The tab title follows the chosen language.
+- The browser checker page has a description, a canonical address, link previews with their own image (Open Graph, Twitter), structured data (schema.org `WebApplication`) and, on faktur4j.snaketech.eu, `robots.txt` and `sitemap.xml`. Its header links to the GitHub repository, its footer to snake.tech, the source code and the issue tracker. The tab title follows the chosen language.
 
 ## [1.2.1] - 2026-12-07
 
