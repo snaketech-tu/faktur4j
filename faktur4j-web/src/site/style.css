@@ -68,8 +68,42 @@ body > header p {
   color: var(--muted);
 }
 
-#language {
+body > header .links {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+.links a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 520px) {
+  body > header {
+    flex-wrap: wrap;
+  }
+
+  body > header > div {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  body > header .links {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+.made-by {
+  margin: 0 0 6px;
 }
 
 button, .button {

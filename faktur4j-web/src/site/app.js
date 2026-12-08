@@ -23,6 +23,10 @@ const TEXTS = {
     'about-limits': 'Not checked here: full PDF/A conformance (use <code>faktur4j verify-pdf</code>, which runs '
       + 'veraPDF) and the relationship and MIME type of the embedded file, which pdf.js cannot see '
       + '(<code>faktur4j validate</code> checks them).',
+    'title': 'faktur4j checker: validate ZUGFeRD and Factur-X e-invoices in your browser',
+    'made-by': 'A project by',
+    'source': 'Source code on GitHub',
+    'report-problem': 'Report a problem',
     'footer': 'faktur4j is open source under the Apache License 2.0. PDF reading by pdf.js (Apache License 2.0).',
     'valid': 'Valid',
     'invalid': 'Not valid',
@@ -61,6 +65,10 @@ const TEXTS = {
     'about-limits': 'Hier nicht geprüft: die vollständige PDF/A-Konformität (dafür <code>faktur4j verify-pdf</code> '
       + 'mit veraPDF) sowie Beziehung und MIME-Typ der eingebetteten Datei, die pdf.js nicht sieht '
       + '(<code>faktur4j validate</code> prüft sie).',
+    'title': 'faktur4j checker: ZUGFeRD- und Factur-X-E-Rechnungen im Browser prüfen',
+    'made-by': 'Ein Projekt von',
+    'source': 'Quellcode auf GitHub',
+    'report-problem': 'Problem melden',
     'footer': 'faktur4j ist Open Source unter der Apache License 2.0. PDF-Lesen mit pdf.js (Apache License 2.0).',
     'valid': 'Gültig',
     'invalid': 'Nicht gültig',
@@ -93,6 +101,7 @@ function t(key) {
 
 function applyLanguage() {
   document.documentElement.lang = language;
+  document.title = t('title');
   for (const node of document.querySelectorAll('[data-text]')) {
     const text = t(node.dataset.text);
     // Only the texts of this file hold markup (<code>); nothing from a PDF goes through here.

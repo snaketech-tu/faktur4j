@@ -37,9 +37,12 @@ jobs:
       # The same checks as in CI, so that a page that gives wrong verdicts is never published.
       - name: Build and try the browser checker
         run: scripts/browser-checker-smoke-test.sh
+      # The checked page plus robots.txt and sitemap.xml for this address.
+      - name: Add the files for search engines
+        run: ./gradlew -q :faktur4j-web:pagesSite
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: faktur4j-web/build/site/
+          path: faktur4j-web/build/pages-site/
 
   deploy:
     name: Publish the page

@@ -6,8 +6,52 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>faktur4j checker: ZUGFeRD and Factur-X</title>
+<title>faktur4j checker: validate ZUGFeRD and Factur-X e-invoices in your browser</title>
+<meta name="description" content="Free ZUGFeRD and Factur-X validator that runs in your browser: checks the embedded XML against EN 16931 and XRechnung rules and compares it with the visible PDF. The invoice is never uploaded.">
+<meta name="author" content="SnakeTech">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#0f766e">
+<link rel="canonical" href="https://faktur4j.snaketech.eu/">
 <link rel="icon" href="faktur4j-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<!-- Link previews. Absolute addresses, as the protocols ask; a copy on another server still points here. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="faktur4j">
+<meta property="og:url" content="https://faktur4j.snaketech.eu/">
+<meta property="og:title" content="faktur4j checker: ZUGFeRD and Factur-X in your browser">
+<meta property="og:description" content="Check ZUGFeRD and Factur-X e-invoices against EN 16931 and XRechnung, and compare the XML with the visible PDF. Nothing is uploaded.">
+<meta property="og:image" content="https://faktur4j.snaketech.eu/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="faktur4j logo: E-Rechnungen im Browser prüfen, ZUGFeRD und Factur-X">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="de_DE">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="faktur4j checker: ZUGFeRD and Factur-X in your browser">
+<meta name="twitter:description" content="Check ZUGFeRD and Factur-X e-invoices against EN 16931 and XRechnung, and compare the XML with the visible PDF. Nothing is uploaded.">
+<meta name="twitter:image" content="https://faktur4j.snaketech.eu/og-image.png">
+<!-- Structured data for search engines. A data block, not a script: the Content Security Policy does not apply to it. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "faktur4j checker",
+  "alternateName": "faktur4j ZUGFeRD and Factur-X validator",
+  "url": "https://faktur4j.snaketech.eu/",
+  "description": "Validates ZUGFeRD and Factur-X e-invoices (hybrid PDF invoices) in the browser: the embedded XML against the business rules of EN 16931 and XRechnung, and the visible PDF against the XML. The invoice is not uploaded.",
+  "applicationCategory": "BusinessApplication",
+  "operatingSystem": "Any",
+  "browserRequirements": "Requires JavaScript and a current browser.",
+  "inLanguage": ["en", "de"],
+  "isAccessibleForFree": true,
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "image": "https://faktur4j.snaketech.eu/og-image.png",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+  "isBasedOn": { "@type": "SoftwareSourceCode", "name": "faktur4j", "codeRepository": "https://github.com/snaketech-tu/faktur4j", "programmingLanguage": "Java" },
+  "author": { "@type": "Organization", "name": "SnakeTech", "url": "https://snaketech.eu/" },
+  "publisher": { "@type": "Organization", "name": "SnakeTech", "url": "https://snaketech.eu/", "sameAs": ["https://github.com/snaketech-tu"] }
+}
+</script>
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 </head>
@@ -18,7 +62,10 @@
     <h1>faktur4j checker</h1>
     <p data-text="subtitle">Checks ZUGFeRD and Factur-X invoices in your browser.</p>
   </div>
-  <button type="button" id="language" aria-label="Sprache / language">DE</button>
+  <nav class="links">
+    <a href="https://github.com/snaketech-tu/faktur4j" rel="noopener"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+    <button type="button" id="language" aria-label="Sprache / language">DE</button>
+  </nav>
 </header>
 
 <main>
@@ -47,6 +94,7 @@
 </main>
 
 <footer>
+  <p class="made-by"><span data-text="made-by">A project by</span> <a href="https://snaketech.eu/" rel="noopener">SnakeTech</a> · <a href="https://github.com/snaketech-tu/faktur4j" rel="noopener" data-text="source">Source code on GitHub</a> · <a href="https://github.com/snaketech-tu/faktur4j/issues" rel="noopener" data-text="report-problem">Report a problem</a></p>
   <span data-text="footer">faktur4j is open source under the Apache License 2.0. PDF reading by pdf.js (Apache License 2.0).</span>
   <a href="LICENSE">LICENSE</a> · <a href="pdfjs/LICENSE">pdf.js LICENSE</a>
 </footer>

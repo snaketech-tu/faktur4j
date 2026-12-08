@@ -30,7 +30,7 @@ Every rule and what it checks: [error-codes.md](error-codes.md).
 
 ### Online
 
-The page of the current `main` is published at <https://faktur4j.snaketech.eu/> by the workflow `pages.yml` (GitHub Pages). GitHub only serves the files; the check runs in your browser like on your own server, and the invoice is not uploaded.
+The page of the current `main` is published at <https://faktur4j.snaketech.eu/> by the workflow `pages.yml` (GitHub Pages). GitHub only serves the files; the check runs in your browser like on your own server, and the invoice is not uploaded. The published site also has `robots.txt` and `sitemap.xml` (from `faktur4j-web/src/pages`, task `:faktur4j-web:pagesSite`); the zip for your own server leaves them out. The page's canonical address and link preview tags point to faktur4j.snaketech.eu in every copy.
 
 ### On your own server
 

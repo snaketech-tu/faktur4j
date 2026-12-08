@@ -89,6 +89,19 @@ val site = tasks.register<Sync>("site") {
     }
     from(rootProject.layout.projectDirectory.file("LICENSE"))
     from(rootProject.layout.projectDirectory.file("docs/logo/faktur4j-icon.svg"))
+    from(rootProject.layout.projectDirectory.file("docs/logo/faktur4j-avatar.png")) {
+        rename { "apple-touch-icon.png" }
+    }
+}
+
+// The site at faktur4j.snaketech.eu: the page plus robots.txt and sitemap.xml, which name that
+// address and so stay out of the zip that others put on their own servers.
+val pagesSite = tasks.register<Sync>("pagesSite") {
+    group = "build"
+    description = "Writes the site for GitHub Pages (faktur4j.snaketech.eu) to build/pages-site."
+    into(layout.buildDirectory.dir("pages-site"))
+    from(site)
+    from(layout.projectDirectory.dir("src/pages"))
 }
 
 val siteZip = tasks.register<Zip>("siteZip") {
