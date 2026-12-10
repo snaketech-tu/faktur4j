@@ -8,7 +8,7 @@ pdfbox = "3.0.8"
 verapdf = "1.30.4"
 kosit-validator = "1.5.0"
 # Runs the official Factur-X Schematron in the tests of faktur4j-cii; 13.x needs Java 17.
-saxon = "12.10"
+saxon = "13.1"
 teavm = "0.17.1"
 
 [libraries]
