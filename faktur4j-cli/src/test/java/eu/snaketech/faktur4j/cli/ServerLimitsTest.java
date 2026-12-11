@@ -350,14 +350,14 @@ class ServerLimitsTest {
         // One worker and no queue: the bodies may take 1 MB together. This client takes nearly all of it.
         Socket large = slowBody(maxBody - 1000, 700 * 1024);
         try {
-            Response busy = null;
-            for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20); System.nanoTime() < end; ) {
-                busy = post("/v1/invoice/validate", JSON);
-                if (busy.status == 503) {
-                    break;
-                }
-                Thread.sleep(50);
+            // Wait until the server holds the memory for all of the large body. A request sent earlier
+            // takes its share first, and then the large body is the one that finds no room.
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (server.bodyBytes() < maxBody - 1000 && System.nanoTime() < end) {
+                Thread.sleep(20);
             }
+            assertThat(server.bodyBytes()).isEqualTo(maxBody - 1000);
+            Response busy = post("/v1/invoice/validate", JSON);
             assertThat(busy.status).isEqualTo(503);
             assertThat(busy.retryAfter).isEqualTo("1");
             assertThat(busy.body).contains("\"busy\"");
