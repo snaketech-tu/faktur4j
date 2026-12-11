@@ -4,12 +4,17 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-11
+
 ### Security
 
 - The pdf.js worker of the browser checker started from the address of its script, so the Content Security Policy of the page did not hold inside it. It now starts from a blob: address, and the policy allows workers from blob: addresses only; it also allows images from the site only. [docs/browser-checker.md](docs/browser-checker.md) now says exactly what the policy guarantees and what it does not (navigation, framing), and which headers to add on your own server.
 - `faktur4j serve` converts a PDF with Ghostscript only when it is started with the new option `--allow-convert` or with `FAKTUR4J_ALLOW_CONVERT=true`; a request with `"convert": true` is otherwise answered with 403 `convert-not-allowed`. Ghostscript reads what callers send, and crafted files have escaped its sandbox before. The Docker image still contains Ghostscript for the command line tool, but its server no longer converts unless the variable is set.
 - **`faktur4j serve` needs a `Content-Type` that fits the endpoint** and answers others with 415 `unsupported-media-type`: `application/json` for `/v1/invoice/xml` and `/v1/invoice/pdf`; JSON, XML, PDF or `application/octet-stream` for the endpoints that read any invoice; PDF or `application/octet-stream` for `/v1/pdf/verify` ([docs/rest-api.md](docs/rest-api.md#endpoints)). The types that a web page can send without asking first, and a missing type, are refused, so that a page in a browser can no longer use a server on the same machine that has no token. Clients that sent no type, or `curl --data-binary` without `-H "Content-Type: ..."`, have to send one now.
 - Ghostscript gets only the environment variables it needs, no longer the token of the server. It works in a directory of its own, is stopped when it writes more than four times the size of the PDF (at least 32 MB), and its messages no longer name that directory. A stopped Ghostscript is waited for before its files are deleted, and a temporary directory with characters outside ASCII no longer breaks the conversion.
+- The Docker image upgrades its Ubuntu packages when it is built, so it no longer waits for the base image to take Ubuntu's security fixes. This removes the 15 vulnerabilities of the 1.2.0 image that had a fix (sqlite, OpenSSL, util-linux). None of the image's findings were high or critical, and none were in faktur4j or its Java libraries. The rest have no fix from Ubuntu yet.
+- CI and the release scan the Docker image and fail on a high or critical vulnerability that has a fix.
+- The new weekly workflow "Image refresh" rebuilds the image of the newest release with the latest Ubuntu updates and pushes it under the same tags (RELEASING.md).
 
 ### Added
 
@@ -18,6 +23,7 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 - `PdfAValidator.requirePart(int)` demands a part of PDF/A. Any valid PDF/A passed `PdfAValidator` before, PDF/A-1b and PDF/A-2b as well; with `requirePart(3)`, which ZUGFeRD and Factur-X need, such a file is not compliant and the first failure says which part it claims.
 - `HybridPdfFacts.EmbeddedFile.withUnknownProperties` describes an embedded file whose relationship and MIME type cannot be seen, such as with pdf.js. `HybridPdfCheck` then reports the new warning HYB-13 (`HybridPdfCheck.PROPERTIES_NOT_CHECKED`) instead of passing HYB-09 to HYB-11.
 - `PdfAValidator.maxFailures(int)`: the check stops after this many failed checks, 10,000 unless set (`PdfAValidator.DEFAULT_MAX_FAILURES`), and `PdfAReport.stoppedEarly()` tells whether it did.
+- The Docker image is also published on Docker Hub as `faktur4j/faktur4j`, as a copy of the one on the GitHub Container Registry with the same digest. Versions released before can be copied with the new workflow "Docker Hub".
 
 ### Changed
 
@@ -63,21 +69,6 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 - `faktur4j serve` keeps the memory of the bodies within (`--threads` + `--queue`) × `--max-body-mb`, as the documentation said: a body takes memory as it arrives, not as its `Content-Length` announces, a body that finds no room is answered with 503 "busy", and work that runs past its timeout keeps counting against the limit until it ends. A body with a `Content-Length` is no longer copied after it is read, and the Base64 of `POST /v1/invoice/pdf` is decoded without copies of its text. [docs/rest-api.md](docs/rest-api.md#protection) now also says what the work needs beyond the bodies, that most of the work cannot be interrupted, and what needs a proxy in front of the server.
 - `faktur4j serve` accepted a token of three or more lines, as the check for white space looked at the first line break only; the token is now checked for white space and control characters on every line.
 - `faktur4j serve` wrote the decoded path of a request into its log as it was, so that a path with an encoded line break (`%0D%0A`) could add lines of its own. Control characters in its log lines are now written as Unicode escapes.
-
-## [1.2.1] - 2026-12-07
-
-### Security
-
-- The Docker image upgrades its Ubuntu packages when it is built, so it no longer waits for the base image to take Ubuntu's security fixes. This removes the 15 vulnerabilities of the 1.2.0 image that had a fix (sqlite, OpenSSL, util-linux). None of the image's findings were high or critical, and none were in faktur4j or its Java libraries. The rest have no fix from Ubuntu yet.
-- CI and the release scan the Docker image and fail on a high or critical vulnerability that has a fix.
-- The new weekly workflow "Image refresh" rebuilds the image of the newest release with the latest Ubuntu updates and pushes it under the same tags (RELEASING.md).
-
-### Added
-
-- The Docker image is also published on Docker Hub as `faktur4j/faktur4j`, as a copy of the one on the GitHub Container Registry with the same digest. Versions released before can be copied with the new workflow "Docker Hub".
-
-### Fixed
-
 - The message of BR-DE-15 no longer suggests that BT-10 must be a Leitweg-ID: an XRechnung needs a buyer reference, but any reference the buyer gave meets the rule. The rule is checked for XRechnung invoices only, as before; a test now asserts that no other profile asks for a buyer reference.
 - The browser checker put no spaces between the rule, the path and the message of an issue, so copied issues read "BR-DE-15BT-10The buyer ...".
 
@@ -155,8 +146,8 @@ The first release.
 
 The libraries run on Java 8 and newer. `faktur4j-core`, `faktur4j-cii`, `faktur4j-ubl` and `faktur4j-json` have no runtime dependencies.
 
-[Unreleased]: https://github.com/snaketech-tu/faktur4j/compare/v1.2.1...HEAD
-[1.2.1]: https://github.com/snaketech-tu/faktur4j/compare/v1.2.0...v1.2.1
+[Unreleased]: https://github.com/snaketech-tu/faktur4j/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/snaketech-tu/faktur4j/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/snaketech-tu/faktur4j/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/snaketech-tu/faktur4j/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/snaketech-tu/faktur4j/releases/tag/v1.0.0
