@@ -8,6 +8,16 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 - The browser checker page has a description, a canonical address, link previews with their own image (Open Graph, Twitter), structured data (schema.org `WebApplication`) and, on faktur4j.snaketech.eu, `robots.txt` and `sitemap.xml`. Its header links to the GitHub repository, its footer to snake.tech, the source code and the issue tracker. The tab title follows the chosen language.
 
+### Fixed
+
+- `CiiWriter` left elements in MINIMUM, BASIC WL and BASIC that the schema of the profile allows but its Schematron reports as not used in the given context: the address and VAT identifier of the buyer and the VAT total in the accounting currency in MINIMUM, the trading name of the buyer in BASIC WL and BASIC, the base amount and percentage of a line allowance or charge in BASIC, and others. They are left out now; a test derives the list from the official Schematron. The Factur-X tests now also fail on such reports, not only on failed assertions.
+- `CiiReader` and `UblReader` tell the VAT total (BT-110) and the VAT total in the accounting currency (BT-111) apart by their currency, not by their order. A MINIMUM invoice with both, which has no `TaxCurrencyCode`, had its VAT total overwritten, and the subtotals of a UBL tax total in the accounting currency ended up in the VAT breakdown.
+- The readers take a charge indicator of `1` or `0` as the XML Schema boolean it is; `CiiReader` read every `1` as an allowance. A charge indicator with another value, or none, is refused instead of being read as an allowance.
+- A charge on the price of a line was read as a price discount (BT-147). `CiiReader` now reads only the net price (BT-146) of such a line, and adds up several price discounts; `UblReader` refuses a price charge, which the model cannot hold and PEPPOL-EN16931-R044 forbids.
+- `CiiWriter` wrote a note with a subject code but no text, such as `#REG#` from UBL, without the `ram:Content` the schema requires; `CiiReader` keeps such a note.
+- `UblWriter` wrote a tax total without a tax amount for an invoice with a VAT breakdown but no totals, and a VAT total of 0.00 for an invoice with neither a VAT total nor a breakdown. It now writes the sum of the breakdown, or no tax total.
+- The readers ignore elements of other namespaces, such as UBL extensions, which could stand in for an element of the same local name.
+
 ## [1.2.1] - 2026-12-07
 
 ### Security
