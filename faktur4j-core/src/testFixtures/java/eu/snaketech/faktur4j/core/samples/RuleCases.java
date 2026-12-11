@@ -98,6 +98,7 @@ public final class RuleCases {
         category(Category.IP, Profile.BASIC, "BR-AF-");
         category(Category.IG, Profile.BASIC, "BR-AG-");
         categoryExtras();
+        syntaxRules();
         extended();
         xrechnung();
         peppol();
@@ -239,6 +240,24 @@ public final class RuleCases {
         Invoice accounting = withAccountingCurrency();
         en("BR-53", "a VAT accounting currency without the VAT total in it", accounting,
                 totals(accounting, t -> t.totalVatInAccountingCurrency(null)));
+    }
+
+    /**
+     * Where the CEN artefacts for CII and UBL differ: UBL always needs the VAT total (BR-CO-15), and
+     * CII refuses a VAT breakdown of a category that nothing uses (BR-x-01).
+     */
+    private void syntaxRules() {
+        Invoice rich = rich();
+        DocumentTotals totals = rich.totals();
+        cases.add(new RuleCase("BR-CO-15", "ubl", Syntax.UBL, Profile.EN16931, Severity.ERROR,
+                "no VAT total, and a total with VAT that equals the total without VAT, which CII accepts", rich,
+                totals(rich, t -> t.totalVat(null).totalWithVat(totals.totalWithoutVat())
+                        .amountDueForPayment(totals.amountDueForPayment().minus(totals.totalVat())))));
+        cases.add(new RuleCase("BR-E-01", "unused", Syntax.CII, Profile.EN16931, Severity.ERROR,
+                "a VAT breakdown of the category E that no line, allowance or charge uses, which UBL accepts", rich,
+                with(rich, b -> b.addVatBreakdown(VatBreakdown.builder().category(VatCategory.EXEMPT)
+                        .rate(Percentage.of("0")).taxableAmount(Amount.ZERO).taxAmount(Amount.ZERO)
+                        .exemptionReason("Exemption reason").build()))));
     }
 
     private void payment() {

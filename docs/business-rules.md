@@ -7,7 +7,7 @@ Every business rule of the official validation artefacts, and what faktur4j does
 - **One case per rule.** `RuleCases` (core test fixtures) holds, for every rule faktur4j reports, an invoice that keeps the rule and one that breaks it with a single change. `EveryRuleTest` checks that the first has no issue of the rule and no error at all, and that the second reports exactly that rule with its severity. It also fails when a rule in the code has no case, or when a check reports a rule that has none.
 - **Against the official Factur-X Schematron.** `OfficialRuleCasesTest` writes both invoices of every EN16931, BASIC and EXTENDED case as CII and runs the official schema and Schematron of the profile on them: the first must be accepted, the second refused for the same rule.
 - **Against the KoSIT validator.** The tests write both invoices of every EN16931 and XRechnung case as CII and as UBL; the task `kositRuleCases` runs the KoSIT validator with the official XRechnung configuration on them in CI and fails on any disagreement.
-- **Rules of one syntax.** A few rules of the XRechnung extension exist in one syntax only: the sub invoice lines and third party payments in UBL (BR-DEX-02, 03, 09 to 12), the warning on parent lines in CII (BR-DEX-15). Their cases name the syntax, are checked with `BusinessRules.check(invoice, syntax)` and are written in that syntax only.
+- **Rules of one syntax.** A few rules of the XRechnung extension exist in one syntax only: the sub invoice lines and third party payments in UBL (BR-DEX-02, 03, 09 to 12), the warning on parent lines in CII (BR-DEX-15). Where the CEN artefacts for CII and UBL differ, a case shows each side: a VAT total (BT-110) is required in UBL (BR-CO-15), and a VAT breakdown of a category nothing uses is refused in CII (BR-E-01). Their cases name the syntax, are checked with `BusinessRules.check(invoice, syntax)` and are written in that syntax only.
 - **Code lists.** The code list rules take their codes from `en16931-code-lists.properties`, which is written from the CEN artefacts; the task `checkEn16931CodeLists` fails in CI when the file no longer matches them.
 - Where an official validator does not report the same rule, `OfficialExpectations` says what it does instead and why. The tests fail when such a case starts to behave as the default, so the list stays true. These differences are listed [below](#differences-from-the-official-artefacts).
 
@@ -52,6 +52,15 @@ Each of these is a test expectation in `OfficialExpectations`, so a change in fa
 - **BR-AF-05** (CEN UBL): allows a line rate of zero for IGIC, while the CII rule and faktur4j require a rate above zero.
 - **BR-O-01** (CEN CII): is checked on a breakdown, so an invoice without its only breakdown is refused for BR-CO-18 instead.
 - **Code lists of CII and UBL differ** in a few codes: AN (CII) and SS (UBL) as country codes (BR-CL-14, BR-CL-15), SEPA as a party identifier scheme (UBL, BR-CL-10), and 18 more note subject codes in CII (BR-CL-08). faktur4j accepts what either artefact accepts.
+
+### Where the CEN artefacts for CII and UBL differ
+
+`BusinessRules.check(invoice, syntax)` follows the artefact of the syntax it is given; the command line tool, the REST server and `HybridPdfCheck` pass the syntax of the XML they read. The Factur-X profiles exist in CII only and are always checked as CII. Without a syntax, `en16931()` and `xrechnung()` follow UBL in the first three points and CII in the last.
+
+- **BR-x-01** (categories Z, E, AE, K, G, O): CII also refuses a VAT breakdown of a category that no line, allowance or charge uses.
+- **BR-x-08**: UBL allows a difference below 1 for S, L and M and none for the other categories; CII compares rounded sums, with no difference for S, L, M and O and a difference up to 1 for the others.
+- **BR-CO-17**: CII also accepts a tax amount that differs by exactly 1.
+- **BR-CO-15**: UBL always needs the invoice total VAT amount (BT-110); CII accepts an invoice without it if the total with VAT (BT-112) equals the total without VAT (BT-109), whatever the VAT breakdown says (BR-CO-14 then has nothing to compare).
 
 ### Where the validators apply other settings
 
