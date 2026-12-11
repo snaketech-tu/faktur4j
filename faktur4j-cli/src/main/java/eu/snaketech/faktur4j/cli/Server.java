@@ -21,15 +21,19 @@ import java.io.PrintStream;
 import java.io.UnsupportedEncodingException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -43,16 +47,20 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The REST server: the commands of the tool over HTTP, for programs in any language.
  *
- * <p>It keeps no state and no data. It protects itself without a gateway in front of it: requests
- * have to arrive within a time limit and below a size limit, only a fixed number of requests are
- * worked on at once and only a fixed number wait for a worker, the work on one request has a time
- * limit, the number of open connections is limited, and callers can be asked for a token. It has no
- * TLS. See {@code docs/rest-api.md} for the endpoints.
+ * <p>It keeps no state and no data. It limits what requests can take: they have to arrive within a
+ * time limit and below a size limit, their bodies together have a memory limit, only a fixed number
+ * of requests are worked on at once and only a fixed number wait for a worker, the work on one
+ * request has a time limit, the number of open connections is limited, and callers can be asked for
+ * a token. It has no TLS and no limits per caller, and work that ignores interrupts runs on past its
+ * time limit; {@code docs/rest-api.md} says what needs a proxy, and lists the endpoints.
  *
  * <p>The timeouts for receiving and sending and the connection limit are settings of the HTTP server
  * of the JDK. The JDK reads them once per process, when the first server is created; they are only
@@ -63,6 +71,15 @@ final class Server {
     private static final String JSON = "application/json; charset=utf-8";
     private static final String XML = "application/xml; charset=utf-8";
     private static final String PDF = "application/pdf";
+    /** The media types of a body that is JSON. */
+    private static final Set<String> JSON_BODY = Collections.singleton("application/json");
+    /** The media types of a body that is an invoice as JSON, XML or PDF; the server reads which from the body. */
+    private static final Set<String> INVOICE_BODY = Collections.unmodifiableSet(new LinkedHashSet<String>(
+            Arrays.asList("application/json", "application/xml", "text/xml", "application/pdf",
+                    "application/octet-stream")));
+    /** The media types of a body that is a PDF. */
+    private static final Set<String> PDF_BODY = Collections.unmodifiableSet(new LinkedHashSet<String>(
+            Arrays.asList("application/pdf", "application/octet-stream")));
     private static final Set<String> QUERY_PARAMETERS = new HashSet<String>(Arrays.asList(
             "syntax", "rules", "calculate", "validate", "language"));
     private static final Set<String> HYBRID_PROPERTIES = new HashSet<String>(Arrays.asList(
@@ -73,6 +90,8 @@ final class Server {
      * answer "busy" and "health" at once.
      */
     private static final int SPARE_CONNECTION_THREADS = 4;
+    /** The size of the buffer a body is read into first; it grows with what arrives. */
+    private static final int FIRST_BODY_BUFFER = 64 * 1024;
     /** How long a thread that reads requests stays when there is nothing to read. */
     private static final int IDLE_CONNECTION_THREAD_SECONDS = 60;
 
@@ -83,10 +102,17 @@ final class Server {
     private final Semaphore admitted;
     /** A place for each request that is worked on; held until its work really ends. */
     private final Semaphore working;
+    /** The most memory that the bodies of all requests take at once: (threads + queue) x largest body. */
+    private final long bodyBudget;
+    /** The memory that the bodies of requests take now, from the start of reading until their work ends. */
+    private final AtomicLong bodyBytes = new AtomicLong();
     private final ServerLimits limits;
     private final byte[] tokenDigest;
     private final PrintStream log;
     private final CountDownLatch stopped = new CountDownLatch(1);
+    private final AtomicBoolean stopping = new AtomicBoolean();
+    /** The error that made the server stop, or {@code null}. */
+    private final AtomicReference<Throwable> failure = new AtomicReference<Throwable>();
     private final Map<String, Work> extraEndpoints = new ConcurrentHashMap<String, Work>();
 
     /**
@@ -102,6 +128,7 @@ final class Server {
         this.tokenDigest = limits.token == null ? null : sha256(limits.token);
         this.admitted = new Semaphore(limits.threads + limits.queue);
         this.working = new Semaphore(limits.threads);
+        this.bodyBudget = (long) (limits.threads + limits.queue) * limits.maxBody;
         configureJdkServer(limits);
         // The HTTP server of the JDK reads the request line and the headers on these threads, so a slow
         // client holds one until --request-timeout. The pool grows up to one thread for every connection
@@ -226,8 +253,11 @@ final class Server {
         http.start();
     }
 
-    /** Stops the server; requests in progress get up to two seconds to finish. */
+    /** Stops the server; requests in progress get up to two seconds to finish. Later calls do nothing. */
     void stop() {
+        if (!stopping.compareAndSet(false, true)) {
+            return;
+        }
         http.stop(2);
         connections.shutdownNow();
         workers.shutdownNow();
@@ -245,6 +275,38 @@ final class Server {
 
     InetSocketAddress address() {
         return http.getAddress();
+    }
+
+    /**
+     * The error that made the server stop, or {@code null} if it did not stop on its own. The JVM
+     * may not work reliably after it, so the process should end and be started again.
+     */
+    Throwable failure() {
+        return failure.get();
+    }
+
+    /**
+     * Stops the server after an error that may have left the JVM broken: it ran out of memory, or
+     * reports a flaw of its own. A deep recursion ({@link StackOverflowError}) is not among them: it
+     * ends with the stack of its thread, and leaves the rest as it was.
+     */
+    private void failed(Throwable error) {
+        if (failure.compareAndSet(null, error)) {
+            log.println(printable("The server stops after " + error + ": the JVM may not work reliably any more. "
+                    + "Start the server again."));
+            Thread stopper = new Thread(this::stop, "faktur4j-stop");
+            stopper.setDaemon(true);
+            stopper.start();
+        }
+    }
+
+    static boolean isFatal(Throwable error) {
+        return error instanceof VirtualMachineError && !(error instanceof StackOverflowError);
+    }
+
+    /** The memory that the bodies of requests take now; for tests. */
+    long bodyBytes() {
+        return bodyBytes.get();
     }
 
     // ---- requests ----
@@ -274,8 +336,8 @@ final class Server {
             } catch (InvoiceFormatException e) {
                 error(exchange, 400, "unreadable", e.getMessage(), null);
             } catch (RuntimeException e) {
-                log.println("Unexpected failure in " + exchange.getRequestMethod() + " "
-                        + exchange.getRequestURI().getPath() + ": " + e);
+                log.println(printable("Unexpected failure in " + exchange.getRequestMethod() + " "
+                        + exchange.getRequestURI().getPath() + ": " + e));
                 error(exchange, 500, "internal-error", "The request failed unexpectedly.", null);
             }
         } finally {
@@ -302,31 +364,31 @@ final class Server {
                 respond(exchange, 200, JSON, InvoiceJsonSchema.toJson().getBytes(StandardCharsets.UTF_8));
                 return;
             case "/v1/invoice/xml":
-                method(exchange, "POST");
+                post(exchange, JSON_BODY);
                 process(exchange, XML, body -> Documents.xml(prepared(body, query), query.get("syntax")));
                 return;
             case "/v1/invoice/json":
-                method(exchange, "POST");
+                post(exchange, INVOICE_BODY);
                 process(exchange, JSON, body -> InvoiceJsonWriter.create()
                         .toBytes(Documents.prepare(Documents.read(body), flag(query, "calculate", false), false,
                                 null)));
                 return;
             case "/v1/invoice/render":
-                method(exchange, "POST");
+                post(exchange, INVOICE_BODY);
                 process(exchange, PDF, body -> Documents.render(Documents.prepare(Documents.read(body),
                         flag(query, "calculate", false), false, null), query.get("language"), null));
                 return;
             case "/v1/invoice/validate":
-                method(exchange, "POST");
+                post(exchange, INVOICE_BODY);
                 process(exchange, JSON, body -> ValidationResultJson.toJson(Documents.validate(body,
                         flag(query, "calculate", false), query.get("rules"))).getBytes(StandardCharsets.UTF_8));
                 return;
             case "/v1/invoice/pdf":
-                method(exchange, "POST");
-                process(exchange, PDF, Server::hybrid);
+                post(exchange, JSON_BODY);
+                process(exchange, PDF, this::hybrid);
                 return;
             case "/v1/pdf/verify":
-                method(exchange, "POST");
+                post(exchange, PDF_BODY);
                 process(exchange, JSON, body -> {
                     PdfAReport report = PdfAValidator.create().validate(body);
                     Map<String, Object> result = new LinkedHashMap<String, Object>();
@@ -341,7 +403,7 @@ final class Server {
                 if (extra == null) {
                     throw new HttpError(404, "not-found", "There is no " + path + ".");
                 }
-                method(exchange, "POST");
+                post(exchange, INVOICE_BODY);
                 process(exchange, "application/octet-stream", extra);
         }
     }
@@ -359,37 +421,53 @@ final class Server {
     }
 
     /**
-     * Reads the body and has a worker do the work, within the limits: a request that finds the queue
-     * full, or no worker within the request timeout, is answered "busy"; work that takes longer than
-     * the processing timeout is answered "timeout".
+     * Reads the body and has a worker do the work, within the limits: a body that the memory for
+     * bodies has no room for, a request that finds the queue full, or no worker within the request
+     * timeout, is answered "busy"; work that takes longer than the processing timeout is answered
+     * "timeout".
+     *
+     * <p>The body is read before the request takes a place among the workers and in the queue, so
+     * that clients that send their bodies slowly hold a connection and the memory of what they have
+     * sent, not a place. The JDK cuts off a request that has not arrived within the request timeout.
      */
     private void process(HttpExchange exchange, String type, Work work) throws IOException {
         // A body that is too large is refused before anything else, as it can never succeed.
-        checkDeclaredLength(exchange);
-        if (!admitted.tryAcquire()) {
-            throw busy();
-        }
+        long declared = declaredLength(exchange);
+        Reservation reservation = new Reservation();
+        boolean handedOver = false;
         byte[] answer;
         try {
-            byte[] body = body(exchange);
-            if (!working.tryAcquire(limits.requestTimeoutSeconds, TimeUnit.SECONDS)) {
+            byte[] body = body(exchange, declared, reservation);
+            if (!admitted.tryAcquire()) {
                 throw busy();
             }
-            Job job = new Job(work, body);
             try {
-                workers.execute(job);
-            } catch (RejectedExecutionException e) {
-                working.release();
+                if (!working.tryAcquire(limits.requestTimeoutSeconds, TimeUnit.SECONDS)) {
+                    throw busy();
+                }
+                Job job = new Job(work, body, reservation);
+                body = null;
+                try {
+                    workers.execute(job);
+                    handedOver = true;
+                } catch (RejectedExecutionException e) {
+                    working.release();
+                    throw new HttpError(503, "busy", "The server is stopping.");
+                }
+                answer = job.await(limits.processingTimeoutSeconds);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 throw new HttpError(503, "busy", "The server is stopping.");
+            } finally {
+                // Given back before the answer is sent: a client that sends its next request as soon as it
+                // has the answer must find the place free again, not get "busy".
+                admitted.release();
             }
-            answer = job.await(limits.processingTimeoutSeconds);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new HttpError(503, "busy", "The server is stopping.");
         } finally {
-            // Given back before the answer is sent: a client that sends its next request as soon as it
-            // has the answer must find the place free again, not get "busy".
-            admitted.release();
+            // A job gives the memory of its body back when it ends.
+            if (!handedOver) {
+                reservation.release();
+            }
         }
         respond(exchange, 200, type, answer);
     }
@@ -400,45 +478,96 @@ final class Server {
         return error;
     }
 
+    /** The share of the memory for bodies that one request holds, until it is given back. */
+    private final class Reservation {
+
+        private final AtomicLong bytes = new AtomicLong();
+
+        /** Takes more of the memory for bodies, or answers "busy" when there is not enough left. */
+        void grow(long more) {
+            for (long used = bodyBytes.get(); ; used = bodyBytes.get()) {
+                if (used + more > bodyBudget) {
+                    throw busy();
+                }
+                if (bodyBytes.compareAndSet(used, used + more)) {
+                    bytes.addAndGet(more);
+                    return;
+                }
+            }
+        }
+
+        /** Gives back part of the memory. */
+        void shrink(long fewer) {
+            bytes.addAndGet(-fewer);
+            bodyBytes.addAndGet(-fewer);
+        }
+
+        /** Gives back all of the memory; later calls do nothing. */
+        void release() {
+            bodyBytes.addAndGet(-bytes.getAndSet(0));
+        }
+    }
+
     /**
-     * The work on one request, run by a worker. Its place among the workers is given back when the
-     * work really ends, even if nobody waits for the answer any more, so that work that runs too long
-     * keeps counting against the limit.
+     * The work on one request, run by a worker. Its place among the workers and the memory of its
+     * body are given back when the work really ends, even if nobody waits for the answer any more,
+     * so that work that runs too long keeps counting against the limits.
      */
     private final class Job implements Runnable {
 
         private final Work work;
-        private final byte[] body;
+        private final Reservation reservation;
         private final CompletableFuture<byte[]> result = new CompletableFuture<byte[]>();
+        private byte[] body;
         private Thread thread;
         private boolean abandoned;
 
-        Job(Work work, byte[] body) {
+        Job(Work work, byte[] body, Reservation reservation) {
             this.work = work;
             this.body = body;
+            this.reservation = reservation;
         }
 
         @Override
         public void run() {
             synchronized (this) {
                 if (abandoned) {
-                    working.release();
+                    body = null;
+                    end();
                     return;
                 }
                 thread = Thread.currentThread();
             }
             try {
-                result.complete(work.run(body));
+                // Handed over, not kept here, so that the work can let go of the body once it has read it.
+                result.complete(work.run(take()));
             } catch (Throwable e) {
+                // The request is answered with 500 in any case. An error that may have broken the JVM
+                // stops the server too, and goes on to the thread, which ends.
                 result.completeExceptionally(e);
+                if (isFatal(e)) {
+                    failed(e);
+                    throw (VirtualMachineError) e;
+                }
             } finally {
                 synchronized (this) {
                     thread = null;
                     // An interrupt meant for this work must not reach the next one.
                     Thread.interrupted();
                 }
-                working.release();
+                end();
             }
+        }
+
+        private synchronized byte[] take() {
+            byte[] taken = body;
+            body = null;
+            return taken;
+        }
+
+        private void end() {
+            reservation.release();
+            working.release();
         }
 
         byte[] await(int seconds) throws InterruptedException {
@@ -507,10 +636,12 @@ final class Server {
     /**
      * Builds a hybrid PDF from a JSON object with the PDF in Base64 as {@code pdf}, or
      * {@code render} to have it drawn, and either the invoice as {@code invoice} or finished CII XML
-     * in Base64 as {@code xml}.
+     * in Base64 as {@code xml}. Converting the PDF with Ghostscript has to be allowed.
      */
-    private static byte[] hybrid(byte[] body) {
+    private byte[] hybrid(byte[] body) {
         Object parsed = Json.parse(body);
+        // The body is not needed any more; the PDF in it, decoded, can be as large.
+        body = null;
         if (!(parsed instanceof Map)) {
             throw new InvoiceFormatException("The body has to be a JSON object.");
         }
@@ -519,6 +650,12 @@ final class Server {
             if (!HYBRID_PROPERTIES.contains(String.valueOf(key))) {
                 throw new InvoiceFormatException("Unknown property '" + key + "'.");
             }
+        }
+        boolean convert = flag(request, "convert", false);
+        if (convert && !limits.convert) {
+            // Ghostscript is large and has had flaws that let a crafted file escape -dSAFER.
+            throw new HttpError(403, "convert-not-allowed", "This server does not convert PDFs to PDF/A. Send a "
+                    + "PDF/A file, or have the server started with --allow-convert.");
         }
         byte[] pdf = base64(request, "pdf");
         boolean render = flag(request, "render", false);
@@ -549,8 +686,7 @@ final class Server {
         if (render) {
             pdf = Documents.render(read, language, logo);
         }
-        return Documents.hybrid(pdf, xml, profile,
-                flag(request, "convert", false), flag(request, "verify", false));
+        return Documents.hybrid(pdf, xml, profile, convert, flag(request, "verify", false));
     }
 
     // ---- small helpers ----
@@ -563,37 +699,77 @@ final class Server {
         }
     }
 
-    private void checkDeclaredLength(HttpExchange exchange) {
-        String length = exchange.getRequestHeaders().getFirst("Content-Length");
-        if (length != null) {
-            long declared;
-            try {
-                declared = Long.parseLong(length.trim());
-            } catch (NumberFormatException e) {
-                throw new HttpError(400, "bad-request", "The Content-Length is not a number.");
-            }
-            if (declared > limits.maxBody) {
-                throw tooLarge();
-            }
+    /**
+     * Refuses the request unless it is a POST with a body of one of the given media types. A web page
+     * can send any site a POST with {@code text/plain}, {@code multipart/form-data} or
+     * {@code application/x-www-form-urlencoded}, or with no type, without asking it first; a server on
+     * the same machine without a token would otherwise do what such a page asks.
+     */
+    private static void post(HttpExchange exchange, Set<String> types) {
+        method(exchange, "POST");
+        String header = exchange.getRequestHeaders().getFirst("Content-Type");
+        int parameters = header == null ? -1 : header.indexOf(';');
+        String type = header == null ? null
+                : (parameters < 0 ? header : header.substring(0, parameters)).trim().toLowerCase(Locale.ROOT);
+        if (type == null || !types.contains(type)) {
+            throw new HttpError(415, "unsupported-media-type", (type == null ? "The request has no Content-Type"
+                    : "The Content-Type " + type + " is not taken here") + "; send the body as "
+                    + String.join(", ", types) + ".");
         }
     }
 
-    private byte[] body(HttpExchange exchange) throws IOException {
+    /** The length the head announces, or -1 for none; a length above the limit is refused. */
+    private long declaredLength(HttpExchange exchange) {
+        String length = exchange.getRequestHeaders().getFirst("Content-Length");
+        if (length == null) {
+            return -1;
+        }
+        long declared;
+        try {
+            declared = Long.parseLong(length.trim());
+        } catch (NumberFormatException e) {
+            throw new HttpError(400, "bad-request", "The Content-Length is not a number.");
+        }
+        if (declared > limits.maxBody) {
+            throw tooLarge();
+        }
+        return declared;
+    }
+
+    /**
+     * Reads the body into a buffer that grows with what arrives, up to the announced length: a client
+     * that announces a large body and sends little holds little memory. With a length, the buffer ends
+     * up exactly as large as the body and is not copied again.
+     */
+    private byte[] body(HttpExchange exchange, long declared, Reservation reservation) throws IOException {
         int maxBody = limits.maxBody;
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        int end = declared >= 0 ? (int) declared : maxBody;
+        byte[] buffer = new byte[Math.min(end, FIRST_BODY_BUFFER)];
+        reservation.grow(buffer.length);
+        int length = 0;
         byte[] chunk = new byte[8192];
         try (InputStream in = exchange.getRequestBody()) {
             for (int n = in.read(chunk); n >= 0; n = in.read(chunk)) {
-                if (buffer.size() + n > maxBody) {
+                if (length + n > maxBody) {
                     throw tooLarge();
                 }
-                buffer.write(chunk, 0, n);
+                if (length + n > buffer.length) {
+                    int size = (int) Math.min(Math.max(2L * buffer.length, length + n), Math.max(end, length + n));
+                    reservation.grow(size - buffer.length);
+                    buffer = Arrays.copyOf(buffer, size);
+                }
+                System.arraycopy(chunk, 0, buffer, length, n);
+                length += n;
             }
         }
-        if (buffer.size() == 0) {
+        if (length == 0) {
             throw new HttpError(400, "bad-request", "The request has no body.");
         }
-        return buffer.toByteArray();
+        if (length == buffer.length) {
+            return buffer;
+        }
+        reservation.shrink(buffer.length - length);
+        return Arrays.copyOf(buffer, length);
     }
 
     private HttpError tooLarge() {
@@ -652,11 +828,95 @@ final class Server {
     private static byte[] base64(Map<?, ?> values, String name) {
         String text = string(values, name);
         try {
-            // Line breaks are allowed, as many Base64 encoders add them.
-            return text == null ? null : Base64.getDecoder().decode(text.replaceAll("\\s", ""));
+            return text == null ? null : decodeBase64(text);
         } catch (IllegalArgumentException e) {
             throw new HttpError(400, "bad-request", "'" + name + "' is not valid Base64.");
         }
+    }
+
+    /**
+     * Decodes Base64 that may contain white space, as many encoders break the lines, without a copy
+     * of the text: the decoded bytes are written block by block into an array of their exact size.
+     * The padding at the end may be left out.
+     *
+     * @throws IllegalArgumentException if the text is not Base64
+     */
+    static byte[] decodeBase64(String text) {
+        int data = 0;
+        int padding = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '=') {
+                padding++;
+            } else if (!isSpace(c)) {
+                if (padding > 0) {
+                    throw new IllegalArgumentException("Base64 continues after its padding.");
+                }
+                data++;
+            }
+        }
+        if (data % 4 == 1 || padding > 2 || (padding > 0 && (data + padding) % 4 != 0)) {
+            throw new IllegalArgumentException("Base64 ends wrongly.");
+        }
+        byte[] decoded = new byte[(int) ((long) data * 3 / 4)];
+        Base64.Decoder decoder = Base64.getDecoder();
+        // A multiple of four characters, so that every block but the last decodes on its own.
+        byte[] block = new byte[4096];
+        int filled = 0;
+        int written = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '=' || isSpace(c)) {
+                continue;
+            }
+            if (c > 0x7f) {
+                throw new IllegalArgumentException("Base64 has no character " + c + ".");
+            }
+            block[filled++] = (byte) c;
+            if (filled == block.length) {
+                written += decodeBlock(decoder, block, filled, decoded, written);
+                filled = 0;
+            }
+        }
+        decodeBlock(decoder, block, filled, decoded, written);
+        return decoded;
+    }
+
+    private static int decodeBlock(Base64.Decoder decoder, byte[] block, int length, byte[] target, int offset) {
+        if (length == 0) {
+            return 0;
+        }
+        ByteBuffer bytes = decoder.decode(ByteBuffer.wrap(block, 0, length));
+        int decoded = bytes.remaining();
+        bytes.get(target, offset, decoded);
+        return decoded;
+    }
+
+    /** The white space that {@code \s} of a regular expression matches. */
+    private static boolean isSpace(char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == 0x0B || c == '\f' || c == '\r';
+    }
+
+    /**
+     * A text for the log with its control characters and line separators written as Unicode escapes:
+     * the decoded path of a request may contain line breaks, and must not add lines of its own to the
+     * log.
+     */
+    static String printable(String text) {
+        StringBuilder result = null;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            boolean control = Character.isISOControl(c) || c == '\u2028' || c == '\u2029';
+            if (control && result == null) {
+                result = new StringBuilder(text.length() + 16).append(text, 0, i);
+            }
+            if (control) {
+                result.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+            } else if (result != null) {
+                result.append(c);
+            }
+        }
+        return result == null ? text : result.toString();
     }
 
     private static byte[] json(Map<String, Object> value) {

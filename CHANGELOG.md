@@ -60,6 +60,20 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 - `HybridPdfWriter` gives the attachments of a PDF/A-2 input what PDF/A-3 asks of every embedded file: a relationship (`Unspecified`), a place among the associated files of the document, and a MIME type and file name where they are missing. The result failed veraPDF before (ISO 19005-3, 6.8). Its Javadoc and the README say which differences between PDF/A-1 and PDF/A-3 it cannot repair.
 - `HybridPdfWriter` removes the `bytes` and `encoding` attributes from the `xpacket` header of the XMP metadata, which PDF/A-1 allows and PDF/A-3 forbids, and it also replaces a Factur-X or ZUGFeRD extension schema written in the short attribute form of RDF, which it left as a second schema before.
 
+### Security
+
+- `faktur4j serve` converts a PDF with Ghostscript only when it is started with the new option `--allow-convert` or with `FAKTUR4J_ALLOW_CONVERT=true`; a request with `"convert": true` is otherwise answered with 403 `convert-not-allowed`. Ghostscript reads what callers send, and crafted files have escaped its sandbox before. The Docker image still contains Ghostscript for the command line tool, but its server no longer converts unless the variable is set.
+- **`faktur4j serve` needs a `Content-Type` that fits the endpoint** and answers others with 415 `unsupported-media-type`: `application/json` for `/v1/invoice/xml` and `/v1/invoice/pdf`; JSON, XML, PDF or `application/octet-stream` for the endpoints that read any invoice; PDF or `application/octet-stream` for `/v1/pdf/verify` ([docs/rest-api.md](docs/rest-api.md#endpoints)). The types that a web page can send without asking first, and a missing type, are refused, so that a page in a browser can no longer use a server on the same machine that has no token. Clients that sent no type, or `curl --data-binary` without `-H "Content-Type: ..."`, have to send one now.
+- Ghostscript gets only the environment variables it needs, no longer the token of the server. It works in a directory of its own, is stopped when it writes more than four times the size of the PDF (at least 32 MB), and its messages no longer name that directory. A stopped Ghostscript is waited for before its files are deleted, and a temporary directory with characters outside ASCII no longer breaks the conversion.
+
+### Fixed
+
+- `faktur4j serve`: clients that sent a complete head and then their body very slowly held a place among the workers and in the queue until the request timeout, so 24 of them could keep the server answering 503 "busy". A request now takes its place only when its body has arrived; the bodies being read take memory, not places.
+- `faktur4j serve` went on after the work on a request ran out of memory, with a JVM that may no longer work reliably. It now answers that request with 500, stops and ends with exit code 3, so that Docker (`--restart`) or Kubernetes start it again. A stack overflow is still only answered with 500.
+- `faktur4j serve` keeps the memory of the bodies within (`--threads` + `--queue`) × `--max-body-mb`, as the documentation said: a body takes memory as it arrives, not as its `Content-Length` announces, a body that finds no room is answered with 503 "busy", and work that runs past its timeout keeps counting against the limit until it ends. A body with a `Content-Length` is no longer copied after it is read, and the Base64 of `POST /v1/invoice/pdf` is decoded without copies of its text. [docs/rest-api.md](docs/rest-api.md#protection) now also says what the work needs beyond the bodies, that most of the work cannot be interrupted, and what needs a proxy in front of the server.
+- `faktur4j serve` accepted a token of three or more lines, as the check for white space looked at the first line break only; the token is now checked for white space and control characters on every line.
+- `faktur4j serve` wrote the decoded path of a request into its log as it was, so that a path with an encoded line break (`%0D%0A`) could add lines of its own. Control characters in its log lines are now written as Unicode escapes.
+
 ## [1.2.1] - 2026-12-07
 
 ### Security

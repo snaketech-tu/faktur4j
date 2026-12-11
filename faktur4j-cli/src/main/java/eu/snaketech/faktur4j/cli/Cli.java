@@ -101,6 +101,10 @@ final class Cli {
             "      --token-file <file>    Ask callers for the token in this file, sent as",
             "                             'Authorization: Bearer <token>'. The environment",
             "                             variable FAKTUR4J_TOKEN does the same.",
+            "      --allow-convert        Let callers have a PDF converted to PDF/A with",
+            "                             Ghostscript ('convert' of /v1/invoice/pdf). Off by",
+            "                             default, as Ghostscript then reads what callers send.",
+            "                             FAKTUR4J_ALLOW_CONVERT=true does the same.",
             "  version                    Print the version.",
             "  help                       Print this help.",
             "",
@@ -113,6 +117,8 @@ final class Cli {
 
     /** The environment variable with the token of the REST server. */
     static final String TOKEN_VARIABLE = "FAKTUR4J_TOKEN";
+    /** The environment variable that does what {@code --allow-convert} does. */
+    static final String ALLOW_CONVERT_VARIABLE = "FAKTUR4J_ALLOW_CONVERT";
 
     private final InputStream in;
     private final PrintStream out;
@@ -325,20 +331,10 @@ final class Cli {
     }
 
     private int serve(List<String> rest) {
-        Arguments arguments = arguments(rest, 0, set("--host", "--port", "--max-body-mb", "--threads", "--queue",
-                "--request-timeout", "--processing-timeout", "--max-connections", "--token-file"), set());
+        Arguments arguments = serveArguments(rest);
         int port = number(arguments, "--port", 8080, 0, 65535);
         String host = arguments.value("--host", "127.0.0.1");
-        ServerLimits defaults = ServerLimits.defaults();
-        ServerLimits limits = defaults
-                .withMaxBody(number(arguments, "--max-body-mb", defaults.maxBody / (1024 * 1024), 1, 1024) * 1024
-                        * 1024)
-                .withWorkers(number(arguments, "--threads", defaults.threads, 1, 1024),
-                        number(arguments, "--queue", defaults.queue, 0, 10000))
-                .withTimeouts(number(arguments, "--request-timeout", defaults.requestTimeoutSeconds, 1, 3600),
-                        number(arguments, "--processing-timeout", defaults.processingTimeoutSeconds, 1, 86400))
-                .withMaxConnections(number(arguments, "--max-connections", defaults.maxConnections, 1, 100000))
-                .withToken(token(arguments.value("--token-file")));
+        ServerLimits limits = limits(arguments);
         Server server;
         try {
             server = new Server(new InetSocketAddress(host, port), limits, err);
@@ -351,9 +347,50 @@ final class Cli {
             err.println("Warning: the server takes requests from other machines without a token. Set one with "
                     + "--token-file or FAKTUR4J_TOKEN unless only trusted programs can reach it.");
         }
+        if (limits.convert) {
+            err.println("Callers can have PDFs converted to PDF/A with Ghostscript (--allow-convert).");
+        }
         Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "faktur4j-shutdown"));
         server.awaitStop();
-        return OK;
+        // After an error that may have broken the JVM, the process ends so that it can be started again.
+        return server.failure() == null ? OK : FAILED;
+    }
+
+    private static Arguments serveArguments(List<String> rest) {
+        return arguments(rest, 0, set("--host", "--port", "--max-body-mb", "--threads", "--queue",
+                "--request-timeout", "--processing-timeout", "--max-connections", "--token-file"),
+                set("--allow-convert"));
+    }
+
+    /** The limits of the server that the options of {@code serve} and the environment give. */
+    ServerLimits limits(List<String> rest) {
+        return limits(serveArguments(rest));
+    }
+
+    private ServerLimits limits(Arguments arguments) {
+        ServerLimits defaults = ServerLimits.defaults();
+        return defaults
+                .withMaxBody(number(arguments, "--max-body-mb", defaults.maxBody / (1024 * 1024), 1, 1024) * 1024
+                        * 1024)
+                .withWorkers(number(arguments, "--threads", defaults.threads, 1, 1024),
+                        number(arguments, "--queue", defaults.queue, 0, 10000))
+                .withTimeouts(number(arguments, "--request-timeout", defaults.requestTimeoutSeconds, 1, 3600),
+                        number(arguments, "--processing-timeout", defaults.processingTimeoutSeconds, 1, 86400))
+                .withMaxConnections(number(arguments, "--max-connections", defaults.maxConnections, 1, 100000))
+                .withToken(token(arguments.value("--token-file")))
+                .withConvert(arguments.flag("--allow-convert") || allowConvertVariable());
+    }
+
+    /** Whether the environment lets the server convert PDFs: {@code true} or {@code false}, empty for false. */
+    private boolean allowConvertVariable() {
+        String value = environment.get(ALLOW_CONVERT_VARIABLE);
+        if (value == null || value.trim().isEmpty() || value.trim().equalsIgnoreCase("false")) {
+            return false;
+        }
+        if (value.trim().equalsIgnoreCase("true")) {
+            return true;
+        }
+        throw new UsageException(ALLOW_CONVERT_VARIABLE + " has to be true or false.");
     }
 
     /** The token of the server: from the file if one is named, else from the environment, else none. */
@@ -368,11 +405,22 @@ final class Cli {
             }
         }
         token = token.trim();
-        if (token.length() < 16 || token.matches(".*\\s.*")) {
+        if (token.length() < 16 || hasSpace(token)) {
             throw new UsageException("The token needs at least 16 characters and no spaces"
                     + (file != null ? " (in " + file + ")." : " (in " + TOKEN_VARIABLE + ")."));
         }
         return token;
+    }
+
+    /** Whether a text has white space or control characters anywhere, also on more than one line. */
+    static boolean hasSpace(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int number(Arguments arguments, String name, int fallback, int min, int max) {

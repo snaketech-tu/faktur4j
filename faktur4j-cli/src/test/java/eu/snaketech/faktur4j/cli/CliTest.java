@@ -423,6 +423,15 @@ class CliTest {
         assertThat(run("serve", "--token-file", file("token.txt", "short".getBytes(StandardCharsets.UTF_8))))
                 .isEqualTo(Cli.USAGE);
         assertThat(errors()).contains("The token needs at least 16 characters and no spaces (in ");
+        // Spaces on any line, and more than one line, are found.
+        assertThat(run("serve", "--token-file", file("lines.txt",
+                "0123456789abcdef\nsecond line\nthird".getBytes(StandardCharsets.UTF_8)))).isEqualTo(Cli.USAGE);
+        assertThat(run("serve", "--token-file", file("lines2.txt",
+                "0123456789abcdef\r\n0123\r\n4567".getBytes(StandardCharsets.UTF_8)))).isEqualTo(Cli.USAGE);
+        assertThat(Cli.hasSpace("0123456789abcdef")).isFalse();
+        assertThat(Cli.hasSpace("0123456789\u00a0abcdef")).isTrue();
+        assertThat(Cli.hasSpace("0123456789\u0000abcdef")).isTrue();
+
         assertThat(run("serve", "--token-file", target("missing-token.txt"))).isEqualTo(Cli.FAILED);
         assertThat(run("serve", "--queue", "-1")).isEqualTo(Cli.USAGE);
         assertThat(run("serve", "--request-timeout", "0")).isEqualTo(Cli.USAGE);
@@ -433,6 +442,31 @@ class CliTest {
                 Collections.singletonMap(Cli.TOKEN_VARIABLE, "a long token with spaces")).run("serve");
         assertThat(code).isEqualTo(Cli.USAGE);
         assertThat(errors()).contains("(in FAKTUR4J_TOKEN)");
+    }
+
+    @Test
+    void theServerConvertsPdfsOnlyWhenAllowed() throws IOException {
+        Cli cli = new Cli(new ByteArrayInputStream(stdin), new PrintStream(out, true, "UTF-8"),
+                new PrintStream(err, true, "UTF-8"), Collections.<String, String>emptyMap());
+        assertThat(cli.limits(Collections.<String>emptyList()).convert).isFalse();
+        assertThat(cli.limits(Collections.singletonList("--allow-convert")).convert).isTrue();
+
+        for (String value : new String[] {"true", " TRUE "}) {
+            assertThat(withEnvironment(Cli.ALLOW_CONVERT_VARIABLE, value).limits(Collections.<String>emptyList())
+                    .convert).isTrue();
+        }
+        for (String value : new String[] {"false", ""}) {
+            assertThat(withEnvironment(Cli.ALLOW_CONVERT_VARIABLE, value).limits(Collections.<String>emptyList())
+                    .convert).isFalse();
+        }
+        err.reset();
+        assertThat(withEnvironment(Cli.ALLOW_CONVERT_VARIABLE, "yes").run("serve")).isEqualTo(Cli.USAGE);
+        assertThat(errors()).contains("FAKTUR4J_ALLOW_CONVERT has to be true or false.");
+    }
+
+    private Cli withEnvironment(String name, String value) throws IOException {
+        return new Cli(new ByteArrayInputStream(stdin), new PrintStream(out, true, "UTF-8"),
+                new PrintStream(err, true, "UTF-8"), Collections.singletonMap(name, value));
     }
 
     @Test

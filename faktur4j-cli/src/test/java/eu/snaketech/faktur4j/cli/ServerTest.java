@@ -87,11 +87,30 @@ class ServerTest {
     }
 
     private static Response call(String method, String path, byte[] body, boolean chunked) throws IOException {
+        return call(method, path, body, chunked, body == null ? null : typeOf(body));
+    }
+
+    /** The media type of a body as a client would name it: JSON, XML or PDF. */
+    static String typeOf(byte[] body) {
+        if (body.length > 0 && (body[0] == '{' || body[0] == '[')) {
+            return "application/json";
+        }
+        if (body.length > 0 && body[0] == '<') {
+            return "application/xml";
+        }
+        return body.length > 0 && body[0] == '%' ? "application/pdf" : "application/octet-stream";
+    }
+
+    private static Response call(String method, String path, byte[] body, boolean chunked, String type)
+            throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL("http://127.0.0.1:" + server.address().getPort()
                 + path).openConnection();
         connection.setRequestMethod(method);
         if (chunked) {
             connection.setChunkedStreamingMode(8192);
+        }
+        if (type != null) {
+            connection.setRequestProperty("Content-Type", type);
         }
         if (body != null) {
             connection.setDoOutput(true);
@@ -309,6 +328,11 @@ class ServerTest {
         Response notPdfA = call("POST", "/v1/invoice/pdf", envelope(plain));
         assertThat(notPdfA.status).isEqualTo(422);
         assertThat(notPdfA.errorCode()).isEqualTo("not-pdfa");
+        plain.put("convert", true);
+        Response notAllowed = call("POST", "/v1/invoice/pdf", envelope(plain));
+        assertThat(notAllowed.status).isEqualTo(403);
+        assertThat(notAllowed.errorCode()).isEqualTo("convert-not-allowed");
+        assertThat(notAllowed.errorMessage()).contains("--allow-convert");
 
         Map<String, Object> both = pdfRequest(SamplePdfs.pdfA(2));
         assertThat(call("POST", "/v1/invoice/pdf", envelope(both)).errorMessage()).startsWith("Give either");
@@ -362,7 +386,7 @@ class ServerTest {
         Response unreadable = call("POST", "/v1/invoice/xml", "{".getBytes(StandardCharsets.UTF_8));
         assertThat(unreadable.status).isEqualTo(400);
         assertThat(unreadable.errorCode()).isEqualTo("unreadable");
-        assertThat(call("POST", "/v1/invoice/xml", CII).errorMessage())
+        assertThat(call("POST", "/v1/invoice/xml", CII, false, "application/json").errorMessage())
                 .isEqualTo("The body has to be an invoice in the faktur4j JSON format.");
 
         assertThat(call("POST", "/v1/invoice/xml?syntax=edifact", JSON).status).isEqualTo(400);
@@ -371,7 +395,78 @@ class ServerTest {
         assertThat(call("POST", "/v1/invoice/xml?calculate=maybe", JSON).errorMessage())
                 .isEqualTo("'calculate' has to be true or false.");
         assertThat(call("POST", "/v1/invoice/xml?syntax=%zz", JSON).status).isEqualTo(400);
-        assertThat(call("POST", "/v1/invoice/xml", new byte[0]).errorMessage()).isEqualTo("The request has no body.");
+        assertThat(call("POST", "/v1/invoice/xml", new byte[0], false, "application/json").errorMessage())
+                .isEqualTo("The request has no body.");
+    }
+
+    @Test
+    void aBodyHasToComeWithItsMediaType() throws IOException {
+        // The types a web page can send without asking first are refused everywhere. (Without a type of
+        // its own, HttpURLConnection sends application/x-www-form-urlencoded.)
+        for (String type : new String[] {"text/plain", "text/plain; charset=utf-8", "multipart/form-data; boundary=x",
+                "application/x-www-form-urlencoded", null}) {
+            for (String path : new String[] {"/v1/invoice/xml", "/v1/invoice/pdf", "/v1/invoice/render",
+                    "/v1/invoice/validate", "/v1/invoice/json", "/v1/pdf/verify"}) {
+                Response refused = call("POST", path, JSON, false, type);
+                assertThat(refused.status).as(path + " " + type).isEqualTo(415);
+                assertThat(refused.errorCode()).isEqualTo("unsupported-media-type");
+            }
+        }
+        Response xmlForJson = call("POST", "/v1/invoice/xml", CII, false, "application/xml");
+        assertThat(xmlForJson.status).isEqualTo(415);
+        assertThat(xmlForJson.errorMessage()).isEqualTo("The Content-Type application/xml is not taken here; send "
+                + "the body as application/json.");
+        assertThat(withoutType("/v1/invoice/validate", JSON))
+                .startsWith("HTTP/1.1 415")
+                .contains("The request has no Content-Type; send the body as application/json, application/xml");
+        assertThat(call("POST", "/v1/pdf/verify", CII, false, "application/xml").status).isEqualTo(415);
+
+        // Parameters and case do not matter, and the endpoints that read any invoice take each kind.
+        assertThat(call("POST", "/v1/invoice/xml", JSON, false, "Application/JSON; charset=UTF-8").status)
+                .isEqualTo(200);
+        for (String type : new String[] {"application/json", "application/xml", "text/xml", "application/pdf",
+                "application/octet-stream"}) {
+            assertThat(call("POST", "/v1/invoice/validate", CII, false, type).status).as(type).isEqualTo(200);
+        }
+        assertThat(call("POST", "/v1/pdf/verify", SamplePdfs.pdfA(3), false, "application/octet-stream").status)
+                .isEqualTo(200);
+    }
+
+    /** Sends a POST without a Content-Type, which HttpURLConnection cannot, and returns the whole answer. */
+    private static String withoutType(String path, byte[] body) throws IOException {
+        try (java.net.Socket socket = new java.net.Socket(InetAddress.getLoopbackAddress(),
+                server.address().getPort())) {
+            socket.setSoTimeout(20000);
+            socket.getOutputStream().write(("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+                    + "Content-Length: " + body.length + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().write(body);
+            socket.getOutputStream().flush();
+            ByteArrayOutputStream answer = new ByteArrayOutputStream();
+            InputStream in = socket.getInputStream();
+            byte[] chunk = new byte[8192];
+            for (int n = in.read(chunk); n >= 0; n = in.read(chunk)) {
+                answer.write(chunk, 0, n);
+            }
+            return new String(answer.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @Test
+    void base64IsDecodedWithLineBreaksAndWithoutPadding() {
+        java.util.Random random = new java.util.Random(7);
+        for (int length : new int[] {0, 1, 2, 3, 4, 3071, 3072, 3073, 10000}) {
+            byte[] data = new byte[length];
+            random.nextBytes(data);
+            String plain = Base64.getEncoder().encodeToString(data);
+            assertThat(Server.decodeBase64(plain)).isEqualTo(data);
+            assertThat(Server.decodeBase64(Base64.getMimeEncoder().encodeToString(data))).isEqualTo(data);
+            assertThat(Server.decodeBase64(" \t" + plain.replace("=", "") + "\r\n")).isEqualTo(data);
+        }
+        for (String broken : new String[] {"!!!!", "AA==AA", "A", "AAAAA", "AAA==", "AB=", "AA===", "AAé=",
+                "AAAA\u00e9AAA"}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> Server.decodeBase64(broken)).as(broken)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     @Test
