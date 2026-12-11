@@ -51,6 +51,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 
@@ -71,7 +72,16 @@ import java.util.function.Function;
  * text (BT-20), one description per line; the due date (BT-9) is the latest date of the terms
  * without a cash discount (of all terms only when each has a discount); the mandate (BT-89) is the
  * first one given. Of several SpecifiedTradeSettlementPaymentMeans, the first code and text
- * (BT-81, BT-82) count, and the accounts of all are read.
+ * (BT-81, BT-82) count, and the accounts of all are read. The price discounts of a line are added up
+ * into one item price discount (BT-147). A surcharge on the gross price, which EXTENDED allows,
+ * has no place in the model: for a line with one, the gross price and the discount are left out
+ * and only the net price (BT-146), which includes the surcharge, is read.
+ *
+ * <p>Of the VAT totals, the one in the invoice currency is BT-110 and one in another currency is
+ * the VAT total in the accounting currency (BT-111), whatever their order. A charge indicator is
+ * {@code true} or {@code 1} for a charge and {@code false} or {@code 0} for an allowance; any other
+ * value, or none, stops the reading. Elements of other namespaces than those of CII are ignored, so
+ * that an extension element cannot stand in for a CII element of the same name.
  *
  * <p>Input is treated as untrusted, see {@link XmlIo}. Instances are immutable and thread-safe.
  */
@@ -135,6 +145,10 @@ public final class CiiReader {
             throw new InvoiceFormatException("The document is not a Cross Industry Invoice: its root element is "
                     + root + (root.namespace() == null ? "" : " in the namespace " + root.namespace()) + ".");
         }
+        return readInvoice(hasForeignElements(root) ? withoutForeignElements(root) : root);
+    }
+
+    private static Invoice readInvoice(XmlElement root) {
         Invoice.Builder invoice = Invoice.builder();
         context(root.child("ExchangedDocumentContext"), invoice);
         header(root.child("ExchangedDocument"), invoice);
@@ -162,6 +176,41 @@ public final class CiiReader {
         return "CrossIndustryInvoice".equals(root.localName()) && CiiNames.RSM.equals(root.namespace());
     }
 
+    /** Tells whether an element is in one of the namespaces of CII. */
+    private static boolean isOwn(XmlElement element) {
+        String namespace = element.namespace();
+        return CiiNames.RAM.equals(namespace) || CiiNames.UDT.equals(namespace) || CiiNames.RSM.equals(namespace)
+                || CiiNames.QDT.equals(namespace);
+    }
+
+    /**
+     * Tells whether a document holds an element of another namespace. The elements are looked up by
+     * their local name, so such an element could stand in for a CII element; this check costs no
+     * allocation, and the copy without them is made only for the rare document that needs it.
+     */
+    private static boolean hasForeignElements(XmlElement element) {
+        for (XmlElement child : element.children()) {
+            if (!isOwn(child) || hasForeignElements(child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A copy of an element without the elements of other namespaces and their content. */
+    private static XmlElement withoutForeignElements(XmlElement element) {
+        XmlElement copy = XmlElement.of(element.name(), element.namespace()).text(element.rawText());
+        for (Map.Entry<String, String> attribute : element.attributes().entrySet()) {
+            copy.attribute(attribute.getKey(), attribute.getValue());
+        }
+        for (XmlElement child : element.children()) {
+            if (isOwn(child)) {
+                copy.add(withoutForeignElements(child));
+            }
+        }
+        return copy;
+    }
+
     private static void context(XmlElement context, Invoice.Builder invoice) {
         if (context == null) {
             return;
@@ -182,8 +231,10 @@ public final class CiiReader {
         invoice.issueDate(date(document.child("IssueDateTime")));
         for (XmlElement note : document.children("IncludedNote")) {
             String content = note.textAt("Content");
-            if (content != null) {
-                invoice.addNote(InvoiceNote.of(content, note.textAt("SubjectCode")));
+            String subject = note.textAt("SubjectCode");
+            if (content != null || subject != null) {
+                // A subject without a text is kept, so that the business rules can report it (BR-FXEXT-01).
+                invoice.addNote(InvoiceNote.of(content == null ? "" : content, subject));
             }
         }
     }
@@ -298,8 +349,24 @@ public final class CiiReader {
         PriceDetails.Builder price = PriceDetails.builder();
         XmlElement basis = null;
         if (gross != null) {
-            price.grossPrice(value(gross.child("ChargeAmount"), UnitPrice::of));
-            price.discount(value(gross.find("AppliedTradeAllowanceCharge", "ActualAmount"), UnitPrice::of));
+            UnitPrice discount = null;
+            boolean surcharge = false;
+            for (XmlElement applied : gross.children("AppliedTradeAllowanceCharge")) {
+                if (isCharge(applied)) {
+                    surcharge = true;
+                } else {
+                    UnitPrice amount = value(applied.child("ActualAmount"), UnitPrice::of);
+                    if (amount != null) {
+                        discount = discount == null ? amount
+                                : UnitPrice.of(discount.toBigDecimal().add(amount.toBigDecimal()));
+                    }
+                }
+            }
+            if (!surcharge) {
+                // The model holds a price discount (BT-147) only; with a surcharge, the net price stands alone.
+                price.grossPrice(value(gross.child("ChargeAmount"), UnitPrice::of));
+                price.discount(discount);
+            }
             basis = gross.child("BasisQuantity");
         }
         if (net != null) {
@@ -557,7 +624,7 @@ public final class CiiReader {
         }
         XmlElement summation = settlement.child("SpecifiedTradeSettlementHeaderMonetarySummation");
         if (summation != null) {
-            invoice.totals(totals(summation, currency, taxCurrency));
+            invoice.totals(totals(summation, currency));
         }
         for (XmlElement reference : settlement.children("InvoiceReferencedDocument")) {
             String number = reference.textAt("IssuerAssignedID");
@@ -688,8 +755,12 @@ public final class CiiReader {
         return payment.build();
     }
 
-    /** A tax total in the accounting currency, or a second tax total when there is one, is BT-111. */
-    private static DocumentTotals totals(XmlElement summation, CurrencyCode currency, CurrencyCode taxCurrency) {
+    /**
+     * The VAT total in the invoice currency is BT-110 and one in another currency is BT-111, in any
+     * order. A VAT total without a currency is BT-110 if it is the first, otherwise BT-111, as is a
+     * second one in the invoice currency.
+     */
+    private static DocumentTotals totals(XmlElement summation, CurrencyCode currency) {
         DocumentTotals.Builder totals = DocumentTotals.builder()
                 .sumOfLineNetAmounts(value(summation.child("LineTotalAmount"), Amount::of))
                 .sumOfAllowances(value(summation.child("AllowanceTotalAmount"), Amount::of))
@@ -701,13 +772,13 @@ public final class CiiReader {
                 .amountDueForPayment(value(summation.child("DuePayableAmount"), Amount::of));
         boolean invoiceCurrencySeen = false;
         for (XmlElement tax : summation.children("TaxTotalAmount")) {
-            boolean accounting = taxCurrency != null && (invoiceCurrencySeen
-                    || taxCurrency.code().equals(tax.attribute("currencyID")) && !taxCurrency.equals(currency));
-            if (accounting) {
-                totals.totalVatInAccountingCurrency(value(tax, Amount::of));
-            } else {
+            String id = tax.attribute("currencyID");
+            boolean invoiceCurrency = id == null || currency == null || currency.code().equals(id.trim());
+            if (invoiceCurrency && !invoiceCurrencySeen) {
                 totals.totalVat(value(tax, Amount::of));
                 invoiceCurrencySeen = true;
+            } else {
+                totals.totalVatInAccountingCurrency(value(tax, Amount::of));
             }
         }
         return totals.build();
@@ -715,8 +786,20 @@ public final class CiiReader {
 
     // ---- small shared parts ----
 
+    /** Reads the xs:boolean of a charge indicator, which tells a charge from an allowance. */
     private static boolean isCharge(XmlElement allowanceCharge) {
-        return "true".equals(allowanceCharge.textAt("ChargeIndicator", "Indicator"));
+        String indicator = allowanceCharge.textAt("ChargeIndicator", "Indicator");
+        if ("true".equals(indicator) || "1".equals(indicator)) {
+            return true;
+        }
+        if ("false".equals(indicator) || "0".equals(indicator)) {
+            return false;
+        }
+        throw new InvoiceFormatException(indicator == null
+                ? "An allowance or charge in " + allowanceCharge + " has no <udt:Indicator> in <ram:ChargeIndicator>, "
+                        + "so it cannot be told whether it is an allowance or a charge."
+                : "The charge indicator '" + indicator + "' in " + allowanceCharge
+                        + " is not one of true, false, 1 and 0.");
     }
 
     private static Period period(XmlElement period) {

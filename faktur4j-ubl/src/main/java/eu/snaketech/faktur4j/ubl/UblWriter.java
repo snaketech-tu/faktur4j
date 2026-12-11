@@ -65,7 +65,7 @@ import java.util.Objects;
  *   <li>A bank assigned creditor identifier (BT-90) is written as an identifier with the scheme
  *       {@code SEPA} of the payee, or of the seller if the invoice has no payee.</li>
  *   <li>The subject code of a note (BT-21) is written in front of the text, between {@code #}
- *       characters.</li>
+ *       characters, where the CEN binding looks for it (BR-CL-08).</li>
  *   <li>UBL wants the network of a payment card, which the model does not have; {@code NA} is
  *       written.</li>
  *   <li>An invoice with a sales order reference but no purchase order reference gets the purchase
@@ -562,13 +562,18 @@ public final class UblWriter {
         }
     }
 
+    /**
+     * The tax total of the VAT total (BT-110) and the breakdown, and one of the VAT total in the
+     * accounting currency (BT-111). UBL requires the tax amount in a tax total, while CII does not
+     * require the VAT total when it is zero: an invoice with a breakdown but without a VAT total gets
+     * the sum of the tax amounts of the breakdown (BR-CO-14). An invoice with neither gets no tax
+     * total, rather than one with a made-up amount.
+     */
     private static void taxTotals(XmlElement root, Invoice invoice, String currency) {
         DocumentTotals totals = invoice.totals();
         XmlElement total = root.add("cac:TaxTotal");
         Amount totalVat = totals == null ? null : totals.totalVat();
-        if (totalVat == null && totals != null) {
-            // UBL requires the VAT total (BT-110), CII does not when it is zero. It is the sum of
-            // the tax amounts of the breakdown (BR-CO-14).
+        if (totalVat == null && !invoice.vatBreakdowns().isEmpty()) {
             totalVat = Amount.ZERO;
             for (VatBreakdown breakdown : invoice.vatBreakdowns()) {
                 totalVat = breakdown.taxAmount() == null ? totalVat : totalVat.plus(breakdown.taxAmount());
