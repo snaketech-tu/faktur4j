@@ -8,8 +8,14 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 - The browser checker page has a description, a canonical address, link previews with their own image (Open Graph, Twitter), structured data (schema.org `WebApplication`) and, on faktur4j.snaketech.eu, `robots.txt` and `sitemap.xml`. Its header links to the GitHub repository, its footer to snake.tech, the source code and the issue tracker. The tab title follows the chosen language.
 
+### Changed
+
+- `VisibleContentCheck` checks the sign and the currency of the totals: a negative amount has to be shown with a minus or in brackets and a positive one without (a credit note may show either), and an amount right next to another currency, such as `100,00 USD` in an invoice in euros, or a whole amount next to it, such as `70 CHF`, no longer counts. A date with the month first counts only with slashes, so `04.05.2026` is no longer taken for 5 April 2026.
+- `HybridPdfInspector` leaves out text that cannot be seen: invisible text (rendering mode 3 or 7, as the OCR layer of a scan has it), text smaller than 2 points and text outside the page. A PDF could pass the visible content check with such text before. A scan with an OCR layer now gives VIS-00.
+
 ### Fixed
 
+- `VisibleContentCheck` no longer reports a name that differs only in `ß` and `SS` (`WEISS GMBH`, `Weiß GmbH`), takes the trading name for the name of the seller (VIS-03) and of the buyer (VIS-04), takes the seller's tax number where the XML also has its VAT identifier (VIS-05, German invoices have to show one of them), finds a German tax number in its regional and its 13-digit form, and knows the month names of Italian, Spanish, Dutch and Portuguese.
 - `HybridPdfWriter` gives the attachments of a PDF/A-2 input what PDF/A-3 asks of every embedded file: a relationship (`Unspecified`), a place among the associated files of the document, and a MIME type and file name where they are missing. The result failed veraPDF before (ISO 19005-3, 6.8). Its Javadoc and the README say which differences between PDF/A-1 and PDF/A-3 it cannot repair.
 - `HybridPdfWriter` removes the `bytes` and `encoding` attributes from the `xpacket` header of the XMP metadata, which PDF/A-1 allows and PDF/A-3 forbids, and it also replaces a Factur-X or ZUGFeRD extension schema written in the short attribute form of RDF, which it left as a second schema before.
 
