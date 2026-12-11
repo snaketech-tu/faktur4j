@@ -12,6 +12,10 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 - `BusinessRules.check(Invoice, Syntax)` now follows the CEN artefact of the syntax for `en16931()` and `xrechnung()` too, where the CII and UBL artefacts differ: with `Syntax.CII` a VAT breakdown of a category that nothing uses is refused (BR-x-01), rule 08 of the VAT categories uses the tolerances of CII, and BR-CO-17 accepts a difference of exactly 1; with `Syntax.UBL` BR-CO-15 requires the VAT total (BT-110). Without a syntax nothing changes. The Factur-X profiles accept a BR-CO-17 difference of exactly 1, as their Schematron does.
 
+### Fixed
+
+- XRechnung rules that disagreed with the KoSIT validator: BR-DE-22 compares the file names of attachments as they are, so `Anlage.pdf` next to `anlage.PDF` is no longer an error; the payment means code and the invoice type code are compared after removing surrounding white space, so a code such as `" 58 "` no longer skips BR-DE-19 and BR-DE-23 to 25 or gives a false BR-DE-17 warning; BR-DE-19 and BR-DE-20 check an IBAN as the official function does (no length per country, a small-letter country code is not an IBAN, tabs and line breaks are ignored); and BR-DE-18 no longer lets a structured part span a carriage return.
+
 ## [1.2.1] - 2026-12-07
 
 ### Security

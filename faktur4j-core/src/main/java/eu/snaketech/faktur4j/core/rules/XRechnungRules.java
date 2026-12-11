@@ -22,7 +22,6 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -44,15 +43,16 @@ final class XRechnungRules {
     private static final Set<String> TAXED_CATEGORIES =
             new HashSet<>(Arrays.asList("S", "Z", "E", "AE", "K", "G", "L", "M"));
     private static final BigInteger NINETY_SEVEN = BigInteger.valueOf(97);
-    private static final Pattern IBAN_FORM = Pattern.compile("[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}");
+    /** The form of an IBAN as the KoSIT rules check it: no country specific length, any case after the country. */
+    private static final Pattern IBAN_FORM = Pattern.compile("[A-Z]{2}[0-9]{2}[a-zA-Z0-9]{0,30}");
     private static final Pattern LINE_BREAK = Pattern.compile("\r?\n");
     /** The white space of XML, which is what the official rules mean by white space. */
     private static final Pattern XML_SPACE = Pattern.compile("[ \t\r\n]+");
     /** A cash discount line of the payment terms (BT-20), as XRechnung defines it. */
     private static final Pattern CASH_DISCOUNT = Pattern.compile(
             "#SKONTO#TAGE=[0-9]+#PROZENT=[0-9]+\\.[0-9]{2}(#BASISBETRAG=-?[0-9]+\\.[0-9]{2})?#");
-    /** Anything between two # characters on one line. */
-    private static final Pattern STRUCTURED_PART = Pattern.compile("#[^\n]+#");
+    /** Anything between two # characters on one line, as the XPath {@code #.+#} finds it. */
+    private static final Pattern STRUCTURED_PART = Pattern.compile("#[^\r\n]+#");
     private static final Pattern STARTS_WITH_LINE_BREAK = Pattern.compile("[ \t\r\n]*\n");
     /** An email address as BR-DE-28 wants it, after white space is normalised. */
     private static final Pattern EMAIL = Pattern.compile("[^@ ]+@([^@. ]+\\.)+[^@. ]+");
@@ -74,11 +74,13 @@ final class XRechnungRules {
             findings.error("BR-DE-15", "BT-10", "An XRechnung must have a buyer reference. Any reference the buyer "
                     + "gave works; public buyers in Germany expect their Leitweg-ID here.");
         }
-        if (!blank(invoice.typeCode()) && !TYPE_CODES.contains(invoice.typeCode())) {
+        // The official rules compare the codes after normalize-space.
+        String typeCode = normalizeSpace(invoice.typeCode());
+        if (!typeCode.isEmpty() && !TYPE_CODES.contains(typeCode)) {
             findings.warning("BR-DE-17", "BT-3", "The invoice type code should be one of 326, 380, 384, 389, 381, "
                     + "875, 876 and 877.");
         }
-        if ("384".equals(invoice.typeCode()) && invoice.precedingInvoices().isEmpty()) {
+        if ("384".equals(typeCode) && invoice.precedingInvoices().isEmpty()) {
             findings.warning("BR-DE-26", "BG-3", "A corrected invoice (type code 384) should refer to the "
                     + "preceding invoice.");
         }
@@ -207,7 +209,7 @@ final class XRechnungRules {
             findings.error("BR-DE-1", "BG-16", "The payment instructions must be given.");
             return;
         }
-        String code = payment.paymentMeansTypeCode();
+        String code = normalizeSpace(payment.paymentMeansTypeCode());
         boolean transfers = !payment.creditTransfers().isEmpty();
         boolean card = payment.paymentCard() != null;
         DirectDebit debit = payment.directDebit();
@@ -296,8 +298,14 @@ final class XRechnungRules {
         return EMAIL.matcher(normalizeSpace(text)).matches();
     }
 
-    /** Removes white space at both ends and makes every other run of white space one space. */
+    /**
+     * Removes white space at both ends and makes every other run of white space one space, as XPath
+     * {@code normalize-space} does; {@code null} becomes the empty text.
+     */
     private static String normalizeSpace(String text) {
+        if (text == null) {
+            return "";
+        }
         String collapsed = XML_SPACE.matcher(text).replaceAll(" ");
         int start = collapsed.startsWith(" ") ? 1 : 0;
         int end = collapsed.endsWith(" ") && collapsed.length() > start ? collapsed.length() - 1 : collapsed.length();
@@ -316,21 +324,30 @@ final class XRechnungRules {
         }
     }
 
+    /**
+     * BR-DE-22: as in the official rule, file names are compared as they are, so {@code a.pdf} and
+     * {@code A.pdf} are different names.
+     */
     private static void attachments(List<AdditionalDocument> documents, Findings findings) {
         Set<String> names = new HashSet<>();
         for (int i = 0; i < documents.size(); i++) {
             AdditionalDocument document = documents.get(i);
             if (document.attachment() != null && document.attachment().filename() != null
-                    && !names.add(document.attachment().filename().toLowerCase(Locale.ROOT))) {
+                    && !names.add(document.attachment().filename())) {
                 findings.error("BR-DE-22", at("BG-24", i) + "/BT-125-2", "Every attached document must have its own "
                         + "file name; '" + document.attachment().filename() + "' is used more than once.");
             }
         }
     }
 
-    /** Checks the form and the ISO 7064 mod 97-10 check digits of an IBAN; spaces are ignored. */
+    /**
+     * Checks an IBAN as the function {@code xr:checkIBAN} of the official rules does: white space is
+     * ignored, the form is two capital letters, two digits and up to 30 letters or digits (the length
+     * of each country is not checked), and the ISO 7064 mod 97-10 check digits must hold, where every
+     * letter counts as its code point minus 55, so a small letter does not count as the capital one.
+     */
     static boolean isIban(String text) {
-        String iban = text.replace(" ", "").toUpperCase(Locale.ROOT);
+        String iban = XML_SPACE.matcher(text).replaceAll("");
         if (!IBAN_FORM.matcher(iban).matches()) {
             return false;
         }
@@ -338,11 +355,7 @@ final class XRechnungRules {
         StringBuilder digits = new StringBuilder(rearranged.length() * 2);
         for (int i = 0; i < rearranged.length(); i++) {
             char c = rearranged.charAt(i);
-            if (c <= '9') {
-                digits.append(c);
-            } else {
-                digits.append(c - 'A' + 10);
-            }
+            digits.append(c > '@' ? c - 55 : c - '0');
         }
         return new BigInteger(digits.toString()).mod(NINETY_SEVEN).intValue() == 1;
     }
