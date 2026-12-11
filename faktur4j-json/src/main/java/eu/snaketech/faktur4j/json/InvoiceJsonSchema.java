@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
@@ -66,11 +67,11 @@ public final class InvoiceJsonSchema {
 
         Map<String, Object> version = new LinkedHashMap<>();
         version.put("description", "The version of this format that the document follows.");
-        version.put("type", "string");
-        version.put("pattern", "^" + InvoiceJson.MAJOR_VERSION + "(\\.[0-9]+)?$");
+        version.put("type", Arrays.asList("string", "null"));
+        version.put("pattern", "^" + InvoiceJsonReader.VERSION_PATTERN + "$");
         Map<String, Object> schemaReference = new LinkedHashMap<>();
         schemaReference.put("description", "The schema, for editors.");
-        schemaReference.put("type", "string");
+        schemaReference.put("type", Arrays.asList("string", "null"));
         Map<String, Object> properties = new LinkedHashMap<>();
         properties.put("$schema", schemaReference);
         properties.put(InvoiceJson.VERSION_PROPERTY, version);

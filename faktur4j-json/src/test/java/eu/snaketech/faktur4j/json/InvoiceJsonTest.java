@@ -17,12 +17,17 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.time.LocalDate;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class InvoiceJsonTest {
@@ -91,6 +96,51 @@ class InvoiceJsonTest {
         assertThatThrownBy(() -> READER.read("{\"lines\":[{\"netAmount\":1e-101}]}"))
                 .isInstanceOf(InvoiceFormatException.class)
                 .hasMessage("$.lines[0].netAmount: the number 1E-101 is out of range.");
+    }
+
+    @Test
+    void readsTheNumberClassesOfTheJdkFromAValueThatTheCallerMade() {
+        Object[] numbers = {2, 2L, (short) 2, (byte) 2, BigInteger.valueOf(2), 2.0d, 2.0f, new BigDecimal("2")};
+        for (Object number : numbers) {
+            Map<String, Object> line = new LinkedHashMap<>();
+            line.put("quantity", number);
+            Invoice invoice = READER.fromValue(Collections.singletonMap("lines", Collections.singletonList(line)));
+            assertThat(invoice.lines().get(0).quantity()).as(number.getClass().getName()).isEqualTo(Quantity.of("2"));
+        }
+        Map<String, Object> price = new LinkedHashMap<>();
+        price.put("netPrice", 0.1d);
+        Invoice tenth = READER.fromValue(Collections.singletonMap("lines",
+                Collections.singletonList(Collections.singletonMap("price", price))));
+        assertThat(tenth.lines().get(0).price().netPrice().toPlainString()).isEqualTo("0.1");
+
+        for (Object invalid : new Object[] {Double.NaN, Float.POSITIVE_INFINITY}) {
+            assertThatThrownBy(() -> READER.fromValue(Collections.singletonMap("lines",
+                    Collections.singletonList(Collections.singletonMap("quantity", invalid)))))
+                    .isInstanceOf(InvoiceFormatException.class)
+                    .hasMessage("$.lines[0].quantity: the number " + invalid + " is out of range.");
+        }
+        assertThatThrownBy(() -> READER.fromValue(Collections.singletonMap("lines",
+                Collections.singletonList(Collections.singletonMap("quantity", new AtomicInteger(2))))))
+                .hasMessage("$.lines[0].quantity: expected a number, got a value of "
+                        + "java.util.concurrent.atomic.AtomicInteger.");
+        assertThatThrownBy(() -> READER.fromValue(Collections.singletonMap("number", LocalDate.of(2026, 1, 1))))
+                .hasMessage("$.number: expected a string, got a value of java.time.LocalDate.");
+    }
+
+    @Test
+    void refusesWhatTheSchemaDoesNotAllow() {
+        assertRefused("{\"$schema\":5}", "$.$schema: expected a string, got a number.");
+        assertRefused("{\"formatVersion\":\"01.2\"}", "$.formatVersion: this library reads version 1 of the "
+                + "format, the document is of version 01.2.");
+        assertRefused("{\"formatVersion\":\"1.12345\"}", "$.formatVersion: expected a version such as \"1.2\".");
+        assertRefused("{\"issueDate\":\"+10000-01-01\"}",
+                "$.issueDate: '+10000-01-01' is not a date of the form YYYY-MM-DD.");
+        assertRefused("{\"issueDate\":\"-2026-01-01\"}",
+                "$.issueDate: '-2026-01-01' is not a date of the form YYYY-MM-DD.");
+        assertRefused("{\"lines\":[{\"subtype\":\" DETAIL\"}]}",
+                "$.lines[0].subtype: unknown line subtype ' DETAIL', expected DETAIL, GROUP or INFORMATION.");
+        Invoice read = READER.read("{\"$schema\":null,\"issueDate\":\"2026-02-28\",\"lines\":[{\"subtype\":\"DETAIL\"}]}");
+        assertThat(read.issueDate()).isEqualTo(LocalDate.of(2026, 2, 28));
     }
 
     @Test
