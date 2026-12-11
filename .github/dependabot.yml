@@ -18,6 +18,11 @@ updates:
     directory: /benchmarks
     schedule:
       interval: weekly
+  # Playwright for the browser checker test (scripts/browser-checker-smoke-test.sh).
+  - package-ecosystem: npm
+    directory: /scripts/browser-test
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:

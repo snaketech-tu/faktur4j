@@ -1,0 +1,8 @@
+{
+  "name": "faktur4j-browser-test",
+  "private": true,
+  "description": "The tools of scripts/browser-checker-smoke-test.sh, installed with npm ci from package-lock.json.",
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}

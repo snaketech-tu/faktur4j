@@ -20,6 +20,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The page is built by Gradle alone. The test below installs npm packages and a browser; it runs
+  # on a runner of its own, so that nothing it installs can touch the files that are published.
   build:
     name: Build the page
     runs-on: ubuntu-latest
@@ -34,19 +36,35 @@ jobs:
         with:
           # The open-source cache. The default provider is proprietary and has its own terms of use.
           cache-provider: basic
-      # The same checks as in CI, so that a page that gives wrong verdicts is never published.
-      - name: Build and try the browser checker
-        run: scripts/browser-checker-smoke-test.sh
-      # The checked page plus robots.txt and sitemap.xml for this address.
-      - name: Add the files for search engines
+      # The page plus robots.txt and sitemap.xml for this address.
+      - name: Build the page
         run: ./gradlew -q :faktur4j-web:pagesSite
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: faktur4j-web/build/pages-site/
 
+  # The same checks as in CI, so that a page that gives wrong verdicts is never published.
+  test:
+    name: Try the page
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+          # Reads the Gradle cache only: what this job installs must not reach a later build.
+          cache-read-only: true
+      - name: Build and try the browser checker
+        run: scripts/browser-checker-smoke-test.sh
+
   deploy:
     name: Publish the page
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -6,14 +6,15 @@
 //
 // The page is served from a local server on 127.0.0.1. The test fails if the page asks for anything
 // that is not a file of the site, logs an error, or gives another verdict or other rules than
-// expected. Needs the npm package playwright with its Chromium, installed in the current directory.
+// expected. Needs the npm package playwright with its Chromium, installed in the current directory
+// (scripts/browser-checker-smoke-test.sh installs it into build/browser-test).
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 
-// Resolved from the current directory, so that the repository needs no package.json.
+// Resolved from the current directory, where the smoke test has installed it.
 const { chromium } = createRequire(join(process.cwd(), 'package.json'))('playwright');
 
 const [siteArgument, ...cases] = process.argv.slice(2);
