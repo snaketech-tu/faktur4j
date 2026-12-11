@@ -10,9 +10,17 @@ import java.util.List;
  * The common base of the model classes: value-based equality and a readable {@code toString}.
  *
  * <p>Subclasses list their fields once, in {@link #values()} and {@link #names()}, and get
- * {@code equals}, {@code hashCode} and {@code toString} from here.
+ * {@code equals}, {@code hashCode} and {@code toString} from here. Subclasses are immutable, so
+ * the hash code is computed once and kept: an invoice is hashed without hashing its lines and
+ * attachments again, and {@code equals} tells most unequal objects apart by their hash codes.
  */
 abstract class ModelObject {
+
+    /**
+     * The hash code, or 0 while it is not computed. Threads that compute it at the same time get
+     * the same value, so it needs no synchronization, as in {@link String#hashCode()}.
+     */
+    private int hash;
 
     ModelObject() {
     }
@@ -40,8 +48,15 @@ abstract class ModelObject {
         if (this == obj) {
             return true;
         }
-        return obj != null && getClass() == obj.getClass()
-                && Arrays.deepEquals(values(), ((ModelObject) obj).values());
+        if (obj == null || getClass() != obj.getClass()) {
+            return false;
+        }
+        ModelObject other = (ModelObject) obj;
+        // Only hash codes that are known already: computing them would cost more than comparing.
+        if (hash != 0 && other.hash != 0 && hash != other.hash) {
+            return false;
+        }
+        return Arrays.deepEquals(values(), other.values());
     }
 
     /**
@@ -51,7 +66,12 @@ abstract class ModelObject {
      */
     @Override
     public final int hashCode() {
-        return 31 * getClass().getName().hashCode() + Arrays.deepHashCode(values());
+        int result = hash;
+        if (result == 0) {
+            result = 31 * getClass().getName().hashCode() + Arrays.deepHashCode(values());
+            hash = result;
+        }
+        return result;
     }
 
     /**
