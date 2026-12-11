@@ -21,6 +21,17 @@
 # libraries (they change only with a dependency update), then faktur4j's own jars, then the start
 # scripts and documents (the scripts name the jars, so they change with every version).
 # COPY --exclude needs the Dockerfile syntax 1.19 or later, hence the syntax line above.
+#
+# Neither the base image nor the packages are pinned, on purpose. The tag 21-jre-noble stays on Java
+# 21 and Ubuntu 24.04 but moves with their security releases, and the weekly refresh exists to take
+# them: a digest pinned here would hold every refresh at the old Java until someone moves it by hand.
+# Ubuntu's archive keeps only the newest update of a package, so a pinned Ghostscript would
+# break the build with its next security update. What runs is fixed by the digest of each published
+# image instead; pin that digest for a deployment that must not change.
+#
+# Ghostscript stays in the image although the REST server converts only with
+# FAKTUR4J_ALLOW_CONVERT=true: the tool uses it for --convert-pdf, and the refresh rebuilds older
+# releases with this Dockerfile, whose smoke tests convert. It is the package of Ubuntu, under the AGPL.
 FROM eclipse-temurin:21-jre-noble
 
 # The base image is often behind Ubuntu's security updates, so the system packages are upgraded

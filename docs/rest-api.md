@@ -8,7 +8,7 @@ faktur4j serve --port 8080
 docker run --rm -p 8080:8080 ghcr.io/snaketech-tu/faktur4j
 ```
 
-The image tags follow the versions: `1.0.0` is one release, `1.0` and `1` move with the newest release of their line, and `latest` is the newest release. Pin a version for anything but a first try.
+The image tags follow the versions: `1.0.0` is one release, `1.0` and `1` move with the newest release of their line, and `latest` is the newest release. Pin a version for anything but a first try. The image of the newest release is rebuilt every week with the security updates of Ubuntu and Java and pushed under the same tags; to run exactly one build, pin its digest (`ghcr.io/snaketech-tu/faktur4j@sha256:...`).
 
 | Option | Meaning |
 |---|---|
