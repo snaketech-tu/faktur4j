@@ -206,6 +206,16 @@ button:hover, .button:hover {
   background: var(--bad-bg);
 }
 
+.verdict.partial {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.partial-note {
+  display: block;
+  margin-top: 0.25rem;
+}
+
 .verdict.pending {
   color: var(--muted);
   background: var(--background);

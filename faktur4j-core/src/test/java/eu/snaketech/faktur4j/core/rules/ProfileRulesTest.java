@@ -19,6 +19,7 @@ import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.ProcessControl;
 import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.model.Specification;
+import eu.snaketech.faktur4j.core.model.Syntax;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.types.Amount;
@@ -368,5 +369,31 @@ class ProfileRulesTest {
         assertThat(ruleIds(basic, standard.toBuilder().vatBreakdowns(unused).build())).contains("BR-E-01");
         assertThat(ruleIds(BusinessRules.en16931(), standard.toBuilder().vatBreakdowns(unused).build()))
                 .doesNotContain("BR-E-01");
+    }
+
+    @Test
+    void en16931AndXRechnungFollowTheCiiArtefactsForACiiInvoice() {
+        Invoice standard = calculated(header().addLine(line("1", "1", "100", VatCategory.STANDARD_RATE, "19")));
+        Invoice standardOffByCent = standard.toBuilder().vatBreakdowns(Collections.singletonList(
+                standard.vatBreakdowns().get(0).toBuilder().taxableAmount(Amount.of("100.01"))
+                        .taxAmount(Amount.of("19.00")).build())).build();
+        Invoice exempt = calculated(header().addLine(line("1", "1", "100", VatCategory.EXEMPT, "0")));
+        exempt = exempt.toBuilder().vatBreakdowns(Collections.singletonList(exempt.vatBreakdowns().get(0)
+                .toBuilder().exemptionReason("Exempt").build())).build();
+        Invoice exemptOffByHalf = exempt.toBuilder().vatBreakdowns(Collections.singletonList(
+                exempt.vatBreakdowns().get(0).toBuilder().taxableAmount(Amount.of("100.50")).build())).build();
+        List<VatBreakdown> unused = new ArrayList<>(standard.vatBreakdowns());
+        unused.add(exempt.vatBreakdowns().get(0).toBuilder().taxableAmount(Amount.ZERO).build());
+        Invoice withUnused = standard.toBuilder().vatBreakdowns(unused).build();
+
+        for (BusinessRules rules : new BusinessRules[] {BusinessRules.en16931(), BusinessRules.xrechnung()}) {
+            assertThat(rules.check(standardOffByCent, Syntax.CII).issuesOf("BR-S-08")).hasSize(1);
+            assertThat(rules.check(standardOffByCent, Syntax.UBL).issuesOf("BR-S-08")).isEmpty();
+            assertThat(rules.check(exemptOffByHalf, Syntax.CII).issuesOf("BR-E-08")).isEmpty();
+            assertThat(rules.check(exemptOffByHalf, Syntax.UBL).issuesOf("BR-E-08")).hasSize(1);
+            assertThat(rules.check(withUnused, Syntax.CII).issuesOf("BR-E-01")).hasSize(1);
+            assertThat(rules.check(withUnused, Syntax.UBL).issuesOf("BR-E-01")).isEmpty();
+            assertThat(rules.check(withUnused).issuesOf("BR-E-01")).isEmpty();
+        }
     }
 }

@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
 import java.util.zip.CRC32;
@@ -33,9 +34,26 @@ import org.apache.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile;
  * invoice that is already embedded is replaced; other attachments stay. A PDF that is encrypted or
  * digitally signed is refused, as is PDF/A-4.
  *
+ * <p>PDF/A-3 is the best input: nothing but the invoice and its metadata changes. PDF/A-2 and
+ * PDF/A-1 are raised to PDF/A-3, which asks for a few things the earlier parts do not, and the
+ * writer adds those it can:
+ * <ul>
+ * <li>Every embedded file gets the relationship to the document that PDF/A-3 asks for
+ *     ({@code /AFRelationship}). A file that has none, as in PDF/A-2, which has no such thing, is
+ *     associated with the document as a whole with the relationship {@code Unspecified}; a file
+ *     without a MIME type gets one from its file name.</li>
+ * <li>The XMP metadata loses the {@code bytes} and {@code encoding} attributes of its
+ *     {@code xpacket} header, which PDF/A-1 allows and the later parts forbid.</li>
+ * </ul>
+ * <p>PDF/A-1 is not a subset of PDF/A-3. A few of its files break rules that came with PDF/A-2 and
+ * that the writer cannot repair, because they are in the page content or the fonts: for example a
+ * string longer than 32767 bytes, or text that uses the {@code .notdef} glyph of a font. Most
+ * PDF/A-1 files have none of these, but where it matters, give the writer PDF/A-2 or PDF/A-3, or
+ * check the result.
+ *
  * <p>The writer trusts the claim of the input to be PDF/A and does not verify it. Checking the
- * result with a PDF/A validator such as veraPDF is recommended wherever the input is not known to
- * be sound.
+ * result with a PDF/A validator such as veraPDF ({@code PdfAValidator} in {@code faktur4j-verapdf})
+ * is recommended wherever the input is not known to be sound, and for every PDF/A-1 input.
  *
  * <pre>{@code
  * byte[] hybrid = HybridPdfWriter.create().embed(pdfA, invoiceXml);
@@ -47,6 +65,8 @@ public final class HybridPdfWriter {
 
     private static final COSName AF = EmbeddedFiles.AF;
     private static final COSName AF_RELATIONSHIP = COSName.getPDFName("AFRelationship");
+    /** The relationship of a file whose relationship to the document is not known. */
+    private static final String UNSPECIFIED = "Unspecified";
     private static final String ADVICE = "Convert it to PDF/A first; only PDF/A can carry an invoice.";
 
     private final Instant modificationTime;
@@ -228,12 +248,14 @@ public final class HybridPdfWriter {
             associated = new COSArray();
             catalog.getCOSObject().setItem(AF, associated);
         }
-        // An invoice that is already there is replaced.
+        // An invoice that is already there is replaced; the other files are made fit for PDF/A-3.
         for (Iterator<Map.Entry<String, PDComplexFileSpecification>> i = files.entrySet().iterator(); i.hasNext();) {
             Map.Entry<String, PDComplexFileSpecification> entry = i.next();
             if (EmbeddedFiles.rank(entry.getKey(), entry.getValue()) >= 0) {
                 remove(associated, entry.getValue().getCOSObject());
                 i.remove();
+            } else {
+                associate(entry.getKey(), entry.getValue(), associated);
             }
         }
 
@@ -255,6 +277,51 @@ public final class HybridPdfWriter {
         files.put(profile.fileName(), file);
         EmbeddedFiles.replace(catalog, files);
         associated.add(file);
+    }
+
+    /**
+     * Gives a file that is already embedded what ISO 19005-3, 6.8 asks of every embedded file: a
+     * relationship to the document, a file name in {@code /F} and {@code /UF}, and a MIME type. A
+     * file without a relationship was attached without PDF/A-3 in mind, as PDF/A-2 does it, so it is
+     * associated with the document as a whole, with the relationship {@code Unspecified}.
+     */
+    private static void associate(String name, PDComplexFileSpecification file, COSArray associated) {
+        COSDictionary dictionary = file.getCOSObject();
+        if (!(dictionary.getDictionaryObject(AF_RELATIONSHIP) instanceof COSName)) {
+            dictionary.setName(AF_RELATIONSHIP, UNSPECIFIED);
+            if (!contains(associated, dictionary)) {
+                associated.add(dictionary);
+            }
+        }
+        if (file.getFile() == null) {
+            file.setFile(name);
+        }
+        if (file.getFileUnicode() == null) {
+            file.setFileUnicode(file.getFile());
+        }
+        for (PDEmbeddedFile embedded : new PDEmbeddedFile[] {file.getEmbeddedFile(), file.getEmbeddedFileUnicode()}) {
+            if (embedded != null && embedded.getSubtype() == null) {
+                embedded.setSubtype(mimeType(file.getFileUnicode()));
+            }
+        }
+    }
+
+    /** A MIME type for a file that has none, from the ending of its name. */
+    static String mimeType(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".pdf")) {
+            return "application/pdf";
+        }
+        return lower.endsWith(".xml") ? "text/xml" : "application/octet-stream";
+    }
+
+    private static boolean contains(COSArray array, COSDictionary dictionary) {
+        for (int i = 0; i < array.size(); i++) {
+            if (array.getObject(i) == dictionary) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void remove(COSArray array, COSDictionary dictionary) {

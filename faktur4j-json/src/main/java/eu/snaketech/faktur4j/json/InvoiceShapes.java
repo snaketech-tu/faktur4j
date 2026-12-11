@@ -625,7 +625,8 @@ final class InvoiceShapes {
 
     private static LineSubtype lineSubtype(String code) {
         LineSubtype subtype = LineSubtype.forCode(code);
-        if (subtype == null) {
+        // forCode also takes the code with white space around it, which the schema does not allow.
+        if (subtype == null || !subtype.name().equals(code)) {
             throw new IllegalArgumentException("unknown line subtype '" + code
                     + "', expected DETAIL, GROUP or INFORMATION");
         }

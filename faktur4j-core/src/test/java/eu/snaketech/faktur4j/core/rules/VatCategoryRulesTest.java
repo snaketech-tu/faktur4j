@@ -124,6 +124,12 @@ class VatCategoryRulesTest {
                 .containsExactly("BR-AE-02", "BR-AE-03", "BR-AE-04");
         assertThat(ruleIds(of(VatCategory.REVERSE_CHARGE, "0").buyer(BUYER_WITHOUT_IDS.toBuilder()
                 .legalRegistrationIdentifier(Identifier.of("RCS 1")).build()).build())).isEmpty();
+        // An empty identifier is not written, and one of white space only counts as missing.
+        for (String blank : new String[] {"", " "}) {
+            assertThat(ruleIds(of(VatCategory.REVERSE_CHARGE, "0").buyer(BUYER_WITHOUT_IDS.toBuilder()
+                    .legalRegistrationIdentifier(Identifier.of(blank, "0002")).build()).build()))
+                    .containsExactly("BR-AE-02", "BR-AE-03", "BR-AE-04");
+        }
         assertThat(ruleIds(of(VatCategory.INTRA_COMMUNITY_SUPPLY, "0").buyer(BUYER_WITHOUT_IDS.toBuilder()
                 .legalRegistrationIdentifier(Identifier.of("RCS 1")).build()).build()))
                 .containsExactly("BR-IC-02", "BR-IC-03", "BR-IC-04");

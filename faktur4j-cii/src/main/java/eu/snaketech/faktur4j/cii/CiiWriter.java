@@ -63,9 +63,10 @@ import java.util.regex.Pattern;
  * <p>The profiles MINIMUM, BASIC WL and BASIC hold fewer business terms than EN16931. For an invoice
  * whose specification identifier names one of them, or when a profile is chosen with
  * {@link #profile(Profile)}, the writer leaves out every element the profile does not allow, so
- * that the XML matches the schema of the profile. BASIC WL and MINIMUM have no invoice lines, and
- * MINIMUM not even a VAT breakdown. Sub-lines and logistics service charges belong to EXTENDED; an
- * invoice with them is refused for every other profile. BASIC and BASIC WL have no rounding amount (BT-114); since
+ * that the XML matches the schema and the Schematron of the profile. BASIC WL and MINIMUM have no
+ * invoice lines, and MINIMUM not even a VAT breakdown or a VAT accounting currency. Sub-lines and
+ * logistics service charges belong to EXTENDED; an invoice with them is refused for every other
+ * profile. BASIC and BASIC WL have no rounding amount (BT-114); since
  * leaving it out would make the amount due wrong, an invoice with one is refused for them.
  *
  * <p>A payment account identifier (BT-84) is written as an IBAN if it has the form of one and as a
@@ -80,6 +81,8 @@ public final class CiiWriter {
     private static final CiiWriter COMPACT = new CiiWriter(false, null);
     private static final DateTimeFormatter DATE = DateTimeFormatter.BASIC_ISO_DATE;
     private static final Pattern IBAN_FORM = Pattern.compile("[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}");
+    private static final String TAX_CURRENCY = "rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/"
+            + "ram:ApplicableHeaderTradeSettlement/ram:TaxCurrencyCode";
 
     private final boolean indent;
     private final Profile profile;
@@ -223,8 +226,10 @@ public final class CiiWriter {
         agreement(transaction.add("ram:ApplicableHeaderTradeAgreement"), invoice);
         // The schema requires the delivery element even when it has no content.
         delivery(transaction.add("ram:ApplicableHeaderTradeDelivery").keep(), invoice);
+        // Without the VAT accounting currency (BT-6), as in MINIMUM, a VAT total in another currency
+        // (BT-111) is one the Schematron does not allow.
         settlement(transaction.add("ram:ApplicableHeaderTradeSettlement"), invoice, allowsSeveralPreceding(profile),
-                extended);
+                extended, CiiProfiles.keeps(profile, TAX_CURRENCY));
         return CiiProfiles.prune(root, profile);
     }
 
@@ -260,8 +265,13 @@ public final class CiiWriter {
         document.add("ram:TypeCode", invoice.typeCode());
         dateTime(document.add("ram:IssueDateTime"), "udt", invoice.issueDate());
         for (InvoiceNote note : invoice.notes()) {
+            boolean subject = note.subjectCode() != null && !note.subjectCode().isEmpty();
+            if (note.text().isEmpty() && !subject) {
+                continue;
+            }
             XmlElement included = document.add("ram:IncludedNote");
-            included.add("ram:Content", note.text());
+            // Below EXTENDED the schemas require the content, even for a note with a subject only.
+            included.add(XmlElement.of("ram:Content").text(note.text()).keep());
             included.add("ram:SubjectCode", note.subjectCode());
         }
     }
@@ -524,7 +534,7 @@ public final class CiiWriter {
     // ---- settlement: payment, VAT, allowances and charges, totals ----
 
     private static void settlement(XmlElement settlement, Invoice invoice, boolean severalPreceding,
-            boolean extended) {
+            boolean extended, boolean taxCurrency) {
         PaymentInstructions payment = invoice.paymentInstructions();
         DirectDebit debit = payment == null ? null : payment.directDebit();
         String currency = invoice.currency() == null ? null : invoice.currency().code();
@@ -581,7 +591,7 @@ public final class CiiWriter {
         if (debit != null) {
             terms.add("ram:DirectDebitMandateID", debit.mandateReference());
         }
-        totals(settlement.add("ram:SpecifiedTradeSettlementHeaderMonetarySummation"), invoice, currency);
+        totals(settlement.add("ram:SpecifiedTradeSettlementHeaderMonetarySummation"), invoice, currency, taxCurrency);
         if (invoice.precedingInvoices().size() > 1 && !severalPreceding) {
             // EN16931 allows several (BG-3), but the CII D16B schema has room for one only.
             throw new InvoiceFormatException("A Cross Industry Invoice of EN16931 or XRechnung can refer to one "
@@ -696,7 +706,7 @@ public final class CiiWriter {
         return element;
     }
 
-    private static void totals(XmlElement summation, Invoice invoice, String currency) {
+    private static void totals(XmlElement summation, Invoice invoice, String currency, boolean taxCurrency) {
         DocumentTotals totals = invoice.totals();
         if (totals == null) {
             return;
@@ -706,7 +716,7 @@ public final class CiiWriter {
         summation.add("ram:AllowanceTotalAmount", plain(totals.sumOfAllowances()));
         summation.add("ram:TaxBasisTotalAmount", plain(totals.totalWithoutVat()));
         summation.add("ram:TaxTotalAmount", plain(totals.totalVat())).attribute("currencyID", currency);
-        if (invoice.vatAccountingCurrency() != null) {
+        if (taxCurrency && invoice.vatAccountingCurrency() != null) {
             summation.add("ram:TaxTotalAmount", plain(totals.totalVatInAccountingCurrency()))
                     .attribute("currencyID", invoice.vatAccountingCurrency().code());
         }

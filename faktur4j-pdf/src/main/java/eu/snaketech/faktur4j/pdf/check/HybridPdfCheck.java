@@ -54,12 +54,17 @@ import java.util.function.Function;
  * <tr><td>HYB-07</td><td>DocumentType is INVOICE</td><td>error</td></tr>
  * <tr><td>HYB-08</td><td>ConformanceLevel is the profile that the XML names; an XRechnung may be
  *     declared as EN 16931, as {@code HybridPdfWriter} allows</td><td>error</td></tr>
- * <tr><td>HYB-09</td><td>the file has the relationship Data, Source or Alternative</td><td>error</td></tr>
+ * <tr><td>HYB-09</td><td>the file has a relationship ({@code AFRelationship}), and it is Data, Source or
+ *     Alternative</td><td>error</td></tr>
  * <tr><td>HYB-10</td><td>the relationship is the one the profile asks for: Data for MINIMUM and BASIC WL,
  *     Alternative for the others (France also allows Data and Source there)</td><td>warning</td></tr>
- * <tr><td>HYB-11</td><td>the MIME type of the file is text/xml, as Factur-X 1.09 asks</td><td>warning</td></tr>
+ * <tr><td>HYB-11</td><td>the file has a MIME type, and it is text/xml, as Factur-X 1.09 asks</td>
+ *     <td>warning</td></tr>
  * <tr><td>HYB-12</td><td>the file has the name of its profile: xrechnung.xml for XRECHNUNG, factur-x.xml
  *     for the others and for an XRechnung declared as EN 16931</td><td>warning</td></tr>
+ * <tr><td>HYB-13</td><td>the relationship and the MIME type of the file could be seen, so that HYB-09 to HYB-11
+ *     were checked; where they cannot be seen, as in the browser checker, the check says so instead of
+ *     passing them</td><td>warning</td></tr>
  * </table>
  *
  * <p>The visible content is compared by {@link VisibleContentCheck}.
@@ -67,6 +72,14 @@ import java.util.function.Function;
  * <p>Instances are immutable and thread-safe if the reader is.
  */
 public final class HybridPdfCheck {
+
+    /**
+     * The rule that reports that the relationship and the MIME type of the embedded invoice could
+     * not be seen, so that HYB-09 to HYB-11 were not checked; see
+     * {@link HybridPdfFacts.EmbeddedFile#withUnknownProperties(String, byte[])}. A report with this
+     * warning can be valid, but it is not complete.
+     */
+    public static final String PROPERTIES_NOT_CHECKED = "HYB-13";
 
     /** The names of embedded invoices, the current ones first; the same as HybridPdfReader looks for. */
     private static final List<String> INVOICE_NAMES = Arrays.asList(
@@ -149,11 +162,13 @@ public final class HybridPdfCheck {
                             + declared.conformanceLevel() + " ZUGFeRD and Factur-X name it " + declared.fileName()
                             + "."));
         }
-        relationship(file, profile, structure);
-        if (file.mimeType() != null && !"text/xml".equalsIgnoreCase(file.mimeType())) {
-            structure.add(Issue.of("HYB-11", Severity.WARNING, file.name(),
-                    "The embedded invoice has the MIME type " + file.mimeType() + "; ZUGFeRD and Factur-X ask "
-                            + "for text/xml."));
+        if (file.propertiesKnown()) {
+            relationship(file, profile, structure);
+            mimeType(file, structure);
+        } else {
+            structure.add(Issue.of("HYB-13", Severity.WARNING, file.name(),
+                    "The relationship (AFRelationship) and the MIME type of the embedded invoice cannot be seen "
+                            + "here, so HYB-09, HYB-10 and HYB-11 were not checked."));
         }
         Invoice invoice = null;
         if (root != null) {
@@ -309,9 +324,10 @@ public final class HybridPdfCheck {
     private static void relationship(HybridPdfFacts.EmbeddedFile file, HybridProfile profile, List<Issue> issues) {
         String relationship = file.relationship();
         if (relationship == null) {
-            return;
-        }
-        if (!RELATIONSHIPS.contains(relationship)) {
+            issues.add(Issue.of("HYB-09", Severity.ERROR, file.name() + "/AFRelationship",
+                    "The embedded invoice has no relationship (AFRelationship); ZUGFeRD and Factur-X ask for Data, "
+                            + "Source or Alternative."));
+        } else if (!RELATIONSHIPS.contains(relationship)) {
             issues.add(Issue.of("HYB-09", Severity.ERROR, file.name() + "/AFRelationship",
                     "The embedded invoice has the relationship " + relationship + "; ZUGFeRD and Factur-X "
                             + "allow Data, Source and Alternative."));
@@ -322,6 +338,17 @@ public final class HybridPdfCheck {
                             + (profile.relationship().equals("Alternative")
                                     ? ", the only value allowed in Germany (France also allows Data and Source)."
                                     : ".")));
+        }
+    }
+
+    private static void mimeType(HybridPdfFacts.EmbeddedFile file, List<Issue> issues) {
+        if (file.mimeType() == null) {
+            issues.add(Issue.of("HYB-11", Severity.WARNING, file.name(),
+                    "The embedded invoice has no MIME type; ZUGFeRD and Factur-X ask for text/xml."));
+        } else if (!"text/xml".equalsIgnoreCase(file.mimeType())) {
+            issues.add(Issue.of("HYB-11", Severity.WARNING, file.name(),
+                    "The embedded invoice has the MIME type " + file.mimeType() + "; ZUGFeRD and Factur-X ask "
+                            + "for text/xml."));
         }
     }
 }

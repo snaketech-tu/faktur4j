@@ -283,15 +283,16 @@ services:
 
 ```shell
 # JSON in, XML out; calculate=true lets the server work out the totals
-curl --data-binary @invoice.json "http://localhost:8080/v1/invoice/xml?calculate=true" -o invoice.xml
+curl -H "Content-Type: application/json" --data-binary @invoice.json "http://localhost:8080/v1/invoice/xml?calculate=true" \
+  -o invoice.xml
 
 # A hybrid PDF with a rendered invoice
 jq -n --slurpfile invoice invoice.json '{render: true, invoice: $invoice[0]}' \
-  | curl --data-binary @- http://localhost:8080/v1/invoice/pdf -o invoice.pdf
+  | curl -H "Content-Type: application/json" --data-binary @- http://localhost:8080/v1/invoice/pdf -o invoice.pdf
 
 # Check an invoice you received, and read it as JSON
-curl --data-binary @incoming.pdf http://localhost:8080/v1/invoice/validate
-curl --data-binary @incoming.pdf http://localhost:8080/v1/invoice/json
+curl -H "Content-Type: application/pdf" --data-binary @incoming.pdf http://localhost:8080/v1/invoice/validate
+curl -H "Content-Type: application/pdf" --data-binary @incoming.pdf http://localhost:8080/v1/invoice/json
 ```
 
 | Method and path | Does |
@@ -304,9 +305,9 @@ curl --data-binary @incoming.pdf http://localhost:8080/v1/invoice/json
 | `POST /v1/pdf/verify` | A PDF in, the result of the PDF/A check out |
 | `GET /v1/schema`, `GET /health` | The JSON Schema of the invoice format, and a health check |
 
-An invoice that breaks business rules is answered with status 422 and the list of broken rules. The server protects itself without a gateway: size limits, timeouts for slow clients and long work, a fixed number of workers with a short queue (503 when full) and an optional token (`FAKTUR4J_TOKEN`). It has no TLS, so use a TLS proxy in front of it if it is reached over the internet. Parameters, errors and limits: [docs/rest-api.md](docs/rest-api.md).
+An invoice that breaks business rules is answered with status 422 and the list of broken rules. The server limits what requests can take: size limits, timeouts for slow clients and long work, a memory limit for the bodies, a fixed number of workers with a short queue (503 when full) and an optional token (`FAKTUR4J_TOKEN`). That is enough next to your application or inside a private network. It has no TLS and no limits per caller, and work that reads a file cannot be interrupted, so put a reverse proxy in front of it if it is reached over the internet or by callers you do not trust ([what needs a proxy](docs/rest-api.md#what-needs-a-proxy)). Parameters, errors and limits: [docs/rest-api.md](docs/rest-api.md).
 
-The image is published on the GitHub Container Registry (`ghcr.io/snaketech-tu/faktur4j`) and on Docker Hub (`faktur4j/faktur4j`), with the same digest. The tags follow the versions: `1.0.0` is one release, `1.0` and `1` move with the newest release of their line, `latest` is the newest release. The image is built for `linux/amd64` and `linux/arm64`. It contains Ghostscript, so it can also convert an ordinary PDF to PDF/A before embedding (`--convert-pdf`); every converted file is checked with veraPDF.
+The image is published on the GitHub Container Registry (`ghcr.io/snaketech-tu/faktur4j`) and on Docker Hub (`faktur4j/faktur4j`), with the same digest. The tags follow the versions: `1.0.0` is one release, `1.0` and `1` move with the newest release of their line, `latest` is the newest release. The image is built for `linux/amd64` and `linux/arm64`. It contains Ghostscript, so the tool in it can also convert an ordinary PDF to PDF/A before embedding (`--convert-pdf`); every converted file is checked with veraPDF. The server converts the PDFs that callers send only when the container is started with `-e FAKTUR4J_ALLOW_CONVERT=true`, as Ghostscript then reads files from callers; see [Ghostscript](docs/rest-api.md#ghostscript).
 
 ## Library guide
 
@@ -355,14 +356,16 @@ A few rules of the XRechnung extension exist in one syntax only. `check(invoice,
 
 ```java
 byte[] pdf = InvoiceRenderer.create()
-        .locale(Locale.GERMANY)          // German texts; every other locale gives English
+        .locale(Locale.GERMANY)          // German texts; French for Locale.FRANCE, else English
         .logo(logoPngOrJpeg)             // optional
         .render(invoice);
 ```
 
 - The result is PDF/A-3b with embedded fonts, so `HybridPdfWriter` takes it as it is.
-- Without a locale, an invoice of a seller in Germany, Austria, Switzerland or Liechtenstein is rendered in German and every other in English.
-- The font is Liberation Sans, which comes with PDFBox. `fonts(regular, bold)` sets TrueType fonts of your own. A character the font has no glyph for is drawn as a question mark.
+- Without a locale, an invoice of a seller in Germany, Austria, Switzerland or Liechtenstein is rendered in German, one of a seller in France or Monaco in French and every other in English.
+- The font is Liberation Sans, which comes with PDFBox; it has Latin, Greek and Cyrillic letters but no Chinese, Japanese, Arabic or Indian ones, nor the rupee, lira or rouble signs. `fonts(regular, bold)` sets TrueType fonts of your own. An invoice with a character the fonts have no glyph for is refused with an `InvoiceFormatException` that names the characters; `replaceMissingGlyphs(true)` draws them as question marks instead.
+- The columns of the line table are as wide as what they hold, and text that is too long for its place is wrapped. Only the letterhead, the return address, the trading name and an address of more than 30 lines are shortened, with "...", and the footer and the text below the lines show the names of the seller in full.
+- It has one fixed design. It cannot draw your own letterhead or stationery, has no GiroCode or other payment QR code and no fold or punch marks, and is laid out after DIN 5008 without claiming to follow it to the millimetre. For any of that, create the visible PDF with the tool you already use and let `HybridPdfWriter` attach the invoice.
 - The same invoice always gives the same file if `creationTime` is set.
 
 ### Hybrid PDFs
@@ -372,6 +375,7 @@ For a hybrid invoice the visible PDF comes from the library, which renders it fr
 `HybridPdfWriter` takes a PDF/A-1, PDF/A-2 or PDF/A-3 file, attaches the XML as Factur-X and ZUGFeRD ask for it, describes it in the metadata and marks the result as PDF/A-3. An invoice that is already embedded is replaced; other attachments stay.
 
 - A PDF that does not claim to be PDF/A is refused with a `NotPdfAException`. Encrypted files and PDF/A-4 are refused as well.
+- PDF/A-3 input changes in nothing but the invoice and its metadata. Attachments of PDF/A-2 input become associated files with the relationship `Unspecified`, as PDF/A-3 asks. PDF/A-1 is not a subset of PDF/A-3: a few PDF/A-1 files break rules that came with PDF/A-2 in their fonts or page content (a string longer than 32767 bytes, the `.notdef` glyph), which the writer cannot repair, so check the result of PDF/A-1 input.
 - The writer trusts the claim of the input. `PdfAValidator` in `faktur4j-verapdf` checks the result with veraPDF where the input is not known to be sound.
 - `HybridPdfReader` finds the invoice by its file name (`factur-x.xml`, `xrechnung.xml`, `zugferd-invoice.xml`), also in files that are not quite valid PDF/A.
 - `HybridPdfCheck` checks a hybrid invoice you received as a whole: how the XML is embedded, its business rules, and whether the visible PDF shows the same invoice number, dates, parties, totals and IBAN as the XML. The PDF and the XML are two views of one invoice and must not contradict each other.
@@ -399,7 +403,7 @@ The JSON invoice format is the model as JSON, with the same names as the Java ac
 - CII has room for one preceding invoice reference (BG-3) in EN16931 and XRechnung. `CiiWriter` refuses an invoice with more; write it as UBL, or in the Factur-X profile BASIC WL, BASIC or EXTENDED, whose schemas allow several.
 - BASIC and BASIC WL have no rounding amount (BT-114), so `CiiWriter` refuses an invoice with one for them. A UBL credit note holds the payment due date (BT-9) inside the payment instructions (BG-16), so `UblWriter` refuses a credit note with a due date and no payment instructions.
 - The official UBL and CII artefacts of EN16931 differ in a few VAT category rules (BR-x-01, BR-x-08). `BusinessRules.en16931()` and `xrechnung()` follow the UBL artefacts there, also for an invoice checked with `Syntax.CII`; the Factur-X profiles, which exist only in CII, follow the CII artefacts.
-- `InvoiceRenderer` draws the visible invoice in German or English.
+- `InvoiceRenderer` draws the visible invoice in German, French or English.
 - The browser checker cannot see the relationship and the MIME type of the embedded XML, so it skips HYB-09 to HYB-11. The command line tool and the REST server check them.
 
 ## Modules

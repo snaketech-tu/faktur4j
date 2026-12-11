@@ -111,6 +111,12 @@ class XRechnungRulesTest {
     }
 
     @Test
+    void typeCodesAreComparedAfterNormalizeSpace() {
+        assertThat(broken(VALID.toBuilder().typeCode(" 380 ").build())).isEmpty();
+        assertThat(broken(VALID.toBuilder().typeCode(" 384\n").build())).containsExactly("BR-DE-26?");
+    }
+
+    @Test
     void theHeaderMustFollowXRechnung() {
         assertThat(broken(VALID.toBuilder().processControl(ProcessControl.of(Specification.EN16931,
                 Specification.PEPPOL_BILLING_PROCESS)).build())).containsExactly("BR-DE-21?");
@@ -134,6 +140,8 @@ class XRechnungRulesTest {
             "Zahlbar in 30 Tagen\n  #SKONTO#TAGE=14#PROZENT=2.00#  \nDanke",
             "#SKONTO#TAGE=14#PROZENT=2.00# \t\n",
             "Rabatt #1 gilt nicht",
+            // XPath . matches no carriage return, so #a\rb# is no structured part after the cash discount.
+            "#SKONTO#TAGE=14#PROZENT=2.00#\nfoo #a\rb# bar\n",
             "",
         };
         String[] broken = {
@@ -273,6 +281,13 @@ class XRechnungRulesTest {
                 .build()).build())).containsExactly("BR-DE-25-b");
         assertThat(broken(VALID.toBuilder().paymentInstructions(payment("10").build()).build())).isEmpty();
         assertThat(broken(VALID.toBuilder().paymentInstructions(payment(null).build()).build())).isEmpty();
+        // The official rules compare the code after normalize-space.
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment(" 30 ").build()).build()))
+                .containsExactly("BR-DE-23-a");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment("58\n")
+                .addCreditTransfer(transfer("DE02120300000000202052")).build()).build())).containsExactly("BR-DE-19?");
+        assertThat(broken(VALID.toBuilder().paymentInstructions(payment(" 59").build()).build()))
+                .containsExactly("BR-DE-25-a", "PEPPOL-EN16931-R061");
     }
 
     @Test
@@ -304,8 +319,14 @@ class XRechnungRulesTest {
     @Test
     void recognisesIbans() {
         assertThat(XRechnungRules.isIban("DE02120300000000202051")).isTrue();
-        assertThat(XRechnungRules.isIban("de02 1203 0000 0000 2020 51")).isTrue();
+        assertThat(XRechnungRules.isIban("DE02 1203\t0000 0000\n2020 51")).isTrue();
         assertThat(XRechnungRules.isIban("GB82WEST12345698765432")).isTrue();
+        // As in the official function xr:checkIBAN: the country code must be in capitals, and a small
+        // letter counts differently from the capital one in the check digits.
+        assertThat(XRechnungRules.isIban("de02 1203 0000 0000 2020 51")).isFalse();
+        assertThat(XRechnungRules.isIban("GB82west12345698765432")).isFalse();
+        // The length of each country is not checked; the check digits of this short one hold.
+        assertThat(XRechnungRules.isIban("DE861234")).isTrue();
         assertThat(XRechnungRules.isIban("DE02120300000000202052")).isFalse();
         assertThat(XRechnungRules.isIban("DE0212030000")).isFalse();
         assertThat(XRechnungRules.isIban("1234567890123456")).isFalse();
@@ -317,15 +338,19 @@ class XRechnungRulesTest {
         assertThat(broken(VALID.toBuilder().addVatBreakdown(VatBreakdown.builder()
                 .category(VatCategory.NOT_SUBJECT_TO_VAT).build()).build())).containsExactly("BR-DE-14");
         Attachment first = Attachment.of(new byte[1], MimeCode.PDF, "Anlage.pdf");
-        Attachment second = Attachment.of(new byte[2], MimeCode.PDF, "anlage.PDF");
+        Attachment second = Attachment.of(new byte[2], MimeCode.PDF, "Anlage.pdf");
+        Attachment otherCase = Attachment.of(new byte[2], MimeCode.PDF, "anlage.PDF");
         Attachment unnamed = Attachment.of(new byte[3], MimeCode.PDF, null);
-        assertThat(broken(VALID.toBuilder()
+        Invoice.Builder documents = VALID.toBuilder()
                 .addAdditionalDocument(AdditionalDocument.builder().reference("1").attachment(first).build())
                 .addAdditionalDocument(AdditionalDocument.builder().reference("2").build())
                 .addAdditionalDocument(AdditionalDocument.builder().reference("3").attachment(unnamed).build())
                 .addAdditionalDocument(AdditionalDocument.builder().reference("4").attachment(unnamed).build())
-                .addAdditionalDocument(AdditionalDocument.builder().reference("5").attachment(second).build())
-                .build())).containsExactly("BR-DE-22");
+                .addAdditionalDocument(AdditionalDocument.builder().reference("5").attachment(otherCase).build());
+        // The official rule compares the names as they are: another case is another name.
+        assertThat(broken(documents.build())).isEmpty();
+        assertThat(broken(documents.addAdditionalDocument(AdditionalDocument.builder().reference("6")
+                .attachment(second).build()).build())).containsExactly("BR-DE-22");
     }
 
     @Test

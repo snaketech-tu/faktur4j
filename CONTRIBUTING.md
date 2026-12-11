@@ -33,6 +33,14 @@ Contributions from outside the project need a sign-off on every commit (`git com
 
 Run `./gradlew build` before you push. It runs everything CI runs except the JDK matrix, the reproducible-build check (`scripts/reproducibility-check.sh`), the KoSIT validator (`./gradlew kositValidate`) and the Docker smoke test (`scripts/docker-smoke-test.sh`).
 
+### Downloads and offline builds
+
+Besides the dependencies from Maven Central, the build downloads a few files that are pinned by their SHA-256: the code list files from www.xrepository.de (`faktur4j-core/src/codelists/codelists.properties`), pdf.js from the npm registry (`faktur4j-web/build.gradle.kts`) and the KoSIT validator configuration (`gradle/kosit.properties`). Each is downloaded once into `caches/faktur4j-downloads` in the Gradle user home (`~/.gradle` unless `GRADLE_USER_HOME` says otherwise), shared by every checkout and kept by `clean`. Every use checks the file against its SHA-256 again; a damaged file is downloaded again.
+
+After one build with network, `./gradlew build --offline` works. Offline, a file that is not in the cache fails the build with a message that names it. To move to a new version of a file, change its URL and SHA-256 where it is pinned; the old one stays in the cache until you delete the folder.
+
+If a download from www.xrepository.de fails with `PKIX path building failed`, the trust store of the JDK that runs Gradle lacks the root certificate of the site (Telekom Security TLS RSA Root 2023). Run the build once with a JDK whose trust store has it, such as a current Temurin.
+
 A change to a writer has to keep the sample invoices valid: the tests of `faktur4j-cii` and `faktur4j-ubl` write them to `build/samples`, and CI hands them to the KoSIT validator. A change to the JSON format has to update `docs/invoice.schema.json` (`./gradlew :faktur4j-json:updateSchema`); a change that old readers cannot handle needs a new major format version.
 
 How a release is made is described in [RELEASING.md](RELEASING.md).

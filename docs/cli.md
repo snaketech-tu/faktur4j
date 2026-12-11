@@ -62,11 +62,11 @@ faktur4j create invoice.json --render --logo logo.png -o invoice.pdf
 | `--no-validate` | Write the invoice even if it breaks business rules. |
 | `--pdf <file>` | Embed the invoice in this PDF/A file and write a hybrid PDF. |
 | `--render` | Draw the visible invoice from the invoice data, embed the invoice in it and write a hybrid PDF. Instead of `--pdf`. |
-| `--language de\|en` | With `--render`: the language of the drawn invoice. Default: German for a seller in Germany, Austria, Switzerland or Liechtenstein, English otherwise. |
+| `--language de\|en\|fr` | With `--render`: the language of the drawn invoice. Default: German for a seller in Germany, Austria, Switzerland or Liechtenstein, French for one in France or Monaco, English otherwise. |
 | `--logo <file>` | With `--render`: a PNG or JPEG image of at most 4000 by 4000 pixels for the letterhead. |
 | `--profile <name>` | Write the CII XML in this profile: `minimum`, `basic-wl`, `basic`, `en16931`, `extended` or `xrechnung`. The XML then holds only what the profile allows and names the profile as its specification, and the rules of the profile are checked. Also the profile of a hybrid PDF. Default: the profile the invoice names. Not with `--syntax ubl`. |
 | `--convert-pdf` | With `--pdf`: if the PDF is not PDF/A, convert it with Ghostscript first. The result is always checked with veraPDF. |
-| `--verify-pdf` | Check the hybrid PDF with veraPDF. |
+| `--verify-pdf` | Check the hybrid PDF with veraPDF, as PDF/A-3. |
 
 The invoice is checked before it is written. If it breaks a rule, nothing is written, the broken rules are listed and the exit code is 1.
 
@@ -148,7 +148,7 @@ Writes the JSON Schema of the invoice format.
 
 ### serve
 
-Starts the REST server. Its options set the address, the limits, the timeouts and a token; see [rest-api.md](rest-api.md).
+Starts the REST server. Its options set the address, the limits, the timeouts, a token and whether callers may have PDFs converted with Ghostscript (`--allow-convert`, off by default); see [rest-api.md](rest-api.md).
 
 ```shell
 faktur4j serve --port 8080
@@ -170,7 +170,7 @@ Messages go to standard error, results to standard output.
 
 A hybrid invoice has to be PDF/A-3. With `--render` the tool draws one itself. With `--pdf` it makes one from a file that is PDF/A already (part 1, 2 or 3): most invoicing and office programs can export PDF/A, and that export gives the best result.
 
-For a PDF that is not PDF/A, `--convert-pdf` runs Ghostscript, which has to be installed (it is part of the Docker image). The environment variable `FAKTUR4J_GS` names the program if it is not `gs`. Ghostscript rewrites the file, embeds the fonts and adds a colour profile. This works for ordinary documents but not for every file, so the result is always checked with veraPDF and the tool fails rather than write a hybrid invoice that is not valid.
+For a PDF that is not PDF/A, `--convert-pdf` runs Ghostscript, which has to be installed (it is part of the Docker image). The environment variable `FAKTUR4J_GS` names the program if it is not `gs`. Ghostscript runs in a temporary directory with only the environment variables it needs, for at most 120 seconds, and may write at most four times the size of the PDF (at least 32 MB). It rewrites the file, embeds the fonts and adds a colour profile. This works for ordinary documents but not for every file, so the result is always checked with veraPDF and the tool fails rather than write a hybrid invoice that is not valid.
 
 ## Licences of the parts
 

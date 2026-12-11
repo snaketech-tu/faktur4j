@@ -7,7 +7,7 @@ Every business rule of the official validation artefacts, and what faktur4j does
 - **One case per rule.** `RuleCases` (core test fixtures) holds, for every rule faktur4j reports, an invoice that keeps the rule and one that breaks it with a single change. `EveryRuleTest` checks that the first has no issue of the rule and no error at all, and that the second reports exactly that rule with its severity. It also fails when a rule in the code has no case, or when a check reports a rule that has none.
 - **Against the official Factur-X Schematron.** `OfficialRuleCasesTest` writes both invoices of every EN16931, BASIC and EXTENDED case as CII and runs the official schema and Schematron of the profile on them: the first must be accepted, the second refused for the same rule.
 - **Against the KoSIT validator.** The tests write both invoices of every EN16931 and XRechnung case as CII and as UBL; the task `kositRuleCases` runs the KoSIT validator with the official XRechnung configuration on them in CI and fails on any disagreement.
-- **Rules of one syntax.** A few rules of the XRechnung extension exist in one syntax only: the sub invoice lines and third party payments in UBL (BR-DEX-02, 03, 09 to 12), the warning on parent lines in CII (BR-DEX-15). Their cases name the syntax, are checked with `BusinessRules.check(invoice, syntax)` and are written in that syntax only.
+- **Rules of one syntax.** A few rules of the XRechnung extension exist in one syntax only: the sub invoice lines and third party payments in UBL (BR-DEX-02, 03, 09 to 12), the warning on parent lines in CII (BR-DEX-15). Where the CEN artefacts for CII and UBL differ, a case shows each side: a VAT total (BT-110) is required in UBL (BR-CO-15), and a VAT breakdown of a category nothing uses is refused in CII (BR-E-01). Their cases name the syntax, are checked with `BusinessRules.check(invoice, syntax)` and are written in that syntax only.
 - **Code lists.** The code list rules take their codes from `en16931-code-lists.properties`, which is written from the CEN artefacts; the task `checkEn16931CodeLists` fails in CI when the file no longer matches them.
 - Where an official validator does not report the same rule, `OfficialExpectations` says what it does instead and why. The tests fail when such a case starts to behave as the default, so the list stays true. These differences are listed [below](#differences-from-the-official-artefacts).
 
@@ -38,7 +38,7 @@ Each of these is a test expectation in `OfficialExpectations`, so a change in fa
 
 ### Where faktur4j is stricter on purpose
 
-- **Blank values** (BR-52, BR-55, BR-FXEXT-BR-54-1, BR-FXEXT-01): faktur4j counts a value of white space only as missing. The official rules only ask that the element exists.
+- **Blank values** (BR-52, BR-55, BR-FXEXT-BR-54-1, BR-FXEXT-01, and the identifiers in BR-CO-26 and the party rules 02 to 04 of the VAT categories): faktur4j counts a value of white space only as missing. The official rules only ask that the element exists. An identifier with an empty value is not written at all, so there the official rules agree.
 - **Empty periods** (BR-CO-19, BR-CO-20): faktur4j reports an invoicing period without dates; the writers leave such a period out, so the XML passes.
 - **BR-61**: the official rule only looks at a payment account that exists; faktur4j reports a credit transfer without an account as BR-61, the official CII artefacts as CII-SR-470 (and BR-DE-23-a for XRechnung).
 - **BR-51** (full card number): an error in faktur4j and in the CEN CII artefact (and so in Factur-X); the CEN UBL artefact makes it a warning.
@@ -53,6 +53,15 @@ Each of these is a test expectation in `OfficialExpectations`, so a change in fa
 - **BR-O-01** (CEN CII): is checked on a breakdown, so an invoice without its only breakdown is refused for BR-CO-18 instead.
 - **Code lists of CII and UBL differ** in a few codes: AN (CII) and SS (UBL) as country codes (BR-CL-14, BR-CL-15), SEPA as a party identifier scheme (UBL, BR-CL-10), and 18 more note subject codes in CII (BR-CL-08). faktur4j accepts what either artefact accepts.
 
+### Where the CEN artefacts for CII and UBL differ
+
+`BusinessRules.check(invoice, syntax)` follows the artefact of the syntax it is given; the command line tool, the REST server and `HybridPdfCheck` pass the syntax of the XML they read. The Factur-X profiles exist in CII only and are always checked as CII. Without a syntax, `en16931()` and `xrechnung()` follow UBL in the first three points and CII in the last.
+
+- **BR-x-01** (categories Z, E, AE, K, G, O): CII also refuses a VAT breakdown of a category that no line, allowance or charge uses.
+- **BR-x-08**: UBL allows a difference below 1 for S, L and M and none for the other categories; CII compares rounded sums, with no difference for S, L, M and O and a difference up to 1 for the others.
+- **BR-CO-17**: CII also accepts a tax amount that differs by exactly 1.
+- **BR-CO-15**: UBL always needs the invoice total VAT amount (BT-110); CII accepts an invoice without it if the total with VAT (BT-112) equals the total without VAT (BT-109), whatever the VAT breakdown says (BR-CO-14 then has nothing to compare).
+
 ### Where the validators apply other settings
 
 - **BR-CL-21 and BR-CL-23** for XRechnung: the KoSIT configuration lowers both to warnings, and faktur4j does the same for `Profile.XRECHNUNG`. For EN16931 they stay errors.
@@ -62,6 +71,10 @@ Each of these is a test expectation in `OfficialExpectations`, so a change in fa
 - **BR-DEX-15** (CII): `CiiWriter` refuses parent lines for XRechnung, since CII would count them as lines of their own; the test puts `ram:ParentLineID` into the written file by hand so that the validator sees it.
 - **BR-FXEXT-..-08ini and 08rev**: warnings of EXTENDED that recompute the taxable amount of a breakdown by rate and by rate and exemption reason. faktur4j follows the official Schematron, including its rounding of each sum to cents and its tolerance of 0.01 per amount; the error ..-08b fires when both fail.
 - **BR-01**: the KoSIT validator finds no scenario without a specification identifier, and the Factur-X writer always writes the identifier of its profile.
+
+### Code lists of EXTENDED
+
+The Schematron of EXTENDED checks the codes of terms that only EXTENDED has, with rules of its own (FX-SCH-A). faktur4j reports them under the code list rule of the same list: the VAT category of a logistics service charge (BT-X-273) as BR-CL-17, the VAT exemption reason codes of a line (BT-X-97), a document level allowance or charge and a logistics service charge (BT-X-592) as BR-CL-22. The other profiles do not have these terms and do not check them.
 
 ### Names
 
@@ -180,12 +193,12 @@ The rules for the Canary Islands (category L) and for Ceuta and Melilla (categor
 | BR-CL-14 | CEN | error | Tested | EN16931 |
 | BR-CL-15 | CEN | error | Tested | EN16931 |
 | BR-CL-16 | CEN | error | Tested | EN16931 |
-| BR-CL-17 | CEN | error | Tested | EN16931 |
+| BR-CL-17 | CEN | error | Tested | EN16931, EXTENDED |
 | BR-CL-18 | CEN | error | Tested | BASIC, EN16931 |
 | BR-CL-19 | CEN | error | Tested | EN16931 |
 | BR-CL-20 | CEN | error | Tested | EN16931 |
 | BR-CL-21 | CEN | error | Tested | EN16931, XRechnung |
-| BR-CL-22 | CEN | error | Tested | EN16931 |
+| BR-CL-22 | CEN | error | Tested | EN16931, EXTENDED |
 | BR-CL-23 | CEN | error | Tested | EN16931, XRechnung |
 | BR-CL-24 | CEN | error | Tested | EN16931 |
 | BR-CL-25 | CEN | error | Tested | EN16931 |

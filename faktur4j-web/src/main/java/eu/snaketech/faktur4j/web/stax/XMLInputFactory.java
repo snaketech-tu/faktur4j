@@ -12,10 +12,50 @@ import org.teavm.jso.JSBody;
  * {@code javax.xml.stream.XMLInputFactory} for TeaVM, see {@link XMLStreamConstants}: parses with
  * the {@code DOMParser} of the browser and hands the result out as StAX events.
  *
- * <p>The browser parser never loads external entities. A document type declaration is reported as
- * a {@link XMLStreamConstants#DTD} event, which {@code XmlIo} refuses.
+ * <p>The browser parser never loads external entities and is always namespace aware. A document
+ * type declaration is reported as a {@link XMLStreamConstants#DTD} event, which {@code XmlIo}
+ * refuses. The properties are accepted and ignored, so the reader does not depend on any of them
+ * being set: text comes as one {@link XMLStreamConstants#CHARACTERS} event per text node or CDATA
+ * section, so that the text of one element can come in several events, as a non-coalescing StAX
+ * parser gives it; the caller joins them.
+ *
+ * <p><b>Why the constants are here.</b> TeaVM compiles the bytecode of {@code XmlIo}, in which
+ * {@link eu.snaketech.faktur4j.web.StaxSubstitution} puts the classes of this package in place of
+ * {@code javax.xml.stream}. javac copies the values of {@code static final} String and int
+ * constants such as {@link #IS_COALESCING} or {@link XMLStreamConstants#START_ELEMENT} into the
+ * classes that use them, so the bytecode does not refer to them; this package still has them, with
+ * the values of the JDK, so that nothing depends on that. {@code StaxShimTest} checks on the JVM
+ * that every class, method and field of {@code javax.xml.stream} that the compiled faktur4j
+ * modules refer to exists here, and that the constants have the values of the JDK.
  */
 public final class XMLInputFactory {
+
+    /** Whether the parser is namespace aware; the browser parser always is. */
+    public static final String IS_NAMESPACE_AWARE = "javax.xml.stream.isNamespaceAware";
+
+    /** Whether the parser validates against a DTD; the browser parser never does. */
+    public static final String IS_VALIDATING = "javax.xml.stream.isValidating";
+
+    /** Whether adjacent text is joined into one event; this parser gives one event per text node. */
+    public static final String IS_COALESCING = "javax.xml.stream.isCoalescing";
+
+    /** Whether entity references are replaced; the browser parser replaces the predefined ones. */
+    public static final String IS_REPLACING_ENTITY_REFERENCES = "javax.xml.stream.isReplacingEntityReferences";
+
+    /** Whether external entities are loaded; the browser parser never loads them. */
+    public static final String IS_SUPPORTING_EXTERNAL_ENTITIES = "javax.xml.stream.isSupportingExternalEntities";
+
+    /** Whether a DTD is read; this parser reports a document type declaration as an event. */
+    public static final String SUPPORT_DTD = "javax.xml.stream.supportDTD";
+
+    /** The reporter of problems; not used. */
+    public static final String REPORTER = "javax.xml.stream.reporter";
+
+    /** The resolver of external resources; not used. */
+    public static final String RESOLVER = "javax.xml.stream.resolver";
+
+    /** The allocator of events; not used. */
+    public static final String ALLOCATOR = "javax.xml.stream.allocator";
 
     /** Field separator of the events that the JavaScript side returns; XML cannot hold U+0000. */
     static final char SEPARATOR = '\u0000';
@@ -33,13 +73,15 @@ public final class XMLInputFactory {
     }
 
     /**
-     * Accepts a property and ignores it; the browser parser behaves as {@code XmlIo} asks anyway.
+     * Accepts a property and ignores it; the browser parser is namespace aware and loads no
+     * external entities whatever is set, and the reader works the same whether coalescing is asked
+     * for or not.
      *
      * @param name the name of the property
      * @param value the value
      */
     public void setProperty(String name, Object value) {
-        // Namespace aware, coalescing, without external entities: that is what the browser does.
+        // Nothing to set: see the class comment.
     }
 
     /**
@@ -176,37 +218,58 @@ public final class XMLInputFactory {
     /**
      * Parses with the browser and returns the events, each field followed by U+0000: {@code S}
      * prefix, local name, namespace, attribute count, then local name, namespace and value of each
-     * attribute;
-     * {@code C} text; {@code X} for an end; {@code D} for a document type declaration. A document
-     * that is not well-formed gives {@code E} and the message.
+     * attribute; {@code C} text; {@code X} for an end; {@code D} for a document type declaration. A
+     * document that is not well-formed gives {@code E} and the message.
+     *
+     * <p>The tree is walked without recursion, along the first child, next sibling and parent of
+     * each node, so that a deeply nested document cannot overflow the stack of the page; {@code
+     * XmlIo} refuses it by its own limit afterwards.
+     *
+     * <p>A document that is not well-formed is told by the {@code parsererror} element that the
+     * browser puts in its place (Firefox) or into it (Chromium, WebKit). Only such an element in the
+     * namespace the browser uses for it counts, found by parsing a broken document first; an
+     * element of that name in another namespace is ordinary content.
      */
     @JSBody(params = "text", script = ""
-            + "var doc = new DOMParser().parseFromString(text, 'application/xml');"
-            + "var errors = doc.getElementsByTagName('parsererror');"
-            + "if (errors.length > 0) { return 'E\\u0000' + (errors[0].textContent || 'not well-formed'); }"
+            + "var parser = new DOMParser();"
+            + "var probe = parser.parseFromString('<', 'application/xml').getElementsByTagNameNS('*', 'parsererror');"
+            + "var errorNamespaces = probe.length > 0 ? [probe[0].namespaceURI]"
+            + "    : ['http://www.w3.org/1999/xhtml', 'http://www.mozilla.org/newlayout/xml/parsererror.xml'];"
+            + "var doc = parser.parseFromString(text, 'application/xml');"
+            + "var errors = doc.getElementsByTagNameNS('*', 'parsererror');"
+            + "for (var e = 0; e < errors.length; e++) {"
+            + "  if (errorNamespaces.indexOf(errors[e].namespaceURI) >= 0) {"
+            + "    return 'E\\u0000' + (errors[e].textContent || 'not well-formed');"
+            + "  }"
+            + "}"
             + "var out = [];"
             + "if (doc.doctype) { out.push('D'); }"
-            + "var walk = function (node) {"
-            + "  var children = node.childNodes;"
-            + "  for (var i = 0; i < children.length; i++) {"
-            + "    var child = children[i];"
-            + "    if (child.nodeType === 1) {"
-            + "      var attributes = [];"
-            + "      for (var j = 0; j < child.attributes.length; j++) {"
-            + "        var a = child.attributes[j];"
-            + "        if (a.namespaceURI !== 'http://www.w3.org/2000/xmlns/') { attributes.push(a.localName, a.namespaceURI || '', a.value); }"
+            + "var node = doc.firstChild;"
+            + "while (node !== null) {"
+            + "  var leaf = true;"
+            + "  if (node.nodeType === 1) {"
+            + "    var attributes = [];"
+            + "    for (var j = 0; j < node.attributes.length; j++) {"
+            + "      var a = node.attributes[j];"
+            + "      if (a.namespaceURI !== 'http://www.w3.org/2000/xmlns/') {"
+            + "        attributes.push(a.localName, a.namespaceURI || '', a.value);"
             + "      }"
-            + "      out.push('S', child.prefix || '', child.localName, child.namespaceURI || '',"
-            + "          String(attributes.length / 3));"
-            + "      for (var k = 0; k < attributes.length; k++) { out.push(attributes[k]); }"
-            + "      walk(child);"
-            + "      out.push('X');"
-            + "    } else if (child.nodeType === 3 || child.nodeType === 4) {"
-            + "      out.push('C', child.nodeValue);"
             + "    }"
+            + "    out.push('S', node.prefix || '', node.localName, node.namespaceURI || '',"
+            + "        String(attributes.length / 3));"
+            + "    for (var k = 0; k < attributes.length; k++) { out.push(attributes[k]); }"
+            + "    if (node.firstChild !== null) { node = node.firstChild; leaf = false; } else { out.push('X'); }"
+            + "  } else if (node.nodeType === 3 || node.nodeType === 4) {"
+            + "    out.push('C', node.nodeValue);"
             + "  }"
-            + "};"
-            + "walk(doc);"
+            + "  if (leaf) {"
+            + "    while (node !== null && node.nextSibling === null) {"
+            + "      node = node.parentNode;"
+            + "      if (node === null || node === doc) { node = null; } else { out.push('X'); }"
+            + "    }"
+            + "    if (node !== null) { node = node.nextSibling; }"
+            + "  }"
+            + "}"
             + "return out.join('\\u0000');")
     private static native String parse(String text);
 }

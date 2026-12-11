@@ -17,6 +17,7 @@ import eu.snaketech.faktur4j.core.model.InvoiceNote;
 import eu.snaketech.faktur4j.core.model.ItemClassification;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PostalAddress;
 import eu.snaketech.faktur4j.core.model.Seller;
@@ -30,6 +31,12 @@ import java.util.List;
  *
  * <p>BR-CL-03 (the currency of an amount) and BR-CL-06 (the VAT point date code) cannot be broken
  * in this model: amounts carry no currency of their own and the date code is an enum.
+ *
+ * <p>The profile EXTENDED has codes of its own, which its Schematron checks against the same lists:
+ * the VAT category of a logistics service charge (BT-X-273, reported as BR-CL-17 like that of a
+ * document level charge) and the VAT exemption reason codes of a line (BT-X-97), a document level
+ * allowance or charge (BT-174, BT-176) and a logistics service charge (BT-X-592), reported as
+ * BR-CL-22. The writers write these terms in EXTENDED only, so the other profiles do not check them.
  */
 final class CodeListRules {
 
@@ -41,8 +48,9 @@ final class CodeListRules {
      *
      * @param splitPayment whether the VAT category B (split payment) is allowed; the Factur-X
      *     profiles BASIC WL and BASIC do not have it
+     * @param extended whether to check the codes that only the profile EXTENDED has
      */
-    static void check(Invoice invoice, Findings findings, boolean splitPayment) {
+    static void check(Invoice invoice, Findings findings, boolean splitPayment, boolean extended) {
         code(invoice.typeCode(), CodeLists.UNTDID_1001, "BR-CL-01", "BT-3", "invoice type code", findings);
         if (invoice.currency() != null) {
             code(invoice.currency().code(), CodeLists.ISO_4217, "BR-CL-04", "BT-5", "invoice currency code",
@@ -88,6 +96,37 @@ final class CodeListRules {
         for (int i = 0; i < lines.size(); i++) {
             line(lines.get(i), at("BG-25", i), splitPayment, findings);
         }
+        if (extended) {
+            extended(invoice, splitPayment, findings);
+        }
+    }
+
+    /** The codes of the terms that only EXTENDED has. */
+    private static void extended(Invoice invoice, boolean splitPayment, Findings findings) {
+        List<InvoiceLine> lines = invoice.lines();
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).vat() != null) {
+                exemptionCode(lines.get(i).vat().exemptionReasonCode(), at("BG-25", i) + "/BG-30/BT-X-97", findings);
+            }
+        }
+        List<DocumentAllowanceCharge> allowances = invoice.allowances();
+        for (int i = 0; i < allowances.size(); i++) {
+            exemptionCode(allowances.get(i).vatExemptionReasonCode(), at("BG-20", i) + "/BT-174", findings);
+        }
+        List<DocumentAllowanceCharge> charges = invoice.charges();
+        for (int i = 0; i < charges.size(); i++) {
+            exemptionCode(charges.get(i).vatExemptionReasonCode(), at("BG-21", i) + "/BT-176", findings);
+        }
+        List<LogisticsServiceCharge> logistics = invoice.logisticsServiceCharges();
+        for (int i = 0; i < logistics.size(); i++) {
+            LogisticsServiceCharge charge = logistics.get(i);
+            category(charge.vatCategory(), "BR-CL-17", at("BG-X-42", i) + "/BT-X-273", splitPayment, findings);
+            exemptionCode(charge.vatExemptionReasonCode(), at("BG-X-42", i) + "/BT-X-592", findings);
+        }
+    }
+
+    private static void exemptionCode(String code, String path, Findings findings) {
+        code(code, CodeLists.VATEX, "BR-CL-22", path, "VAT exemption reason code", findings);
     }
 
     private static void parties(Invoice invoice, Findings findings) {

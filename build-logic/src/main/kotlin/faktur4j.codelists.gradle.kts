@@ -1,7 +1,8 @@
 // Convention plugin for a module that ships code lists generated from genericode files.
 //
 // The module keeps its manifest in src/codelists/codelists.properties. The build downloads the
-// pinned files, checks their SHA-256 and generates one Java class and one resource per list.
+// pinned files once into the download cache of the Gradle user home (see Downloads), checks their
+// SHA-256 and generates one Java class and one resource per list.
 
 import eu.snaketech.faktur4j.buildlogic.codelists.DownloadCodeLists
 import eu.snaketech.faktur4j.buildlogic.codelists.GenerateCodeLists

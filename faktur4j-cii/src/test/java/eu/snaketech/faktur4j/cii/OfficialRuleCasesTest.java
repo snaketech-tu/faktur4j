@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.Profile;
+import eu.snaketech.faktur4j.core.model.Syntax;
 import eu.snaketech.faktur4j.core.rules.Severity;
 import eu.snaketech.faktur4j.core.samples.OfficialExpectations;
 import eu.snaketech.faktur4j.core.samples.RuleCase;
@@ -20,8 +21,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Checks every rule case of the Factur-X profiles (EN16931, BASIC, EXTENDED) with the official
- * schema and Schematron of the profile: the passing invoice must be accepted, and the violating
+ * Checks every rule case of the Factur-X profiles (EN16931, BASIC, EXTENDED) but those of UBL with
+ * the official schema and Schematron of the profile: the passing invoice must be accepted, and the violating
  * invoice refused for the same rule, by the schema, or as {@link OfficialExpectations} says.
  *
  * <p>The Factur-X Schematron checks the code lists under rules of its own (FX-SCH-A), so a case of
@@ -33,7 +34,8 @@ class OfficialRuleCasesTest {
     private static final Pattern ID = Pattern.compile("^\\[([^\\]]+)\\]");
 
     static Stream<RuleCase> cases() {
-        return RuleCases.all().stream().filter(rule -> rule.profile() != Profile.XRECHNUNG);
+        return RuleCases.all().stream()
+                .filter(rule -> rule.profile() != Profile.XRECHNUNG && rule.syntax() != Syntax.UBL);
     }
 
     @ParameterizedTest(name = "{0}")

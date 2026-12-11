@@ -39,7 +39,7 @@ tasks.named<Test>("test") {
     }
 }
 
-// ./gradlew -p benchmarks jmh                      the full run, about half an hour
+// ./gradlew -p benchmarks jmh                      the full run, about 45 minutes
 // ./gradlew -p benchmarks jmh -Pmode=quick         a few minutes, wide error margins
 // ./gradlew -p benchmarks jmh -Pmode=smoke         only proves that every benchmark runs
 // ./gradlew -p benchmarks jmh -Ppattern=ReadCii    only the benchmarks whose name matches

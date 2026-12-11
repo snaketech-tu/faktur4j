@@ -12,6 +12,7 @@ import eu.snaketech.faktur4j.core.model.Specification;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.rules.BusinessRules;
 import eu.snaketech.faktur4j.core.samples.SampleInvoices;
+import eu.snaketech.faktur4j.core.types.CurrencyCode;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -114,6 +115,23 @@ class UblWriterTest {
 
         assertThat(write(withoutVatTotal).find("TaxTotal", "TaxAmount").text()).isEqualTo("0.00");
         assertThat(write(withoutVatTotal).find("TaxTotal", "TaxSubtotal")).isNotNull();
+    }
+
+    @Test
+    void aTaxTotalAlwaysHasItsTaxAmountAndNoneIsMadeUp() {
+        Invoice standard = SampleInvoices.standard();
+        Invoice withoutTotals = standard.toBuilder().totals(null).build();
+        Invoice withoutVat = standard.toBuilder().vatBreakdowns(Collections.emptyList())
+                .totals(standard.totals().toBuilder().totalVat(null).build()).build();
+        Invoice withoutAccountingTotal = standard.toBuilder().vatAccountingCurrency(CurrencyCode.of("SEK")).build();
+
+        XmlElement taxTotal = write(withoutTotals).child("TaxTotal");
+        assertThat(taxTotal.textAt("TaxAmount")).isEqualTo(standard.totals().totalVat().toPlainString());
+        assertThat(taxTotal.child("TaxSubtotal")).isNotNull();
+        assertThat(write(withoutVat).children("TaxTotal")).isEmpty();
+        assertThat(write(withoutAccountingTotal).children("TaxTotal")).hasSize(1);
+        assertThat(UblReader.create().read(UblWriter.create().toBytes(withoutTotals)).totals().totalVat())
+                .isEqualTo(standard.totals().totalVat());
     }
 
     @Test

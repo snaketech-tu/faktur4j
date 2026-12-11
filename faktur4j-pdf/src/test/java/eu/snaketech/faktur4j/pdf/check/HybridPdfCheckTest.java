@@ -57,9 +57,9 @@ class HybridPdfCheckTest {
     }
 
     @Test
-    void everySampleDrawnByFaktur4jPassesInGermanAndEnglish() {
+    void everySampleDrawnByFaktur4jPassesInEveryLanguage() {
         for (Map.Entry<String, Invoice> sample : SampleInvoices.valid().entrySet()) {
-            for (Locale locale : new Locale[] {Locale.GERMANY, Locale.UK}) {
+            for (Locale locale : new Locale[] {Locale.GERMANY, Locale.UK, Locale.FRANCE}) {
                 byte[] drawn = InvoiceRenderer.create().locale(locale).render(sample.getValue());
                 byte[] hybrid = HybridPdfWriter.create().embed(drawn, CiiWriter.create().toBytes(sample.getValue()));
 
@@ -194,7 +194,7 @@ class HybridPdfCheckTest {
         assertThat(rules(CHECK.check(wrong).embedding().issues())).containsExactly("HYB-09", "HYB-11");
 
         HybridPdfFacts data = HybridPdfFacts.builder()
-                .file(HybridPdfFacts.EmbeddedFile.of("xrechnung.xml", XML, "Data", null))
+                .file(HybridPdfFacts.EmbeddedFile.of("xrechnung.xml", XML, "Data", "text/xml"))
                 .xmp(xmp.getBytes(StandardCharsets.UTF_8)).build();
         assertThat(rules(CHECK.check(data).embedding().issues())).containsExactly("HYB-10");
         assertThat(CHECK.check(data).embedding().isValid()).isTrue();
@@ -207,6 +207,56 @@ class HybridPdfCheckTest {
                 .file(HybridPdfFacts.EmbeddedFile.of("xrechnung.xml", XML, "Alternative", "text/xml"))
                 .xmp(xmp.getBytes(StandardCharsets.UTF_8)).build();
         assertThat(CHECK.check(alternative).embedding().issues()).isEmpty();
+        assertThat(alternative.files().get(0).propertiesKnown()).isTrue();
+    }
+
+    @Test
+    void aMissingRelationshipOrTypeIsReported() {
+        String xmp = xmp("xrechnung.xml", "INVOICE", "XRECHNUNG", "3");
+        HybridPdfFacts missing = HybridPdfFacts.builder()
+                .file(HybridPdfFacts.EmbeddedFile.of("xrechnung.xml", XML, null, null))
+                .xmp(xmp.getBytes(StandardCharsets.UTF_8)).build();
+
+        HybridPdfReport report = CHECK.check(missing);
+
+        assertThat(rules(report.embedding().issues())).containsExactly("HYB-09", "HYB-11");
+        assertThat(report.embedding().issues().get(0).message()).isEqualTo("The embedded invoice has no "
+                + "relationship (AFRelationship); ZUGFeRD and Factur-X ask for Data, Source or Alternative.");
+        assertThat(report.embedding().issues().get(0).path()).isEqualTo("xrechnung.xml/AFRelationship");
+        assertThat(report.embedding().issues().get(1).message())
+                .isEqualTo("The embedded invoice has no MIME type; ZUGFeRD and Factur-X ask for text/xml.");
+        assertThat(report.isValid()).isFalse();
+    }
+
+    /** Where the relationship and the MIME type cannot be seen, the check says so instead of passing them. */
+    @Test
+    void relationshipAndTypeThatCannotBeSeenAreNotPassed() {
+        String xmp = xmp("xrechnung.xml", "INVOICE", "XRECHNUNG", "3");
+        HybridPdfFacts.EmbeddedFile unknown = HybridPdfFacts.EmbeddedFile.withUnknownProperties("xrechnung.xml", XML);
+        HybridPdfFacts facts = HybridPdfFacts.builder().file(unknown).xmp(xmp.getBytes(StandardCharsets.UTF_8))
+                .build();
+
+        HybridPdfReport report = CHECK.check(facts);
+
+        assertThat(unknown.propertiesKnown()).isFalse();
+        assertThat(unknown.relationship()).isNull();
+        assertThat(unknown.mimeType()).isNull();
+        assertThat(unknown.content()).isEqualTo(XML);
+        assertThat(rules(report.embedding().issues())).containsExactly(HybridPdfCheck.PROPERTIES_NOT_CHECKED);
+        Issue issue = report.embedding().issues().get(0);
+        assertThat(issue.ruleId()).isEqualTo("HYB-13");
+        assertThat(issue.severity()).isEqualTo(eu.snaketech.faktur4j.core.rules.Severity.WARNING);
+        assertThat(issue.path()).isEqualTo("xrechnung.xml");
+        assertThat(issue.message()).isEqualTo("The relationship (AFRelationship) and the MIME type of the embedded "
+                + "invoice cannot be seen here, so HYB-09, HYB-10 and HYB-11 were not checked.");
+        assertThat(report.embedding().isValid()).isTrue();
+
+        // Only the invoice file matters; another file whose properties are unknown is not reported.
+        HybridPdfFacts other = HybridPdfFacts.builder()
+                .file(HybridPdfFacts.EmbeddedFile.withUnknownProperties("logo.png", null))
+                .file(HybridPdfFacts.EmbeddedFile.of("xrechnung.xml", XML, "Alternative", "text/xml"))
+                .xmp(xmp.getBytes(StandardCharsets.UTF_8)).build();
+        assertThat(CHECK.check(other).embedding().issues()).isEmpty();
     }
 
     @Test
@@ -239,6 +289,8 @@ class HybridPdfCheckTest {
         assertThatThrownBy(() -> HybridPdfFacts.builder().visibleText(null))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> HybridPdfFacts.EmbeddedFile.of(null, null, null, null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> HybridPdfFacts.EmbeddedFile.withUnknownProperties(null, null))
                 .isInstanceOf(NullPointerException.class);
     }
 

@@ -22,6 +22,7 @@ import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
 import eu.snaketech.faktur4j.core.model.LineSubtype;
 import eu.snaketech.faktur4j.core.model.LineVatInformation;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.MimeCode;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentCard;
@@ -98,6 +99,7 @@ public final class RuleCases {
         category(Category.IP, Profile.BASIC, "BR-AF-");
         category(Category.IG, Profile.BASIC, "BR-AG-");
         categoryExtras();
+        syntaxRules();
         extended();
         xrechnung();
         peppol();
@@ -163,6 +165,11 @@ public final class RuleCases {
         en("BR-CO-26", "a seller without VAT, legal registration or seller identifier", rich,
                 seller(rich, s -> s.vatIdentifier(null).legalRegistrationIdentifier(null)
                         .identifiers(Collections.<Identifier>emptyList()).taxRegistrationIdentifier("12/345/67890")));
+        // An identifier with an empty value is not written, so it identifies no one.
+        en("BR-CO-26", "empty", "a seller whose only identifiers have an empty value", rich,
+                seller(rich, s -> s.vatIdentifier(null).legalRegistrationIdentifier(Identifier.of(""))
+                        .identifiers(Collections.singletonList(Identifier.of("", "0088")))
+                        .taxRegistrationIdentifier("12/345/67890")));
     }
 
     private void lines() {
@@ -239,6 +246,24 @@ public final class RuleCases {
         Invoice accounting = withAccountingCurrency();
         en("BR-53", "a VAT accounting currency without the VAT total in it", accounting,
                 totals(accounting, t -> t.totalVatInAccountingCurrency(null)));
+    }
+
+    /**
+     * Where the CEN artefacts for CII and UBL differ: UBL always needs the VAT total (BR-CO-15), and
+     * CII refuses a VAT breakdown of a category that nothing uses (BR-x-01).
+     */
+    private void syntaxRules() {
+        Invoice rich = rich();
+        DocumentTotals totals = rich.totals();
+        cases.add(new RuleCase("BR-CO-15", "ubl", Syntax.UBL, Profile.EN16931, Severity.ERROR,
+                "no VAT total, and a total with VAT that equals the total without VAT, which CII accepts", rich,
+                totals(rich, t -> t.totalVat(null).totalWithVat(totals.totalWithoutVat())
+                        .amountDueForPayment(totals.amountDueForPayment().minus(totals.totalVat())))));
+        cases.add(new RuleCase("BR-E-01", "unused", Syntax.CII, Profile.EN16931, Severity.ERROR,
+                "a VAT breakdown of the category E that no line, allowance or charge uses, which UBL accepts", rich,
+                with(rich, b -> b.addVatBreakdown(VatBreakdown.builder().category(VatCategory.EXEMPT)
+                        .rate(Percentage.of("0")).taxableAmount(Amount.ZERO).taxAmount(Amount.ZERO)
+                        .exemptionReason("Exemption reason").build()))));
     }
 
     private void payment() {
@@ -462,6 +487,10 @@ public final class RuleCases {
 
     /** BR-IC-11 and 12 and BR-O-11 to 14, which have no counterpart in the other categories. */
     private void categoryExtras() {
+        Invoice reverseCharge = category(Category.AE, Profile.EN16931);
+        en("BR-AE-02", "empty", "a reverse charge line for a buyer whose legal registration identifier is empty",
+                reverseCharge, buyer(reverseCharge, b -> b.vatIdentifier(null)
+                        .legalRegistrationIdentifier(Identifier.of(""))));
         Invoice supply = category(Category.IC, Profile.EN16931);
         en("BR-IC-11", "an intra-community supply without delivery date or invoicing period", supply,
                 delivery(supply, d -> d.actualDeliveryDate(null)));
@@ -549,6 +578,14 @@ public final class RuleCases {
         Invoice nested = nestedGroups();
         ext("BR-FXEXT-12", "a group sub-line without net amount under a group line with one", nested,
                 line(nested, lineIndex(nested, "1.1"), l -> l.netAmount(null)));
+        // The codes of the terms only EXTENDED has, which its Schematron checks with FX-SCH-A.
+        LogisticsServiceCharge freight = subLines.logisticsServiceCharges().get(0);
+        ext("BR-CL-17", "logistics", "a logistics service charge of the VAT category XX", subLines,
+                with(subLines, b -> b.logisticsServiceCharges(Collections.singletonList(LogisticsServiceCharge.of(
+                        freight.description(), freight.amount(), VatCategory.of("XX"), freight.vatRate())))));
+        Invoice exempt = withEntryReasons(category(Category.E, Profile.EXTENDED), Category.E);
+        ext("BR-CL-22", "line", "a line VAT exemption reason code VATEX-QQ", exempt, line(exempt, 0,
+                l -> l.vat(l.build().vat().withExemption(l.build().vat().exemptionReason(), "VATEX-QQ"))));
         for (Category category : Category.values()) {
             String name = category == Category.IP ? "AF" : category == Category.IG ? "AG" : category.prefix;
             Invoice valid2 = category(category, Profile.EXTENDED);

@@ -11,8 +11,10 @@ import java.util.Objects;
  *
  * <p>{@link eu.snaketech.faktur4j.pdf.HybridPdfInspector} collects these facts with PDFBox.
  * Other environments, such as the browser checker that reads the PDF with pdf.js, collect them in
- * their own way and run the same checks on them. Facts that an environment cannot see, such as the relationship of an embedded
- * file, are left {@code null} and then not checked.
+ * their own way and run the same checks on them. An environment that cannot see the relationship
+ * and the MIME type of an embedded file describes it with
+ * {@link EmbeddedFile#withUnknownProperties(String, byte[])}; the check then reports that it could
+ * not check them.
  *
  * <p>Instances are immutable; the byte arrays are not copied.
  */
@@ -126,12 +128,15 @@ public final class HybridPdfFacts {
         private final byte[] content;
         private final String relationship;
         private final String mimeType;
+        private final boolean propertiesKnown;
 
-        private EmbeddedFile(String name, byte[] content, String relationship, String mimeType) {
-            this.name = name;
+        private EmbeddedFile(String name, byte[] content, String relationship, String mimeType,
+                boolean propertiesKnown) {
+            this.name = Objects.requireNonNull(name, "Name must not be null");
             this.content = content;
             this.relationship = relationship;
             this.mimeType = mimeType;
+            this.propertiesKnown = propertiesKnown;
         }
 
         /**
@@ -141,15 +146,28 @@ public final class HybridPdfFacts {
          * @param content the content, or {@code null} if the file specification has no stream or
          *     the content was not read
          * @param relationship the value of {@code /AFRelationship} without the slash, such as
-         *     {@code Alternative}; {@code null} if it is missing or cannot be seen
+         *     {@code Alternative}; {@code null} if the file specification has none
          * @param mimeType the {@code /Subtype} of the stream as a MIME type, such as
-         *     {@code text/xml}; {@code null} if it is missing or cannot be seen
+         *     {@code text/xml}; {@code null} if the stream has none
          * @return the file
          * @throws NullPointerException if the name is {@code null}
          */
         public static EmbeddedFile of(String name, byte[] content, String relationship, String mimeType) {
-            return new EmbeddedFile(Objects.requireNonNull(name, "Name must not be null"), content, relationship,
-                    mimeType);
+            return new EmbeddedFile(name, content, relationship, mimeType, true);
+        }
+
+        /**
+         * Describes an embedded file whose relationship and MIME type cannot be seen, such as in
+         * the browser, where pdf.js does not show them. {@link HybridPdfCheck} then reports that it
+         * could not check them, instead of passing them.
+         *
+         * @param name the name of the file
+         * @param content the content, or {@code null} if it was not read
+         * @return the file, with {@link #propertiesKnown()} {@code false}
+         * @throws NullPointerException if the name is {@code null}
+         */
+        public static EmbeddedFile withUnknownProperties(String name, byte[] content) {
+            return new EmbeddedFile(name, content, null, null, false);
         }
 
         /**
@@ -172,9 +190,21 @@ public final class HybridPdfFacts {
         }
 
         /**
+         * Tells whether the relationship and the MIME type of the file were seen.
+         *
+         * @return {@code false} if the file was described by
+         *     {@link #withUnknownProperties(String, byte[])}; then {@link #relationship()} and
+         *     {@link #mimeType()} are {@code null} because they are unknown, not because the PDF
+         *     has none
+         */
+        public boolean propertiesKnown() {
+            return propertiesKnown;
+        }
+
+        /**
          * Returns the relationship of the file to the document.
          *
-         * @return such as {@code Alternative}, or {@code null} if unknown
+         * @return such as {@code Alternative}, or {@code null} if the PDF has none or it is unknown
          */
         public String relationship() {
             return relationship;
@@ -183,7 +213,7 @@ public final class HybridPdfFacts {
         /**
          * Returns the MIME type.
          *
-         * @return such as {@code text/xml}, or {@code null} if unknown
+         * @return such as {@code text/xml}, or {@code null} if the PDF has none or it is unknown
          */
         public String mimeType() {
             return mimeType;

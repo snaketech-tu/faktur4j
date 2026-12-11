@@ -87,6 +87,7 @@ class ServerLimitsTest {
             connection.setRequestProperty("Authorization", authorization);
         }
         if (body != null) {
+            connection.setRequestProperty("Content-Type", ServerTest.typeOf(body));
             connection.setDoOutput(true);
             try (OutputStream out = connection.getOutputStream()) {
                 out.write(body);
@@ -136,6 +137,26 @@ class ServerLimitsTest {
 
         assertThat(call("GET", "/v1/schema", null, "Bearer " + TOKEN).status).isEqualTo(200);
         assertThat(call("POST", "/v1/invoice/validate", JSON, "bearer " + TOKEN).status).isEqualTo(200);
+    }
+
+    @Test
+    void aServerThatMayConvertHandsThePdfToGhostscript() throws Exception {
+        start(ServerLimits.defaults().withConvert(true));
+        java.util.Map<String, Object> request = new java.util.LinkedHashMap<String, Object>();
+        request.put("pdf", java.util.Base64.getEncoder().encodeToString(
+                eu.snaketech.faktur4j.pdf.samples.SamplePdfs.plain()));
+        request.put("invoice", InvoiceJsonWriter.create().toMap(SampleInvoices.valid().get("standard")));
+        request.put("convert", true);
+
+        Response converted = post("/v1/invoice/pdf",
+                eu.snaketech.faktur4j.json.Json.write(request, false).getBytes(StandardCharsets.UTF_8));
+
+        // Without Ghostscript the conversion is tried and fails; it is not refused.
+        assertThat(converted.body).doesNotContain("convert-not-allowed");
+        assertThat(converted.status).as(converted.body).isIn(200, 400);
+        if (converted.status == 400) {
+            assertThat(converted.body).contains("Ghostscript is needed");
+        }
     }
 
     @Test
@@ -225,6 +246,51 @@ class ServerLimitsTest {
     }
 
     @Test
+    void runningOutOfMemoryIsAnsweredAndStopsTheServer() throws Exception {
+        start(ServerLimits.defaults());
+        final OutOfMemoryError error = new OutOfMemoryError("Java heap space (thrown by the test)");
+        server.addEndpoint("/test/oom", body -> {
+            throw error;
+        });
+
+        Response failed = post("/test/oom", SMALL);
+
+        assertThat(failed.status).isEqualTo(500);
+        assertThat(failed.body).contains("\"internal-error\"");
+        Future<?> stopped = clients.submit(() -> server.awaitStop());
+        stopped.get(20, TimeUnit.SECONDS);
+        assertThat(server.failure()).isSameAs(error);
+        assertThat(new String(log.toByteArray(), StandardCharsets.UTF_8))
+                .contains("The server stops after java.lang.OutOfMemoryError");
+    }
+
+    @Test
+    void aRequestCannotAddLinesToTheLog() throws Exception {
+        start(ServerLimits.defaults());
+        server.addEndpoint("/test/a\r\nforged", body -> {
+            throw new IllegalStateException("broken\nUnexpected failure in GET /forged");
+        });
+
+        assertThat(post("/test/a%0D%0Aforged", SMALL).status).isEqualTo(500);
+
+        String written = new String(log.toByteArray(), StandardCharsets.UTF_8);
+        assertThat(written).contains("Unexpected failure in POST /test/a\\u000d\\u000aforged: "
+                + "java.lang.IllegalStateException: broken\\u000aUnexpected failure in GET /forged");
+        assertThat(written.trim().split("\n")).hasSize(1);
+        assertThat(Server.printable("plain")).isEqualTo("plain");
+        assertThat(Server.printable("a\u2028b\u0085c\u007f")).isEqualTo("a\\u2028b\\u0085c\\u007f");
+    }
+
+    @Test
+    void onlyErrorsThatMayBreakTheJvmAreFatal() {
+        assertThat(Server.isFatal(new OutOfMemoryError())).isTrue();
+        assertThat(Server.isFatal(new InternalError())).isTrue();
+        assertThat(Server.isFatal(new StackOverflowError())).isFalse();
+        assertThat(Server.isFatal(new AssertionError())).isFalse();
+        assertThat(Server.isFatal(new IllegalStateException())).isFalse();
+    }
+
+    @Test
     void aDeclaredLengthAboveTheLimitIsRefusedBeforeReading() throws Exception {
         start(ServerLimits.defaults().withMaxBody(1024 * 1024));
 
@@ -255,6 +321,102 @@ class ServerLimitsTest {
                 socket.close();
             }
         }
+    }
+
+    @Test
+    void slowBodiesDoNotTakeThePlacesOfOthers() throws Exception {
+        start(ServerLimits.defaults().withWorkers(1, 1));
+        // More clients than workers and queue places that send a complete head, then a byte of the body and
+        // then nothing: they hold their connections, but no place among the workers.
+        java.util.List<Socket> slow = new java.util.ArrayList<>();
+        try {
+            for (int i = 0; i < 24; i++) {
+                slow.add(slowBody(1000, 1));
+            }
+            Thread.sleep(300);
+            assertThat(post("/v1/invoice/validate", JSON).status).isEqualTo(200);
+            assertThat(post("/test/echo", SMALL).status).isEqualTo(200);
+        } finally {
+            for (Socket socket : slow) {
+                socket.close();
+            }
+        }
+    }
+
+    @Test
+    void theBodiesTogetherTakeNoMoreMemoryThanTheLimitsAllow() throws Exception {
+        int maxBody = 1024 * 1024;
+        start(ServerLimits.defaults().withMaxBody(maxBody).withWorkers(1, 0));
+        // One worker and no queue: the bodies may take 1 MB together. This client takes nearly all of it.
+        Socket large = slowBody(maxBody - 1000, 700 * 1024);
+        try {
+            // Wait until the server holds the memory for all of the large body. A request sent earlier
+            // takes its share first, and then the large body is the one that finds no room.
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (server.bodyBytes() < maxBody - 1000 && System.nanoTime() < end) {
+                Thread.sleep(20);
+            }
+            assertThat(server.bodyBytes()).isEqualTo(maxBody - 1000);
+            Response busy = post("/v1/invoice/validate", JSON);
+            assertThat(busy.status).isEqualTo(503);
+            assertThat(busy.retryAfter).isEqualTo("1");
+            assertThat(busy.body).contains("\"busy\"");
+            assertThat(call("GET", "/health", null, null).status).isEqualTo(200);
+        } finally {
+            large.close();
+        }
+        // When the large body is given up, its memory is free again.
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (server.bodyBytes() > 0 && System.nanoTime() < end) {
+            Thread.sleep(20);
+        }
+        assertThat(server.bodyBytes()).isZero();
+        assertThat(post("/v1/invoice/validate", JSON).status).isEqualTo(200);
+    }
+
+    @Test
+    void everyRequestGivesTheMemoryOfItsBodyBack() throws Exception {
+        start(ServerLimits.defaults().withMaxBody(1024 * 1024).withWorkers(1, 0).withTimeouts(30, 1));
+        final CountDownLatch ended = new CountDownLatch(1);
+        server.addEndpoint("/test/stubborn", body -> {
+            // Work that ignores the interrupt and ends a while after its timeout.
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (System.nanoTime() < end) {
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException e) {
+                    // Ignored, as by a parser that does not look at interrupts.
+                }
+            }
+            ended.countDown();
+            return body;
+        });
+
+        assertThat(post("/test/echo", SMALL).status).isEqualTo(200);
+        assertThat(post("/v1/invoice/validate", "{".getBytes(StandardCharsets.UTF_8)).status).isEqualTo(400);
+        assertThat(post("/test/stubborn", SMALL).status).isEqualTo(503);
+        // The work that timed out still holds its worker and its body.
+        assertThat(server.bodyBytes()).isEqualTo(1);
+        assertThat(ended.await(20, TimeUnit.SECONDS)).isTrue();
+
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (server.bodyBytes() > 0 && System.nanoTime() < end) {
+            Thread.sleep(20);
+        }
+        assertThat(server.bodyBytes()).isZero();
+        assertThat(post("/test/echo", SMALL).status).isEqualTo(200);
+        assertThat(server.bodyBytes()).isZero();
+    }
+
+    /** Opens a connection that sends the head of a POST and the start of its body, then waits. */
+    private Socket slowBody(int length, int sent) throws IOException {
+        Socket socket = new Socket(InetAddress.getLoopbackAddress(), server.address().getPort());
+        socket.getOutputStream().write(("POST /v1/invoice/validate HTTP/1.1\r\nHost: localhost\r\n"
+                + "Content-Type: application/json\r\nContent-Length: " + length + "\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        socket.getOutputStream().write(new byte[sent]);
+        socket.getOutputStream().flush();
+        return socket;
     }
 
     @Test
@@ -305,8 +467,8 @@ class ServerLimitsTest {
     private String rawRequest(String header) throws IOException {
         try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), server.address().getPort())) {
             socket.setSoTimeout(20000);
-            socket.getOutputStream().write(("POST /v1/invoice/validate HTTP/1.1\r\nHost: localhost\r\n" + header
-                    + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().write(("POST /v1/invoice/validate HTTP/1.1\r\nHost: localhost\r\n"
+                    + "Content-Type: application/json\r\n" + header + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             socket.getOutputStream().flush();
             // Only the status line: the server keeps the connection open for a body that never comes.
             StringBuilder line = new StringBuilder();

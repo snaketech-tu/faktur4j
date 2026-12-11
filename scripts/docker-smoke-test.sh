@@ -45,9 +45,11 @@ done
 grep -q '"status": "ok"' "$work/health.json"
 
 echo "2. The server turns the example invoice into XML"
-curl -fsS --data-binary "@$work/invoice.json" "http://127.0.0.1:$PORT/v1/invoice/xml" > "$work/invoice.xml"
+curl -fsS -H "Content-Type: application/json" --data-binary "@$work/invoice.json" \
+  "http://127.0.0.1:$PORT/v1/invoice/xml" > "$work/invoice.xml"
 grep -q '<rsm:CrossIndustryInvoice' "$work/invoice.xml"
-curl -fsS --data-binary "@$work/invoice.xml" "http://127.0.0.1:$PORT/v1/invoice/validate" | grep -q '"valid": true'
+curl -fsS -H "Content-Type: application/xml" --data-binary "@$work/invoice.xml" \
+  "http://127.0.0.1:$PORT/v1/invoice/validate" | grep -q '"valid": true'
 
 echo "3. The tool converts an ordinary PDF and embeds the invoice; validate sees the visible page differ"
 docker run --rm -v "$work:/work" --entrypoint gs "$IMAGE" -q -dBATCH -dNOPAUSE -sDEVICE=pdfwrite \

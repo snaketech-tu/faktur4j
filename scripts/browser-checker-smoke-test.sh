@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Builds the browser checker and tries it in Chromium: a hybrid invoice drawn by faktur4j must be
-# valid, and invoices whose XML was changed after drawing must show exactly the expected problems.
+# valid as far as the page can check it, and invoices whose XML was changed after drawing must show exactly the expected problems.
 # The page must not ask for anything outside the site. See scripts/browser-checker-test.mjs.
 #
-# Needs Node.js 22 or later. Installs the pinned Playwright into build/browser-test unless
-# SKIP_PLAYWRIGHT_INSTALL=true (for machines where it is installed there already).
+# Needs Node.js 22 or later. Installs Playwright into build/browser-test with npm ci, exactly as
+# locked in scripts/browser-test/package-lock.json, unless SKIP_PLAYWRIGHT_INSTALL=true (for
+# machines where it is installed there already).
 set -euo pipefail
 shopt -s inherit_errexit
 cd "$(git rev-parse --show-toplevel)"
 
-PLAYWRIGHT_VERSION="1.65.2"
 GRADLE="${GRADLE:-./gradlew}"
 
 "$GRADLE" -q :faktur4j-cli:installDist :faktur4j-web:site
@@ -38,11 +38,15 @@ fi
 mkdir -p build/browser-test
 cd build/browser-test
 if [ "${SKIP_PLAYWRIGHT_INSTALL:-false}" != true ]; then
-  npm install --no-save --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION" > /dev/null
+  cp ../../scripts/browser-test/package.json ../../scripts/browser-test/package-lock.json .
+  npm ci --no-audit --no-fund > /dev/null
   npx playwright install --with-deps chromium > /dev/null
 fi
+# The page cannot see the relationship and MIME type of the embedded file (HYB-13), so a valid
+# invoice is "partial": valid as far as checked.
 node ../../scripts/browser-checker-test.mjs ../../faktur4j-web/build/site \
-  "$work/valid.pdf=valid" \
-  "$work/total.pdf=invalid:BR-CO-15,BR-CO-16,VIS-08" \
-  "$work/iban.pdf=invalid:BR-DE-19,VIS-10" \
-  "$work/visible.pdf=invalid:HYB-01,HYB-05"
+  "$work/valid.pdf=partial:HYB-13" \
+  "$work/total.pdf=invalid:BR-CO-15,BR-CO-16,VIS-08,HYB-13" \
+  "$work/iban.pdf=invalid:BR-DE-19,VIS-10,HYB-13" \
+  "$work/visible.pdf=invalid:HYB-01,HYB-05" \
+  "$work/invoice.xml=xml"

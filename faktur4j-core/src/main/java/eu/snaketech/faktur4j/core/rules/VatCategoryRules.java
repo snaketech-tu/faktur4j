@@ -2,6 +2,7 @@ package eu.snaketech.faktur4j.core.rules;
 
 import static eu.snaketech.faktur4j.core.rules.Findings.at;
 import static eu.snaketech.faktur4j.core.rules.Findings.blank;
+import static eu.snaketech.faktur4j.core.rules.Findings.given;
 
 import eu.snaketech.faktur4j.core.model.Buyer;
 import eu.snaketech.faktur4j.core.model.DeliveryInformation;
@@ -649,7 +650,7 @@ final class VatCategoryRules {
         boolean sellerTaxRegistration = seller != null && !blank(seller.taxRegistrationIdentifier());
         boolean representativeVat = representative != null && !blank(representative.vatIdentifier());
         boolean buyerVat = buyer != null && !blank(buyer.vatIdentifier());
-        boolean buyerLegal = buyer != null && buyer.legalRegistrationIdentifier() != null;
+        boolean buyerLegal = buyer != null && given(buyer.legalRegistrationIdentifier());
         boolean sellerOk;
         boolean buyerOk;
         switch (parties) {

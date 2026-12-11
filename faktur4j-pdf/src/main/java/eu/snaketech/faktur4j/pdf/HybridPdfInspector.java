@@ -13,11 +13,16 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.common.PDMetadata;
 import org.apache.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification;
 import org.apache.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile;
-import org.apache.pdfbox.text.PDFTextStripper;
 
 /**
  * Collects the {@link HybridPdfFacts} of a PDF with PDFBox, for {@link HybridPdfCheck}: the
  * embedded files, the XMP metadata and the text of the pages.
+ *
+ * <p>The text is what a reader can see: text drawn invisibly, as the text layer of OCR over a scan
+ * is, text smaller than two points and text outside the page are left out, so that a PDF cannot
+ * pass the comparison with the XML by hiding the values of the XML in it. Text in the colour of the
+ * background or covered by other content still counts; finding it would need the page rendered.
+ * The text keeps the order of the content stream.
  *
  * <p>Of the embedded files only an invoice ({@code factur-x.xml}, {@code xrechnung.xml},
  * {@code zugferd-invoice.xml}) is read; the others are listed without their content.
@@ -68,9 +73,7 @@ public final class HybridPdfInspector {
             if (metadata != null) {
                 facts.xmp(metadata.toByteArray());
             }
-            PDFTextStripper stripper = new PDFTextStripper();
-            stripper.setLineSeparator("\n");
-            facts.visibleText(stripper.getText(document));
+            facts.visibleText(VisibleTextStripper.text(document));
             return facts.build();
         } catch (IOException e) {
             throw new InvoiceFormatException("The PDF cannot be read: " + e.getMessage(), e);

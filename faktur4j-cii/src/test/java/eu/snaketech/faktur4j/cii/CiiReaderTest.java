@@ -8,14 +8,17 @@ import eu.snaketech.faktur4j.core.io.XmlElement;
 import eu.snaketech.faktur4j.core.model.CreditTransfer;
 import eu.snaketech.faktur4j.core.model.Identifier;
 import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.core.model.InvoiceNote;
 import eu.snaketech.faktur4j.core.model.LineSubtype;
 import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.PaymentInstructions;
+import eu.snaketech.faktur4j.core.model.PriceDetails;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.model.VatPointDateCode;
 import eu.snaketech.faktur4j.core.types.Amount;
 import eu.snaketech.faktur4j.core.types.CurrencyCode;
 import eu.snaketech.faktur4j.core.types.Percentage;
+import eu.snaketech.faktur4j.core.types.UnitPrice;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -153,6 +156,106 @@ class CiiReaderTest {
         }
         assertThat(sameCurrency.totals().totalVat()).isEqualTo(Amount.of("19.00"));
         assertThat(sameCurrency.totals().totalVatInAccountingCurrency()).isEqualTo(Amount.of("19.50"));
+    }
+
+    @Test
+    void tellsTheTaxTotalsApartByTheirCurrencyWithoutATaxCurrencyCode() {
+        // MINIMUM has no TaxCurrencyCode, but a second VAT total in another currency is still BT-111.
+        String one = "<ram:TaxTotalAmount currencyID=\"%s\">%s</ram:TaxTotalAmount>";
+        String open = "<ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>"
+                + "<ram:SpecifiedTradeSettlementHeaderMonetarySummation>";
+        String close = "</ram:SpecifiedTradeSettlementHeaderMonetarySummation>";
+
+        Invoice inOrder = settlement(open + String.format(one, "EUR", "19.00") + String.format(one, "SEK", "200.00")
+                + close);
+        Invoice swapped = settlement(open + String.format(one, "SEK", "200.00") + String.format(one, "EUR", "19.00")
+                + close);
+        Invoice withoutCurrency = settlement(open + "<ram:TaxTotalAmount>19.00</ram:TaxTotalAmount>"
+                + "<ram:TaxTotalAmount>200.00</ram:TaxTotalAmount>" + close);
+
+        for (Invoice invoice : new Invoice[] {inOrder, swapped, withoutCurrency}) {
+            assertThat(invoice.vatAccountingCurrency()).isNull();
+            assertThat(invoice.totals().totalVat()).isEqualTo(Amount.of("19.00"));
+            assertThat(invoice.totals().totalVatInAccountingCurrency()).isEqualTo(Amount.of("200.00"));
+        }
+    }
+
+    @Test
+    void readsTheChargeIndicatorAsAnXmlBoolean() {
+        String allowanceCharge = "<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator>"
+                + "<udt:Indicator>%s</udt:Indicator></ram:ChargeIndicator>"
+                + "<ram:ActualAmount>10.00</ram:ActualAmount></ram:SpecifiedTradeAllowanceCharge>";
+
+        Invoice invoice = settlement(String.format(allowanceCharge, "1") + String.format(allowanceCharge, " true ")
+                + String.format(allowanceCharge, "0") + String.format(allowanceCharge, "\n false\n"));
+
+        assertThat(invoice.charges()).hasSize(2);
+        assertThat(invoice.allowances()).hasSize(2);
+        assertThatThrownBy(() -> settlement(String.format(allowanceCharge, "yes")))
+                .isInstanceOf(InvoiceFormatException.class).hasMessageContaining("'yes'");
+        assertThatThrownBy(() -> settlement(String.format(allowanceCharge, "TRUE")))
+                .isInstanceOf(InvoiceFormatException.class).hasMessageContaining("true, false, 1 and 0");
+        assertThatThrownBy(() -> settlement("<ram:SpecifiedTradeAllowanceCharge>"
+                + "<ram:ActualAmount>10.00</ram:ActualAmount></ram:SpecifiedTradeAllowanceCharge>"))
+                .isInstanceOf(InvoiceFormatException.class).hasMessageContaining("no <udt:Indicator>");
+        assertThat(transaction("<ram:IncludedSupplyChainTradeLineItem><ram:SpecifiedLineTradeSettlement>"
+                + String.format(allowanceCharge, "1") + "</ram:SpecifiedLineTradeSettlement>"
+                + "</ram:IncludedSupplyChainTradeLineItem>").lines().get(0).charges()).hasSize(1);
+    }
+
+    @Test
+    void readsNoSurchargeOnTheGrossPriceAsADiscount() {
+        String line = "<ram:IncludedSupplyChainTradeLineItem><ram:SpecifiedLineTradeAgreement>"
+                + "<ram:GrossPriceProductTradePrice><ram:ChargeAmount>10.00</ram:ChargeAmount>%s"
+                + "</ram:GrossPriceProductTradePrice>"
+                + "<ram:NetPriceProductTradePrice><ram:ChargeAmount>%s</ram:ChargeAmount>"
+                + "</ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>"
+                + "</ram:IncludedSupplyChainTradeLineItem>";
+        String applied = "<ram:AppliedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>%s</udt:Indicator>"
+                + "</ram:ChargeIndicator><ram:ActualAmount>%s</ram:ActualAmount></ram:AppliedTradeAllowanceCharge>";
+
+        PriceDetails surcharge = transaction(String.format(line, String.format(applied, "true", "2.00"), "12.00"))
+                .lines().get(0).price();
+        PriceDetails discounts = transaction(String.format(line, String.format(applied, "false", "1.00")
+                + String.format(applied, "0", "0.50"), "8.50")).lines().get(0).price();
+        PriceDetails mixed = transaction(String.format(line, String.format(applied, "false", "1.00")
+                + String.format(applied, "1", "0.50"), "9.50")).lines().get(0).price();
+
+        assertThat(surcharge.netPrice()).isEqualTo(UnitPrice.of("12.00"));
+        assertThat(surcharge.grossPrice()).isNull();
+        assertThat(surcharge.discount()).isNull();
+        assertThat(discounts.grossPrice()).isEqualTo(UnitPrice.of("10.00"));
+        assertThat(discounts.discount()).isEqualTo(UnitPrice.of("1.50"));
+        assertThat(mixed.netPrice()).isEqualTo(UnitPrice.of("9.50"));
+        assertThat(mixed.grossPrice()).isNull();
+        assertThat(mixed.discount()).isNull();
+    }
+
+    @Test
+    void keepsANoteWithASubjectButNoText() {
+        Invoice invoice = read("<rsm:ExchangedDocument>"
+                + "<ram:IncludedNote><ram:Content/><ram:SubjectCode>REG</ram:SubjectCode></ram:IncludedNote>"
+                + "<ram:IncludedNote><ram:SubjectCode>AAI</ram:SubjectCode></ram:IncludedNote>"
+                + "<ram:IncludedNote><ram:Content> </ram:Content></ram:IncludedNote>"
+                + "</rsm:ExchangedDocument>");
+
+        assertThat(invoice.notes()).containsExactly(InvoiceNote.of("", "REG"), InvoiceNote.of("", "AAI"));
+    }
+
+    @Test
+    void ignoresElementsOfOtherNamespaces() {
+        Invoice invoice = read("<rsm:ExchangedDocument xmlns:x=\"urn:example:extension\">"
+                + "<x:ID>FORGED</x:ID><ram:ID>2026-1</ram:ID>"
+                + "<x:IncludedNote><ram:Content>Hidden</ram:Content></x:IncludedNote>"
+                + "<ram:IncludedNote><x:Content>Forged</x:Content><ram:Content>Real</ram:Content></ram:IncludedNote>"
+                + "<IncludedNote><ram:Content>No namespace</ram:Content></IncludedNote>"
+                + "</rsm:ExchangedDocument>");
+        Invoice plain = read("<rsm:ExchangedDocument><ram:ID>2026-1</ram:ID>"
+                + "<ram:IncludedNote><ram:Content>Real</ram:Content></ram:IncludedNote></rsm:ExchangedDocument>");
+
+        assertThat(invoice.number()).isEqualTo("2026-1");
+        assertThat(invoice.notes()).containsExactly(InvoiceNote.of("Real"));
+        assertThat(invoice).isEqualTo(plain);
     }
 
     @Test

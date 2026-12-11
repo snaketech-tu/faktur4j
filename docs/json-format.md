@@ -45,14 +45,22 @@ The property names are the names of the model in `eu.snaketech.faktur4j.core.mod
 
 ## Rules of the format
 
-- A property without a value is left out. `null` means the same. An empty list can be left out.
+- A property without a value is left out. `null` means the same, except for a required property such as `category` in `vat`. An empty list can be left out; an entry of a list cannot be `null`.
 - Dates are strings of the form `YYYY-MM-DD`.
-- Amounts, quantities, prices and percentages are JSON numbers or strings with a decimal point: `19.5` or `"19.50"`. They are never read as binary floating point numbers, so no digit is lost. If your JSON library cannot write exact decimals, write strings.
+- Amounts, quantities, prices and percentages are JSON numbers or strings with a decimal point: `19.5` or `"19.50"`. They are never read as binary floating point numbers, so no digit is lost. If your JSON library cannot write exact decimals, write strings. A string has no exponent; a number may have one, up to `e100` and `e-100`.
 - Codes are strings, as in the XML syntaxes: `"380"`, `"EUR"`, `"S"`.
 - Attached documents are Base64 strings.
 - A property that the format does not know is an error and not ignored, so that a typing mistake cannot drop data silently. The error names the place, for example `$.lines[0].quantity`.
 
+`$schema` may name the schema, so that an editor can offer completion; the reader ignores it.
+
+The schema describes the same documents that the reader reads. What the value types check beyond the form, such as at most 38 digits before and after the decimal point or a percentage that is not negative, is left to the reader, like the business rules.
+
 The format carries the content of an invoice, not its correctness: an invoice with missing terms can be written and read. Whether it is a valid invoice is the question the business rules answer.
+
+## Limits
+
+So that hostile input cannot exhaust memory, the reader refuses a document that is nested deeper than 64 levels or has more than 1,000,000 values (every object, array, string, number, `true`, `false` and `null` counts; an invoice line takes some 10 to 50), and a number of more than 100 characters. An attached document is one value, whatever its size. The size of the document itself is limited by the caller; the REST server takes 32 MB by default (`--max-body-mb`).
 
 ## Versions
 
@@ -63,7 +71,7 @@ The format carries the content of an invoice, not its correctness: an invoice wi
 
 - A new optional property raises the minor version. Documents of version 1.0 stay valid.
 - Any change that an older reader cannot handle raises the major version.
-- A reader accepts every document of its major version and refuses others. A document without `formatVersion` is read as the current version.
+- A reader accepts every document of its major version and refuses others. A document without `formatVersion` is read as the current version. The version is the major version, optionally followed by a dot and up to four digits: `"1"`, `"1.2"`.
 
 ## Validation results
 

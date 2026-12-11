@@ -20,6 +20,13 @@ public interface XMLStreamReader {
     int next() throws XMLStreamException;
 
     /**
+     * Returns the type of the current event.
+     *
+     * @return the event type, see {@link XMLStreamConstants}; 0 before the first event
+     */
+    int getEventType();
+
+    /**
      * Returns the prefix of the current element.
      *
      * @return the prefix, or {@code null}
@@ -70,6 +77,13 @@ public interface XMLStreamReader {
      * @return the value
      */
     String getAttributeValue(int index);
+
+    /**
+     * Returns the current text.
+     *
+     * @return the text of the current {@link XMLStreamConstants#CHARACTERS} event
+     */
+    String getText();
 
     /**
      * Returns the characters of the current text.

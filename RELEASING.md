@@ -47,7 +47,7 @@ The workflow refuses a tag that is not on `main`, a version without a dated sect
 
 The image is based on Ubuntu, whose packages get security fixes all the time. The image does not wait for the next faktur4j release to get them:
 
-- Every build upgrades the system packages. A release always takes the newest ones; CI takes them again once a week and from the layer cache in between.
+- Every build upgrades the system packages. A release always takes the newest ones; CI takes them again once a day and from the layer cache in between.
 - CI, the release and the refresh below scan the image with [Grype](https://github.com/anchore/grype) and fail on a high or critical vulnerability that has a fix. Unfixed findings (Ubuntu has no update yet) are not counted, since no build can remove them.
 - The workflow [Image refresh](.github/workflows/image-refresh.yml) runs every Monday. It builds the tool of the newest release from its tag, builds the image with the Dockerfile of `main`, runs the release's smoke test and the scan, and then pushes the image under the release's tags (`1.2.3`, `1.2`, `1` and `latest`) to the GitHub Container Registry and Docker Hub. So the version tags of the image move once a week, while faktur4j in it stays the same; pin an image by its digest to keep exactly one build. "Run workflow" with a version rebuilds an older release under its own tag only.
 

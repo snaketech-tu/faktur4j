@@ -45,6 +45,17 @@ class XmlIoTest {
     }
 
     @Test
+    void attributesInANamespaceDoNotStandInForThoseWithout() {
+        String xml = "<d xmlns:x=\"urn:x\"><a x:schemeID=\"EVIL\">1</a><b schemeID=\"0088\" x:schemeID=\"EVIL\">2</b></d>";
+        XmlElement root = XmlIo.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(root.child("a").attribute("schemeID")).isNull();
+        assertThat(root.child("a").attributeIn("urn:x", "schemeID")).isEqualTo("EVIL");
+        assertThat(root.child("b").attribute("schemeID")).isEqualTo("0088");
+        assertThat(root.child("b").attributes()).containsOnlyKeys("schemeID");
+    }
+
+    @Test
     void writesIndentedAndCompact() {
         XmlElement root = XmlElement.of("a");
         root.add("b", "1").attribute("x", "y");
@@ -177,6 +188,75 @@ class XmlIoTest {
         }
         assertThatThrownBy(() -> parse(deep.toString())).isInstanceOf(InvoiceFormatException.class)
                 .hasMessageContaining("nested deeper");
+    }
+
+    private static XmlElement parse(String xml, int maxElements, long maxCharacters) {
+        return XmlIo.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)), maxElements, maxCharacters);
+    }
+
+    private static String repeat(String text, int times) {
+        StringBuilder result = new StringBuilder(text.length() * times);
+        for (int i = 0; i < times; i++) {
+            result.append(text);
+        }
+        return result.toString();
+    }
+
+    @Test
+    void joinsTheTextThatTheParserGivesInPieces() {
+        String large = repeat("0123456789", 100_000);
+        XmlElement root = parse("<r><a>" + large + "</a><b>x&amp;y<![CDATA[<z>]]>&#65;</b><c>1<d>2</d>3</c><e/></r>");
+
+        assertThat(root.child("a").text()).isEqualTo(large);
+        assertThat(root.child("b").text()).isEqualTo("x&y<z>A");
+        assertThat(root.child("c").text()).isEqualTo("13");
+        assertThat(root.child("c").child("d").text()).isEqualTo("2");
+        assertThat(root.child("e").text()).isNull();
+    }
+
+    @Test
+    void countsAttributesAgainstTheElements() {
+        String xml = "<r a=\"1\" b=\"2\"><s c=\"3\"/></r>";
+
+        assertThat(parse(xml, 5, 100).child("s").attribute("c")).isEqualTo("3");
+        assertThatThrownBy(() -> parse(xml, 4, 100)).isInstanceOf(InvoiceFormatException.class)
+                .hasMessage("The XML has more than 4 elements and attributes.");
+        assertThatThrownBy(() -> parse("<r>" + repeat("<s/>", 5) + "</r>", 5, 100))
+                .hasMessage("The XML has more than 5 elements and attributes.");
+    }
+
+    @Test
+    void countsNamesAttributesAndTextAgainstTheCharacters() {
+        // The names r and p:s (without the colon), the attribute a="12", the attribute p:a="3" with
+        // its namespace u:x, and the text 4567.
+        String xml = "<r xmlns:p=\"u:x\" a=\"12\"><p:s p:a=\"3\">4567</p:s></r>";
+        int characters = 1 + 2 + (1 + 2) + (1 + 1) + 3 + 4;
+
+        assertThat(parse(xml, 100, characters).child("s").attributeIn("u:x", "a")).isEqualTo("3");
+        assertThatThrownBy(() -> parse(xml, 100, characters - 1)).isInstanceOf(InvoiceFormatException.class)
+                .hasMessage("The XML holds more than " + (characters - 1) + " characters.");
+        assertThatThrownBy(() -> parse("<r>" + repeat("x", 100_000) + "</r>", 100, 50_000))
+                .hasMessage("The XML holds more than 50000 characters.");
+        assertThatThrownBy(() -> parse("<r><![CDATA[" + repeat("x", 100) + "]]></r>", 100, 50))
+                .hasMessage("The XML holds more than 50 characters.");
+        assertThatThrownBy(() -> parse("<" + repeat("n", 60) + "/>", 100, 50))
+                .hasMessage("The XML holds more than 50 characters.");
+        assertThatThrownBy(() -> parse("<r a=\"" + repeat("v", 60) + "\"/>", 100, 50))
+                .hasMessage("The XML holds more than 50 characters.");
+    }
+
+    @Test
+    void stopsWhenTheThreadIsInterrupted() {
+        String xml = "<r>" + repeat("<a>1</a>", 3000) + "</r>";
+        try {
+            Thread.currentThread().interrupt();
+            assertThatThrownBy(() -> parse(xml)).isInstanceOf(InvoiceFormatException.class)
+                    .hasMessage("Reading the XML was interrupted.");
+            assertThat(Thread.currentThread().isInterrupted()).as("the interrupt is kept").isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(parse(xml).children("a")).hasSize(3000);
     }
 
     @Test

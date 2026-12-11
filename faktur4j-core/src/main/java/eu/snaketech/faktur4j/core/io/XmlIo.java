@@ -21,19 +21,31 @@ import javax.xml.stream.XMLStreamReader;
  * Reads and writes {@link XmlElement} trees.
  *
  * <p>Reading is hardened for untrusted input: document type declarations and external entities
- * are refused, and the depth, the number of elements and the amount of text are limited. Writing
- * always produces UTF-8 and refuses characters that XML 1.0 cannot hold.
+ * are refused, and the depth, the number of elements and attributes and the number of characters
+ * are limited. The limits are checked before text is kept, so a document over a limit is refused
+ * before it takes the memory. Reading stops with an {@link InvoiceFormatException} when the thread
+ * is interrupted. Writing always produces UTF-8 and refuses characters that XML 1.0 cannot hold.
  */
 public final class XmlIo {
 
     /** The deepest nesting of elements that is read. */
     public static final int MAX_DEPTH = 64;
 
-    /** The largest number of elements that is read. */
-    public static final int MAX_ELEMENTS = 2_000_000;
+    /**
+     * The largest number of elements and attributes, together, that is read. An invoice line takes
+     * some 20 to 50, so this fits invoices of 20,000 lines and more.
+     */
+    public static final int MAX_ELEMENTS = 1_000_000;
 
-    /** The largest number of characters of text and attribute values that is read (256 million). */
-    public static final long MAX_CHARACTERS = 256_000_000L;
+    /**
+     * The largest number of characters of text, attribute values and names that is read (100
+     * million). Attached documents are Base64 text, which takes four characters for three bytes, so
+     * this fits attachments of 70 MB.
+     */
+    public static final long MAX_CHARACTERS = 100_000_000L;
+
+    /** How many parser events are read between two checks whether the thread is interrupted. */
+    private static final int INTERRUPT_CHECK_INTERVAL = 4096;
 
     private static final String INDENT = "  ";
 
@@ -47,15 +59,20 @@ public final class XmlIo {
      * @return the root element
      * @throws NullPointerException if the stream is {@code null}
      * @throws InvoiceFormatException if the document is not well-formed, has a document type
-     *     declaration or is larger than the limits of this class
+     *     declaration or is larger than the limits of this class; or if the thread is interrupted
      * @throws UncheckedIOException if the stream cannot be read
      */
     public static XmlElement parse(InputStream in) {
+        return parse(in, MAX_ELEMENTS, MAX_CHARACTERS);
+    }
+
+    /** Reads an XML document with other limits, for the tests. */
+    static XmlElement parse(InputStream in, int maxElements, long maxCharacters) {
         Objects.requireNonNull(in, "Input must not be null");
         try {
             XMLStreamReader reader = InputFactory.INSTANCE.createXMLStreamReader(in);
             try {
-                return read(reader);
+                return read(reader, new Limits(maxElements, maxCharacters));
             } finally {
                 reader.close();
             }
@@ -86,74 +103,115 @@ public final class XmlIo {
             factory.setProperty(XMLInputFactory.SUPPORT_DTD, Boolean.FALSE);
             factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.FALSE);
             factory.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, Boolean.TRUE);
-            factory.setProperty(XMLInputFactory.IS_COALESCING, Boolean.TRUE);
+            // Not coalescing: a parser that joins the pieces of a text holds all of it before the
+            // limits can be checked. read() joins them itself.
+            factory.setProperty(XMLInputFactory.IS_COALESCING, Boolean.FALSE);
             return factory;
         }
     }
 
-    private static XmlElement read(XMLStreamReader reader) throws XMLStreamException {
+    private static XmlElement read(XMLStreamReader reader, Limits limits) throws XMLStreamException {
         Deque<XmlElement> open = new ArrayDeque<>();
-        Deque<StringBuilder> texts = new ArrayDeque<>();
+        // The text of the open element at each depth, reused for its siblings.
+        StringBuilder[] texts = new StringBuilder[MAX_DEPTH];
         XmlElement root = null;
-        int elements = 0;
-        long characters = 0;
+        int events = 0;
         while (reader.hasNext()) {
-            switch (reader.next()) {
+            int event = reader.next();
+            // The REST server stops work that takes too long by interrupting it.
+            if (++events % INTERRUPT_CHECK_INTERVAL == 0 && Thread.currentThread().isInterrupted()) {
+                throw new InvoiceFormatException("Reading the XML was interrupted.");
+            }
+            switch (event) {
                 case XMLStreamConstants.DTD:
                     throw new InvoiceFormatException("A document type declaration is not allowed.");
                 case XMLStreamConstants.START_ELEMENT:
-                    if (open.size() >= MAX_DEPTH) {
+                    int depth = open.size();
+                    if (depth >= MAX_DEPTH) {
                         throw new InvoiceFormatException("The XML is nested deeper than " + MAX_DEPTH + " levels.");
                     }
-                    if (++elements > MAX_ELEMENTS) {
-                        throw new InvoiceFormatException("The XML has more than " + MAX_ELEMENTS + " elements.");
-                    }
-                    XmlElement element = start(reader);
-                    for (String value : element.attributes().values()) {
-                        characters += value.length();
-                    }
+                    XmlElement element = start(reader, limits);
                     if (open.isEmpty()) {
                         root = element;
                     } else {
                         open.peek().add(element);
                     }
                     open.push(element);
-                    texts.push(new StringBuilder());
+                    if (texts[depth] == null) {
+                        texts[depth] = new StringBuilder();
+                    } else {
+                        texts[depth].setLength(0);
+                    }
                     break;
                 case XMLStreamConstants.CHARACTERS:
                 case XMLStreamConstants.CDATA:
                     if (!open.isEmpty()) {
-                        characters += reader.getTextLength();
-                        texts.peek().append(reader.getTextCharacters(), reader.getTextStart(),
-                                reader.getTextLength());
+                        int length = reader.getTextLength();
+                        limits.characters(length);
+                        texts[open.size() - 1].append(reader.getTextCharacters(), reader.getTextStart(), length);
                     }
                     break;
                 case XMLStreamConstants.END_ELEMENT:
-                    StringBuilder text = texts.pop();
+                    StringBuilder text = texts[open.size() - 1];
                     open.pop().text(text.length() == 0 ? null : text.toString());
                     break;
                 default:
                     break;
             }
-            if (characters > MAX_CHARACTERS) {
-                throw new InvoiceFormatException("The XML holds more than " + MAX_CHARACTERS + " characters of text.");
-            }
         }
         return root;
     }
 
-    private static XmlElement start(XMLStreamReader reader) {
+    /** Counts what a document holds against the limits, before it is kept. */
+    private static final class Limits {
+
+        private final int maxElements;
+        private final long maxCharacters;
+        private int elements;
+        private long characters;
+
+        Limits(int maxElements, long maxCharacters) {
+            this.maxElements = maxElements;
+            this.maxCharacters = maxCharacters;
+        }
+
+        void elements(int count) {
+            elements += count;
+            if (elements > maxElements) {
+                throw new InvoiceFormatException("The XML has more than " + maxElements + " elements and attributes.");
+            }
+        }
+
+        void characters(long count) {
+            characters += count;
+            if (characters > maxCharacters) {
+                throw new InvoiceFormatException("The XML holds more than " + maxCharacters + " characters.");
+            }
+        }
+    }
+
+    private static XmlElement start(XMLStreamReader reader, Limits limits) {
+        int attributes = reader.getAttributeCount();
+        limits.elements(1 + attributes);
         String prefix = reader.getPrefix();
-        String name = prefix == null || prefix.isEmpty() ? reader.getLocalName()
-                : prefix + ":" + reader.getLocalName();
+        String localName = reader.getLocalName();
+        limits.characters((long) localName.length() + (prefix == null ? 0 : prefix.length()));
+        String name = prefix == null || prefix.isEmpty() ? localName : prefix + ":" + localName;
         String namespace = reader.getNamespaceURI();
         XmlElement element = XmlElement.of(name, namespace == null || namespace.isEmpty() ? null : namespace);
-        for (int i = 0; i < reader.getAttributeCount(); i++) {
-            element.attribute(reader.getAttributeLocalName(i), reader.getAttributeValue(i));
+        for (int i = 0; i < attributes; i++) {
+            String attributeName = reader.getAttributeLocalName(i);
+            String value = reader.getAttributeValue(i);
             String attributeNamespace = reader.getAttributeNamespace(i);
-            if (attributeNamespace != null && !attributeNamespace.isEmpty()) {
-                element.namespacedAttribute(attributeNamespace, reader.getAttributeLocalName(i),
-                        reader.getAttributeValue(i));
+            boolean namespaced = attributeNamespace != null && !attributeNamespace.isEmpty();
+            limits.characters((long) attributeName.length() + value.length()
+                    + (namespaced ? attributeNamespace.length() : 0));
+            // An attribute in a namespace, such as x:schemeID, must not stand in for the attribute
+            // without one that the readers look up by its local name.
+            if (namespaced) {
+                element.namespacedAttribute(attributeNamespace, attributeName, value);
+            } else {
+                element.attribute(attributeName, value);
             }
         }
         return element;

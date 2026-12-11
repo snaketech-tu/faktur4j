@@ -104,7 +104,8 @@ class ServerProcessTest {
             socket.setSoTimeout(20000);
             // The head, and then only part of the body it announces.
             socket.getOutputStream().write(("POST /v1/invoice/validate HTTP/1.1\r\nHost: localhost\r\n"
-                    + "Authorization: Bearer " + TOKEN + "\r\nContent-Length: 1000\r\n\r\n{\"invoice\":")
+                    + "Authorization: Bearer " + TOKEN + "\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n"
+                    + "{\"invoice\":")
                     .getBytes(StandardCharsets.US_ASCII));
             socket.getOutputStream().flush();
             long started = System.nanoTime();

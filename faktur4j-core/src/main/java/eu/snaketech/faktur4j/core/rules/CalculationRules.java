@@ -8,6 +8,7 @@ import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.InvoiceLine;
 import eu.snaketech.faktur4j.core.model.LineSubtype;
 import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
+import eu.snaketech.faktur4j.core.model.Syntax;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.types.Amount;
 import java.math.BigDecimal;
@@ -20,7 +21,8 @@ import java.util.List;
  * <p>A total that is missing is reported by BR-12 to BR-15 and not checked here. The VAT total
  * (BT-110) is required by BR-CO-15 unless the total with VAT (BT-112) equals the total without VAT
  * (BT-109), which the CII binding of the official artefacts accepts without it; an invoice without
- * VAT should still state it as zero, since UBL always needs it. A missing paid amount (BT-113) or
+ * VAT should still state it as zero, since UBL always needs it, and for an invoice known to be UBL
+ * it is always required. A missing paid amount (BT-113) or
  * rounding amount (BT-114) counts as zero, and a missing sum of allowances or charges (BT-107,
  * BT-108) as zero in BR-CO-13.
  *
@@ -36,18 +38,26 @@ final class CalculationRules {
     private CalculationRules() {
     }
 
-    static void check(Invoice invoice, Findings findings, boolean extended) {
+    /**
+     * Checks the calculation rules.
+     *
+     * @param syntax the syntax whose official artefacts to follow where those of CII and UBL differ
+     *     (BR-CO-15 without a VAT total, BR-CO-17 at a difference of exactly 1), or {@code null} to
+     *     accept the VAT total as CII does and BR-CO-17 as UBL does
+     */
+    static void check(Invoice invoice, Findings findings, boolean extended, Syntax syntax) {
         DocumentTotals totals = invoice.totals();
         if (totals != null) {
-            totals(invoice, totals, findings, extended);
+            totals(invoice, totals, findings, extended, syntax == Syntax.UBL);
         }
         List<VatBreakdown> breakdowns = invoice.vatBreakdowns();
         for (int i = 0; i < breakdowns.size(); i++) {
-            taxAmount(breakdowns.get(i), at("BG-23", i), findings);
+            taxAmount(breakdowns.get(i), at("BG-23", i), syntax == Syntax.CII, findings);
         }
     }
 
-    private static void totals(Invoice invoice, DocumentTotals totals, Findings findings, boolean extended) {
+    private static void totals(Invoice invoice, DocumentTotals totals, Findings findings, boolean extended,
+            boolean ubl) {
         Amount lineSum = Amount.ZERO;
         int counted = 0;
         for (InvoiceLine line : invoice.lines()) {
@@ -98,6 +108,10 @@ final class CalculationRules {
             // The official rule of EXTENDED cannot compare without BT-110 and fails.
             findings.error("BR-CO-15", "BG-22/BT-110", "The invoice total VAT amount must be given, as 0.00 "
                     + "if there is no VAT.");
+        } else if (totals.totalVat() == null && ubl) {
+            // The UBL binding counts the VAT totals in the invoice currency: there must be one.
+            findings.error("BR-CO-15", "BG-22/BT-110", "The invoice total VAT amount must be given, as 0.00 "
+                    + "if there is no VAT: UBL always needs it.");
         } else if (totals.totalVat() == null) {
             // Without a VAT total the official artefacts (CII binding) accept the invoice only if
             // BT-112 = BT-109; the UBL writer then writes the sum of the breakdown as BT-110.
@@ -160,9 +174,10 @@ final class CalculationRules {
 
     /**
      * BR-CO-17: tax = taxable × rate ÷ 100. As in the official artefacts, a difference below 1 is
-     * accepted, and with no rate or a rate that rounds to 0 the tax must round to 0.
+     * accepted (in CII also a difference of exactly 1), the signs are not compared, and with no rate
+     * or a rate that rounds to 0 the tax must round to 0.
      */
-    private static void taxAmount(VatBreakdown breakdown, String path, Findings findings) {
+    private static void taxAmount(VatBreakdown breakdown, String path, boolean cii, Findings findings) {
         if (breakdown.taxAmount() == null || breakdown.taxableAmount() == null) {
             return;
         }
@@ -176,7 +191,8 @@ final class CalculationRules {
             return;
         }
         BigDecimal expected = VatCategoryRules.expectedTax(breakdown.taxableAmount(), breakdown.rate());
-        if (tax.abs().subtract(expected).abs().compareTo(BigDecimal.ONE) >= 0) {
+        int difference = tax.abs().subtract(expected).abs().compareTo(BigDecimal.ONE);
+        if (difference > 0 || difference == 0 && !cii) {
             findings.error("BR-CO-17", path + "/BT-117", "The tax amount " + tax.toPlainString()
                     + " must equal the taxable amount times the rate, rounded to two decimals: "
                     + expected.toPlainString() + ".");

@@ -30,7 +30,7 @@ This page is checked by `ErrorCodesDocTest`: the tables of rules come from the c
 | [BR-DEX](#xrechnung-extension-br-dex) | The XRechnung extension | the same, for XRechnung extension invoices |
 | [BR-DE-CVD, BR-TMP-CVD](#xrechnung-clean-vehicles-br-de-cvd) | XRechnung for clean vehicles | the same, for such invoices |
 | [PROFILE-01](#profile-01) | Terms that only EXTENDED has | `BusinessRules` (a rule of faktur4j) |
-| [HYB-01 to HYB-12](#hyb-01-to-hyb-12-the-embedded-invoice) | How the XML is embedded in a hybrid PDF | `HybridPdfCheck`: `faktur4j validate` of a PDF, `POST /v1/invoice/validate`, the browser checker |
+| [HYB-01 to HYB-13](#hyb-01-to-hyb-13-the-embedded-invoice) | How the XML is embedded in a hybrid PDF | `HybridPdfCheck`: `faktur4j validate` of a PDF, `POST /v1/invoice/validate`, the browser checker |
 | [VIS-00 to VIS-13](#vis-00-to-vis-13-the-visible-invoice) | Whether the visible PDF shows the invoice the XML holds | `VisibleContentCheck`, through `HybridPdfCheck` as above |
 | [PDF/A rules](#pdfa) | Whether a PDF is valid PDF/A | `PdfAValidator` (veraPDF): `faktur4j verify-pdf`, `POST /v1/pdf/verify` |
 | [Exit codes](cli.md#exit-codes) | How the command line tool ends | `faktur4j` |
@@ -46,11 +46,11 @@ These rules are faktur4j's own. The official artefacts have nothing like them, b
 
 The invoice uses terms that only the profile EXTENDED has, such as sub-lines or logistics service charges. It is an error for the other Factur-X profiles, whose schemas refuse such terms, and a warning for XRechnung, where `CiiWriter` and `UblWriter` leave the terms out. An XRechnung extension invoice may have parent lines: in UBL they are its sub invoice lines, which are not reported, and in CII they get the official warning BR-DEX-15 instead.
 
-### HYB-01 to HYB-12: the embedded invoice
+### HYB-01 to HYB-13: the embedded invoice
 
 `HybridPdfCheck` checks how the XML is embedded in a hybrid PDF and how the metadata describes it. It does not check PDF/A itself; see [PDF/A](#pdfa).
 
-The browser checker reads the PDF with pdf.js, which does not show the relationship (`AFRelationship`) and the MIME type of an embedded file, so it skips HYB-09 to HYB-11. The command line tool and the REST server check all twelve.
+The browser checker reads the PDF with pdf.js, which does not show the relationship (`AFRelationship`) and the MIME type of an embedded file. It cannot check HYB-09 to HYB-11, and reports the warning HYB-13 instead, so that a PDF it finds valid is shown as "valid as far as checked", not as plainly valid. The command line tool and the REST server check HYB-01 to HYB-12 and never report HYB-13.
 
 <!-- BEGIN GENERATED: hyb -->
 | Rule | Checks | Severity | Browser checker |
@@ -63,15 +63,18 @@ The browser checker reads the PDF with pdf.js, which does not show the relations
 | HYB-06 | DocumentFileName is the name of the embedded file | error | checked |
 | HYB-07 | DocumentType is INVOICE | error | checked |
 | HYB-08 | ConformanceLevel is the profile that the XML names; an XRechnung may be declared as EN 16931, as `HybridPdfWriter` allows | error | checked |
-| HYB-09 | The file has the relationship Data, Source or Alternative | error | skipped |
-| HYB-10 | The relationship is the one the profile asks for: Data for MINIMUM and BASIC WL, Alternative for the others (France also allows Data and Source there) | warning | skipped |
-| HYB-11 | The MIME type of the file is text/xml, as Factur-X 1.09 asks | warning | skipped |
+| HYB-09 | The file has a relationship (`AFRelationship`), and it is Data, Source or Alternative | error | not checked, HYB-13 says so |
+| HYB-10 | The relationship is the one the profile asks for: Data for MINIMUM and BASIC WL, Alternative for the others (France also allows Data and Source there) | warning | not checked, HYB-13 says so |
+| HYB-11 | The file has a MIME type, and it is text/xml, as Factur-X 1.09 asks | warning | not checked, HYB-13 says so |
 | HYB-12 | The file has the name of its profile: xrechnung.xml for XRECHNUNG, factur-x.xml for the others and for an XRechnung declared as EN 16931 | warning | checked |
+| HYB-13 | The relationship and the MIME type of the file could be seen, so that HYB-09 to HYB-11 were checked; where they cannot be seen, as in the browser checker, the check says so instead of passing them | warning | reported |
 <!-- END GENERATED: hyb -->
 
 ### VIS-00 to VIS-13: the visible invoice
 
-`VisibleContentCheck` compares the text of the visible PDF with the XML: a value the XML has that the pages do not show, or show with another value, is reported. Amounts and dates are recognised in the usual ways of writing them (`1.234,56`, `1,234.56`, `05.12.2026`, `5. Dezember 2026`, `December 5, 2026` and more). A whole amount found only as a bare number such as `70`, which may as well be a quantity or a year, gives a warning instead of an error. A PDF without text, such as a scan, gives only the warning VIS-00.
+`VisibleContentCheck` compares the text of the visible PDF with the XML: a value the XML has that the pages do not show, or show with another value, is reported. Amounts and dates are recognised in the usual ways of writing them (`1.234,56`, `1,234.56`, `05.12.2026`, `5. Dezember 2026`, `December 5, 2026`, `5 de diciembre de 2026` and more, with the month names of German, English, French, Italian, Spanish, Dutch and Portuguese). A date with the month first counts only with slashes (`12/05/2026`). An amount has to be shown with its sign (`-100,00`, `(100,00)` or `100,00-` for a negative one; a credit note may show either sign), and an amount right next to another currency than the invoice's does not count. Amounts of zero are not looked up. A name counts if the party's name or its trading name is shown, the seller's VAT identifier or its tax number, a German tax number in its regional or its 13-digit form. A whole amount found only as a bare number such as `70`, which may as well be a quantity or a year, gives a warning instead of an error. A PDF without text, such as a scan, gives only the warning VIS-00, and the check is valid; treat VIS-00 as a failure where the visible PDF has to be proven to match.
+
+`HybridPdfInspector` hands the check only the text a reader can see: invisible text (rendering mode 3 or 7, such as the OCR layer of a scan), text smaller than 2 points and text outside the page are left out. Text hidden behind an image or drawn in the colour of the background still counts; finding it would need the page rendered.
 
 All of these are checked by the command line tool, the REST server and the browser checker.
 
@@ -81,9 +84,9 @@ All of these are checked by the command line tool, the REST server and the brows
 | VIS-00 | The visible document has text at all | warning |
 | VIS-01 | BT-1 invoice number | error |
 | VIS-02 | BT-2 issue date | error |
-| VIS-03 | BT-27 seller name | error |
-| VIS-04 | BT-44 buyer name | error |
-| VIS-05 | BT-31 seller VAT identifier, or else BT-32 tax registration | error |
+| VIS-03 | BT-27 seller name, or else BT-28 seller trading name | error |
+| VIS-04 | BT-44 buyer name, or else BT-45 buyer trading name | error |
+| VIS-05 | BT-31 seller VAT identifier or BT-32 seller tax registration | error |
 | VIS-06 | BT-109 total without VAT | error |
 | VIS-07 | BT-110 total VAT | error |
 | VIS-08 | BT-112 total with VAT | error |

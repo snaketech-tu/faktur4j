@@ -8,15 +8,20 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdfwriter.compress.CompressParameters;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDDocumentInformation;
+import org.apache.pdfbox.pdmodel.PDDocumentNameDictionary;
+import org.apache.pdfbox.pdmodel.PDEmbeddedFilesNameTreeNode;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDMetadata;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification;
+import org.apache.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 import org.apache.pdfbox.pdmodel.font.PDFont;
@@ -59,6 +64,35 @@ public final class SamplePdfs {
      */
     public static byte[] pdfA4() {
         return build(xmp("4", true), false, null);
+    }
+
+    /**
+     * Builds a PDF/A-2 file with an attachment as PDF/A-2 has it: the attachment is itself PDF/A,
+     * and its file specification has no relationship ({@code /AFRelationship}), is not listed as an
+     * associated file of the document and its embedded file has no MIME type.
+     *
+     * @param name the file name of the attachment
+     * @return the PDF, valid PDF/A-2b
+     */
+    public static byte[] pdfA2WithAttachment(String name) {
+        try (PDDocument document = Loader.loadPDF(pdfA(2))) {
+            PDEmbeddedFile embedded = new PDEmbeddedFile(document, new ByteArrayInputStream(pdfA(1)));
+            PDComplexFileSpecification file = new PDComplexFileSpecification();
+            file.setFile(name);
+            file.setFileUnicode(name);
+            file.setEmbeddedFile(embedded);
+            file.setEmbeddedFileUnicode(embedded);
+            PDEmbeddedFilesNameTreeNode tree = new PDEmbeddedFilesNameTreeNode();
+            tree.setNames(Collections.singletonMap(name, file));
+            PDDocumentNameDictionary names = new PDDocumentNameDictionary(document.getDocumentCatalog());
+            names.setEmbeddedFiles(tree);
+            document.getDocumentCatalog().setNames(names);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            document.save(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     /**

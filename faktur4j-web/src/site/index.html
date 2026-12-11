@@ -2,8 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Nothing may leave the browser: no requests to other hosts, no forms, no frames. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<!-- No requests to other hosts, no forms, no frames, no plugins. connect-src 'self' is for the worker script and
+     the character maps of pdf.js. Workers start from blob: addresses only, so that this policy holds inside them
+     as well. A policy in a meta element cannot stop the page from navigating away or forbid framing
+     (frame-ancestors); see docs/browser-checker.md for the headers a server can add. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src blob:; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>faktur4j checker: validate ZUGFeRD and Factur-X e-invoices in your browser</title>
