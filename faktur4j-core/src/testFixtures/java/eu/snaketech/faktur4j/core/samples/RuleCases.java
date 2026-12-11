@@ -22,6 +22,7 @@ import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
 import eu.snaketech.faktur4j.core.model.LineSubtype;
 import eu.snaketech.faktur4j.core.model.LineVatInformation;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.MimeCode;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentCard;
@@ -568,6 +569,14 @@ public final class RuleCases {
         Invoice nested = nestedGroups();
         ext("BR-FXEXT-12", "a group sub-line without net amount under a group line with one", nested,
                 line(nested, lineIndex(nested, "1.1"), l -> l.netAmount(null)));
+        // The codes of the terms only EXTENDED has, which its Schematron checks with FX-SCH-A.
+        LogisticsServiceCharge freight = subLines.logisticsServiceCharges().get(0);
+        ext("BR-CL-17", "logistics", "a logistics service charge of the VAT category XX", subLines,
+                with(subLines, b -> b.logisticsServiceCharges(Collections.singletonList(LogisticsServiceCharge.of(
+                        freight.description(), freight.amount(), VatCategory.of("XX"), freight.vatRate())))));
+        Invoice exempt = withEntryReasons(category(Category.E, Profile.EXTENDED), Category.E);
+        ext("BR-CL-22", "line", "a line VAT exemption reason code VATEX-QQ", exempt, line(exempt, 0,
+                l -> l.vat(l.build().vat().withExemption(l.build().vat().exemptionReason(), "VATEX-QQ"))));
         for (Category category : Category.values()) {
             String name = category == Category.IP ? "AF" : category == Category.IG ? "AG" : category.prefix;
             Invoice valid2 = category(category, Profile.EXTENDED);

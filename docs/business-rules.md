@@ -72,6 +72,10 @@ Each of these is a test expectation in `OfficialExpectations`, so a change in fa
 - **BR-FXEXT-..-08ini and 08rev**: warnings of EXTENDED that recompute the taxable amount of a breakdown by rate and by rate and exemption reason. faktur4j follows the official Schematron, including its rounding of each sum to cents and its tolerance of 0.01 per amount; the error ..-08b fires when both fail.
 - **BR-01**: the KoSIT validator finds no scenario without a specification identifier, and the Factur-X writer always writes the identifier of its profile.
 
+### Code lists of EXTENDED
+
+The Schematron of EXTENDED checks the codes of terms that only EXTENDED has, with rules of its own (FX-SCH-A). faktur4j reports them under the code list rule of the same list: the VAT category of a logistics service charge (BT-X-273) as BR-CL-17, the VAT exemption reason codes of a line (BT-X-97), a document level allowance or charge and a logistics service charge (BT-X-592) as BR-CL-22. The other profiles do not have these terms and do not check them.
+
 ### Names
 
 The rules for the Canary Islands (category L) and for Ceuta and Melilla (category M) are BR-AF and BR-AG in the current artefacts. faktur4j reports them as BR-IP and BR-IG for EN16931 and XRechnung, after the rule texts of EN 16931-1, and as BR-AF and BR-AG for the Factur-X profiles. Renaming them would change what callers see, so it is left for a major version.
@@ -189,12 +193,12 @@ The rules for the Canary Islands (category L) and for Ceuta and Melilla (categor
 | BR-CL-14 | CEN | error | Tested | EN16931 |
 | BR-CL-15 | CEN | error | Tested | EN16931 |
 | BR-CL-16 | CEN | error | Tested | EN16931 |
-| BR-CL-17 | CEN | error | Tested | EN16931 |
+| BR-CL-17 | CEN | error | Tested | EN16931, EXTENDED |
 | BR-CL-18 | CEN | error | Tested | BASIC, EN16931 |
 | BR-CL-19 | CEN | error | Tested | EN16931 |
 | BR-CL-20 | CEN | error | Tested | EN16931 |
 | BR-CL-21 | CEN | error | Tested | EN16931, XRechnung |
-| BR-CL-22 | CEN | error | Tested | EN16931 |
+| BR-CL-22 | CEN | error | Tested | EN16931, EXTENDED |
 | BR-CL-23 | CEN | error | Tested | EN16931, XRechnung |
 | BR-CL-24 | CEN | error | Tested | EN16931 |
 | BR-CL-25 | CEN | error | Tested | EN16931 |

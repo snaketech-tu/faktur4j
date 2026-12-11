@@ -312,7 +312,7 @@ public final class BusinessRules {
         }
         // The Factur-X Schematron of BASIC WL and BASIC leaves the split payment (B) out of its VAT
         // categories; EN16931 (for CII and UBL alike) and EXTENDED have it.
-        CodeListRules.check(invoice, findings, profile != Profile.BASIC && profile != Profile.BASIC_WL);
+        CodeListRules.check(invoice, findings, profile != Profile.BASIC && profile != Profile.BASIC_WL, extended);
         if (profile == Profile.XRECHNUNG) {
             XRechnungRules.check(invoice, findings);
         }
