@@ -119,6 +119,11 @@ class BusinessRulesTest {
                 .build()).build());
         assertRules(validBuilder().seller(anonymous.toBuilder()
                 .legalRegistrationIdentifier(Identifier.of("HRB 1")).build()).build());
+        // An empty identifier is not written, and one of white space only counts as missing.
+        for (String blank : new String[] {"", " "}) {
+            assertRules(validBuilder().seller(anonymous.toBuilder().addIdentifier(Identifier.of(blank, "0088"))
+                    .legalRegistrationIdentifier(Identifier.of(blank)).build()).build(), "BR-CO-26");
+        }
     }
 
     @Test

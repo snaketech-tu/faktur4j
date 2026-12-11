@@ -16,6 +16,7 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 - XRechnung rules that disagreed with the KoSIT validator: BR-DE-22 compares the file names of attachments as they are, so `Anlage.pdf` next to `anlage.PDF` is no longer an error; the payment means code and the invoice type code are compared after removing surrounding white space, so a code such as `" 58 "` no longer skips BR-DE-19 and BR-DE-23 to 25 or gives a false BR-DE-17 warning; BR-DE-19 and BR-DE-20 check an IBAN as the official function does (no length per country, a small-letter country code is not an IBAN, tabs and line breaks are ignored); and BR-DE-18 no longer lets a structured part span a carriage return.
 - EXTENDED: the VAT category code of a logistics service charge (BR-CL-17) and the VAT exemption reason codes of lines, document level allowances and charges and logistics service charges (BR-CL-22) are checked against their code lists, as the Factur-X Schematron does. Unknown codes there passed before.
+- An identifier with an empty or blank value no longer identifies the seller (BR-CO-26) or the buyer of a reverse charge (BR-AE-02 to 04). The writers leave an empty identifier out, so the official validators refused such invoices while faktur4j accepted them.
 
 ## [1.2.1] - 2026-12-07
 

@@ -38,7 +38,7 @@ Each of these is a test expectation in `OfficialExpectations`, so a change in fa
 
 ### Where faktur4j is stricter on purpose
 
-- **Blank values** (BR-52, BR-55, BR-FXEXT-BR-54-1, BR-FXEXT-01): faktur4j counts a value of white space only as missing. The official rules only ask that the element exists.
+- **Blank values** (BR-52, BR-55, BR-FXEXT-BR-54-1, BR-FXEXT-01, and the identifiers in BR-CO-26 and the party rules 02 to 04 of the VAT categories): faktur4j counts a value of white space only as missing. The official rules only ask that the element exists. An identifier with an empty value is not written at all, so there the official rules agree.
 - **Empty periods** (BR-CO-19, BR-CO-20): faktur4j reports an invoicing period without dates; the writers leave such a period out, so the XML passes.
 - **BR-61**: the official rule only looks at a payment account that exists; faktur4j reports a credit transfer without an account as BR-61, the official CII artefacts as CII-SR-470 (and BR-DE-23-a for XRechnung).
 - **BR-51** (full card number): an error in faktur4j and in the CEN CII artefact (and so in Factur-X); the CEN UBL artefact makes it a warning.

@@ -2,6 +2,7 @@ package eu.snaketech.faktur4j.core.rules;
 
 import static eu.snaketech.faktur4j.core.rules.Findings.at;
 import static eu.snaketech.faktur4j.core.rules.Findings.blank;
+import static eu.snaketech.faktur4j.core.rules.Findings.given;
 
 import eu.snaketech.faktur4j.core.codes.CodeLists;
 import eu.snaketech.faktur4j.core.model.AdditionalDocument;
@@ -243,13 +244,16 @@ final class InvoiceRules {
         vatIdentifierPrefix(seller.vatIdentifier(), "BG-4/BT-31", "seller VAT identifier", findings);
     }
 
-    /** Seller identifiers with the scheme SEPA (a creditor identifier) do not count, as in the official artefacts. */
+    /**
+     * Seller identifiers with the scheme SEPA (a creditor identifier) do not count, as in the official
+     * artefacts, and neither do blank ones.
+     */
     private static boolean identifiesSeller(Seller seller) {
-        if (!blank(seller.vatIdentifier()) || seller.legalRegistrationIdentifier() != null) {
+        if (!blank(seller.vatIdentifier()) || given(seller.legalRegistrationIdentifier())) {
             return true;
         }
         for (Identifier identifier : seller.identifiers()) {
-            if (!"SEPA".equals(identifier.schemeId())) {
+            if (given(identifier) && !"SEPA".equals(identifier.schemeId())) {
                 return true;
             }
         }

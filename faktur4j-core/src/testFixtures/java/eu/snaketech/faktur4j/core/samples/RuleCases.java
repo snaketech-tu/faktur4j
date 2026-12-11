@@ -165,6 +165,11 @@ public final class RuleCases {
         en("BR-CO-26", "a seller without VAT, legal registration or seller identifier", rich,
                 seller(rich, s -> s.vatIdentifier(null).legalRegistrationIdentifier(null)
                         .identifiers(Collections.<Identifier>emptyList()).taxRegistrationIdentifier("12/345/67890")));
+        // An identifier with an empty value is not written, so it identifies no one.
+        en("BR-CO-26", "empty", "a seller whose only identifiers have an empty value", rich,
+                seller(rich, s -> s.vatIdentifier(null).legalRegistrationIdentifier(Identifier.of(""))
+                        .identifiers(Collections.singletonList(Identifier.of("", "0088")))
+                        .taxRegistrationIdentifier("12/345/67890")));
     }
 
     private void lines() {
@@ -482,6 +487,10 @@ public final class RuleCases {
 
     /** BR-IC-11 and 12 and BR-O-11 to 14, which have no counterpart in the other categories. */
     private void categoryExtras() {
+        Invoice reverseCharge = category(Category.AE, Profile.EN16931);
+        en("BR-AE-02", "empty", "a reverse charge line for a buyer whose legal registration identifier is empty",
+                reverseCharge, buyer(reverseCharge, b -> b.vatIdentifier(null)
+                        .legalRegistrationIdentifier(Identifier.of(""))));
         Invoice supply = category(Category.IC, Profile.EN16931);
         en("BR-IC-11", "an intra-community supply without delivery date or invoicing period", supply,
                 delivery(supply, d -> d.actualDeliveryDate(null)));
