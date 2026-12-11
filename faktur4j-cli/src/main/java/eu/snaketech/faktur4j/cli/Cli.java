@@ -54,7 +54,7 @@ final class Cli {
             "      --syntax cii|ubl       The XML syntax (default: cii).",
             "      --pdf <file>           The PDF/A file to embed the invoice in.",
             "      --render               Draw the visible invoice and embed the invoice in it.",
-            "      --language de|en       The language of the drawn invoice (default: from the",
+            "      --language de|en|fr    The language of the drawn invoice (default: from the",
             "                             country of the seller).",
             "      --logo <file>          A PNG or JPEG image for the letterhead of the drawn invoice.",
             "      --profile <name>       Write the CII XML in a profile: minimum, basic-wl, basic,",

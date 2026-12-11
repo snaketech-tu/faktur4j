@@ -239,7 +239,7 @@ final class Documents {
     /**
      * Draws the visible invoice as a PDF/A-3 file.
      *
-     * @param language {@code de} or {@code en}, or {@code null} for the language that fits the
+     * @param language {@code de}, {@code en} or {@code fr}, or {@code null} for the language that fits the
      *        country of the seller
      * @param logo a PNG or JPEG image for the letterhead, or {@code null}
      */
@@ -247,10 +247,14 @@ final class Documents {
         InvoiceRenderer renderer = InvoiceRenderer.create();
         if (language != null) {
             String name = language.trim().toLowerCase(Locale.ROOT);
-            if (!name.equals("de") && !name.equals("en")) {
-                throw new UsageException("Unknown language '" + language + "': use de or en.");
+            Locale locale = name.equals("de") ? Locale.GERMANY
+                    : name.equals("en") ? Locale.UK
+                    : name.equals("fr") ? Locale.FRANCE
+                    : null;
+            if (locale == null) {
+                throw new UsageException("Unknown language '" + language + "': use de, en or fr.");
             }
-            renderer = renderer.locale(name.equals("de") ? Locale.GERMANY : Locale.UK);
+            renderer = renderer.locale(locale);
         }
         if (logo != null) {
             try {
@@ -285,7 +289,8 @@ final class Documents {
             check = true;
         }
         if (check) {
-            verifyPdf(result);
+            // A hybrid invoice has to be PDF/A-3, whatever part the file claims.
+            check(PdfAValidator.create().requirePart(3).validate(result));
         }
         return result;
     }
@@ -296,7 +301,10 @@ final class Documents {
      * @throws RulesBrokenException if it is not valid
      */
     static PdfAReport verifyPdf(byte[] pdf) {
-        PdfAReport report = PdfAValidator.create().validate(pdf);
+        return check(PdfAValidator.create().validate(pdf));
+    }
+
+    private static PdfAReport check(PdfAReport report) {
         if (!report.isCompliant()) {
             throw new RulesBrokenException(report.flavour(), report.failures());
         }

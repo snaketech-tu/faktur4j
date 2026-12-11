@@ -204,12 +204,14 @@ public final class XmlIo {
             String value = reader.getAttributeValue(i);
             String attributeNamespace = reader.getAttributeNamespace(i);
             boolean namespaced = attributeNamespace != null && !attributeNamespace.isEmpty();
-            // An attribute in a namespace is kept twice, once with the namespace in its key.
-            limits.characters((long) (attributeName.length() + value.length())
-                    * (namespaced ? 2 : 1) + (namespaced ? attributeNamespace.length() : 0));
-            element.attribute(attributeName, value);
+            limits.characters((long) attributeName.length() + value.length()
+                    + (namespaced ? attributeNamespace.length() : 0));
+            // An attribute in a namespace, such as x:schemeID, must not stand in for the attribute
+            // without one that the readers look up by its local name.
             if (namespaced) {
                 element.namespacedAttribute(attributeNamespace, attributeName, value);
+            } else {
+                element.attribute(attributeName, value);
             }
         }
         return element;

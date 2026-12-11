@@ -193,7 +193,8 @@ public final class XmlElement {
     }
 
     /**
-     * Returns the value of an attribute.
+     * Returns the value of an attribute without a namespace. An attribute that was read in a
+     * namespace, such as {@code x:schemeID}, is found only by {@link #attributeIn(String, String)}.
      *
      * @param attributeName the name of the attribute without a prefix
      * @return the value, or {@code null} if the attribute is not set

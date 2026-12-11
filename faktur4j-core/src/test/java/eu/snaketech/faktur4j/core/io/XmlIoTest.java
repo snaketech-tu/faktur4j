@@ -45,6 +45,17 @@ class XmlIoTest {
     }
 
     @Test
+    void attributesInANamespaceDoNotStandInForThoseWithout() {
+        String xml = "<d xmlns:x=\"urn:x\"><a x:schemeID=\"EVIL\">1</a><b schemeID=\"0088\" x:schemeID=\"EVIL\">2</b></d>";
+        XmlElement root = XmlIo.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(root.child("a").attribute("schemeID")).isNull();
+        assertThat(root.child("a").attributeIn("urn:x", "schemeID")).isEqualTo("EVIL");
+        assertThat(root.child("b").attribute("schemeID")).isEqualTo("0088");
+        assertThat(root.child("b").attributes()).containsOnlyKeys("schemeID");
+    }
+
+    @Test
     void writesIndentedAndCompact() {
         XmlElement root = XmlElement.of("a");
         root.add("b", "1").attribute("x", "y");
@@ -216,10 +227,10 @@ class XmlIoTest {
 
     @Test
     void countsNamesAttributesAndTextAgainstTheCharacters() {
-        // The names r and p:s (without the colon), the attribute a="12", the attribute p:a="3" twice
-        // and its namespace u:x, and the text 4567.
+        // The names r and p:s (without the colon), the attribute a="12", the attribute p:a="3" with
+        // its namespace u:x, and the text 4567.
         String xml = "<r xmlns:p=\"u:x\" a=\"12\"><p:s p:a=\"3\">4567</p:s></r>";
-        int characters = 1 + 2 + (1 + 2) + (1 + 1) * 2 + 3 + 4;
+        int characters = 1 + 2 + (1 + 2) + (1 + 1) + 3 + 4;
 
         assertThat(parse(xml, 100, characters).child("s").attributeIn("u:x", "a")).isEqualTo("3");
         assertThatThrownBy(() -> parse(xml, 100, characters - 1)).isInstanceOf(InvoiceFormatException.class)

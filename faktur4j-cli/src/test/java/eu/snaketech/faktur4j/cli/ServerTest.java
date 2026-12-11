@@ -266,9 +266,9 @@ class ServerTest {
         assertThat(text(call("POST", "/v1/invoice/render?language=en&calculate=true", JSON).body))
                 .contains("Invoice " + INVOICE.number());
 
-        Response unknown = call("POST", "/v1/invoice/render?language=fr", JSON);
+        Response unknown = call("POST", "/v1/invoice/render?language=it", JSON);
         assertThat(unknown.status).isEqualTo(400);
-        assertThat(unknown.errorMessage()).isEqualTo("Unknown language 'fr': use de or en.");
+        assertThat(unknown.errorMessage()).isEqualTo("Unknown language 'it': use de, en or fr.");
     }
 
     @Test

@@ -125,7 +125,7 @@ The body is a JSON object:
 |---|---|
 | `pdf` | The PDF/A file, in Base64. Give this or `render`. |
 | `render` | `true` to have the visible invoice drawn from the invoice data, instead of `pdf`. |
-| `language` | With `render`: `de` or `en`. Default: German for a seller in Germany, Austria, Switzerland or Liechtenstein, English otherwise. |
+| `language` | With `render`: `de`, `en` or `fr`. Default: German for a seller in Germany, Austria, Switzerland or Liechtenstein, French for one in France or Monaco, English otherwise. |
 | `logo` | With `render`: a PNG or JPEG image of at most 4000 by 4000 pixels for the letterhead, in Base64. |
 | `invoice` | The invoice in the JSON invoice format. Give this or `xml`. |
 | `xml` | Finished CII XML, in Base64. It is embedded as it is; the business rules are not checked, only that it is a Cross Industry Invoice. |
@@ -146,7 +146,7 @@ jq -n --slurpfile invoice invoice.json '{render: true, invoice: $invoice[0]}' \
 
 ### POST /v1/invoice/render
 
-Draws the invoice and answers with a PDF/A-3 file without embedded XML. The invoice is drawn as it is; its business rules are not checked. Takes the query parameters `language` (`de` or `en`) and `calculate`.
+Draws the invoice and answers with a PDF/A-3 file without embedded XML. The invoice is drawn as it is; its business rules are not checked. Takes the query parameters `language` (`de`, `en` or `fr`) and `calculate`.
 
 ```shell
 curl -H "Content-Type: application/xml" --data-binary @invoice.xml "http://localhost:8080/v1/invoice/render?language=en" \

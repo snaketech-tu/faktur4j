@@ -225,12 +225,14 @@ class CliTest {
         assertThat(run("render", incomplete, "--language", "en", "--calculate", "-o", target("calculated.pdf")))
                 .isEqualTo(Cli.OK);
         assertThat(text(written("calculated.pdf"))).contains("Amount due");
+        assertThat(run("render", json, "--language", "FR", "-o", target("french.pdf"))).isEqualTo(Cli.OK);
+        assertThat(text(written("french.pdf"))).contains("Facture");
     }
 
     @Test
     void renderExplainsWhatItCannotUse() throws IOException {
-        assertThat(run("render", json, "--language", "fr")).isEqualTo(Cli.USAGE);
-        assertThat(errors()).contains("Unknown language 'fr': use de or en.");
+        assertThat(run("render", json, "--language", "it")).isEqualTo(Cli.USAGE);
+        assertThat(errors()).contains("Unknown language 'it': use de, en or fr.");
         assertThat(run("render", json, "--logo", json)).isEqualTo(Cli.FAILED);
         assertThat(errors()).contains("The logo");
         assertThat(run("render", json, "--logo", target("missing.png"))).isEqualTo(Cli.FAILED);
