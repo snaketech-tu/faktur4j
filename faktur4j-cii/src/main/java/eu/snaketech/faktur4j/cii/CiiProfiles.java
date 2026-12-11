@@ -19,16 +19,30 @@ import java.util.Set;
  * pruning of a written document down to them.
  *
  * <p>The three profiles are subsets of the EN 16931 profile, so their documents are written as for
- * EN 16931 and then cut down. The lists come from the XML schemas of Factur-X 1.09.2; a test checks
- * them against the official files.
+ * EN 16931 and then cut down. The elements come from the XML schemas of Factur-X 1.09.2. Since the
+ * schemas share their types between contexts, they allow some elements that the Schematron of the
+ * profile then reports as "not used in the given context", such as the postal address of the buyer
+ * in MINIMUM; a second list per profile holds those, and they are left out as well. Tests check both
+ * lists against the official files.
  */
 final class CiiProfiles {
 
+    /** The paths the schema of a profile allows. */
     private static final Map<Profile, Set<String>> ALLOWED = new EnumMap<>(Profile.class);
+    /** The paths the Schematron of a profile marks as not used. */
+    private static final Map<Profile, Set<String>> NOT_USED = new EnumMap<>(Profile.class);
+    /** The paths the writer keeps: allowed and not marked as not used. */
+    private static final Map<Profile, Set<String>> KEPT = new EnumMap<>(Profile.class);
 
     static {
         for (Profile profile : new Profile[] {Profile.MINIMUM, Profile.BASIC_WL, Profile.BASIC}) {
-            ALLOWED.put(profile, load(profile.name() + ".txt"));
+            Set<String> allowed = load(profile.name() + ".txt");
+            Set<String> notUsed = load(profile.name() + "-not-used.txt");
+            Set<String> kept = new HashSet<>(allowed);
+            kept.removeAll(notUsed);
+            ALLOWED.put(profile, allowed);
+            NOT_USED.put(profile, notUsed);
+            KEPT.put(profile, Collections.unmodifiableSet(kept));
         }
     }
 
@@ -53,11 +67,32 @@ final class CiiProfiles {
     }
 
     /**
-     * Returns a copy of a document with only the elements and attributes the profile allows. For a
-     * profile that is not restricted, the document itself is returned.
+     * Returns the paths of the elements and attributes that the Schematron of a restricted profile
+     * marks as not used, although its schema allows them. An element on the list is left out with
+     * all its content.
+     */
+    static Set<String> notUsed(Profile profile) {
+        Set<String> paths = NOT_USED.get(profile);
+        return paths == null ? Collections.<String>emptySet() : paths;
+    }
+
+    /**
+     * Tells whether the documents of a profile can hold an element or attribute: always for a
+     * profile that is not restricted, otherwise when its schema allows the path and its Schematron
+     * does not mark it as not used.
+     */
+    static boolean keeps(Profile profile, String path) {
+        Set<String> paths = KEPT.get(profile);
+        return paths == null || paths.contains(path);
+    }
+
+    /**
+     * Returns a copy of a document with only the elements and attributes the profile allows and
+     * does not mark as not used. For a profile that is not restricted, the document itself is
+     * returned.
      */
     static XmlElement prune(XmlElement root, Profile profile) {
-        Set<String> paths = ALLOWED.get(profile);
+        Set<String> paths = KEPT.get(profile);
         if (paths == null) {
             return root;
         }
