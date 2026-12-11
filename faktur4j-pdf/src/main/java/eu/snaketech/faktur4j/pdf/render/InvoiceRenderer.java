@@ -40,6 +40,7 @@ import org.apache.pdfbox.pdmodel.common.PDMetadata;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.graphics.color.PDOutputIntent;
+import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
@@ -57,8 +58,8 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
  * }</pre>
  *
  * <p>The renderer does not calculate and does not check the business rules; it shows the invoice
- * as it is, also an incomplete one. The texts are German or English and numbers and dates follow
- * the locale, see {@link #locale(Locale)}. The fonts are embedded. Without fonts of your own the
+ * as it is, also an incomplete one. The texts are German, French or English and numbers and
+ * dates follow the locale, see {@link #locale(Locale)}. The fonts are embedded. Without fonts of your own the
  * renderer uses Liberation Sans, which covers Latin, Greek and Cyrillic; a character that the font
  * has no glyph for is shown as a question mark, and text that runs from right to left or needs
  * shaping is not supported.
@@ -72,6 +73,8 @@ public final class InvoiceRenderer {
     private static final String COLOUR_PROFILE = "sRGB IEC61966-2.1";
     /** The countries whose invoices are rendered in German unless a locale is set. */
     private static final Set<String> GERMAN_SPEAKING = new HashSet<String>(Arrays.asList("DE", "AT", "CH", "LI"));
+    /** The countries whose invoices are rendered in French unless a locale is set. */
+    private static final Set<String> FRENCH_SPEAKING = new HashSet<String>(Arrays.asList("FR", "MC"));
     private static final InvoiceRenderer DEFAULT = new InvoiceRenderer(null, null, null, null, null);
 
     private final Locale locale;
@@ -80,10 +83,10 @@ public final class InvoiceRenderer {
     /** The largest width and height of a logo in pixels; the logo is drawn at most 60 mm wide. */
     static final int MAX_LOGO_SIDE = 4000;
 
-    private final BufferedImage logo;
+    private final Logo logo;
     private final Instant creationTime;
 
-    private InvoiceRenderer(Locale locale, byte[] regularFont, byte[] boldFont, BufferedImage logo,
+    private InvoiceRenderer(Locale locale, byte[] regularFont, byte[] boldFont, Logo logo,
             Instant creationTime) {
         this.locale = locale;
         this.regularFont = regularFont;
@@ -104,11 +107,13 @@ public final class InvoiceRenderer {
 
     /**
      * Returns a renderer like this one that writes for a locale. The texts are German for a German
-     * locale and English for every other; numbers follow the locale; dates are written as
-     * {@code 31.12.2026} in German and as {@code 2026-12-31} otherwise.
+     * locale, French for a French one and English for every other; numbers follow the locale; dates
+     * are written as {@code 31.12.2026} in German, as {@code 31/12/2026} in French and as
+     * {@code 2026-12-31} otherwise.
      *
      * <p>Without a locale, an invoice of a seller in Germany, Austria, Switzerland or Liechtenstein
-     * is rendered for {@link Locale#GERMANY} and every other for {@link Locale#UK}.
+     * is rendered for {@link Locale#GERMANY}, one of a seller in France or Monaco for
+     * {@link Locale#FRANCE} and every other for {@link Locale#UK}.
      *
      * @param newLocale the locale
      * @return the renderer
@@ -145,7 +150,9 @@ public final class InvoiceRenderer {
 
     /**
      * Returns a renderer like this one that shows a logo at the top right of the first page. The
-     * logo is scaled to fit 60 by 22 millimetres; transparent parts become white.
+     * logo is scaled to fit 60 by 22 millimetres; transparent parts become white. A JPEG image is
+     * embedded as it is, so it keeps the size of its file; a PNG image is embedded with lossless
+     * compression.
      *
      * @param image a PNG or JPEG image of at most 4000 by 4000 pixels, or {@code null} for no logo
      * @return the renderer
@@ -200,7 +207,7 @@ public final class InvoiceRenderer {
             PDFont regular = font(document, regularFont);
             PDFont bold = boldFont == null ? null : font(document, boldFont);
             PdfCanvas canvas = new PdfCanvas(document, regular, bold);
-            PDImageXObject image = logo == null ? null : LosslessFactory.createFromImage(document, logo);
+            PDImageXObject image = logo == null ? null : logo.draw(document);
             new InvoiceLayout(invoice, labels, new RenderFormats(chosen), document, canvas).draw(image);
 
             String title = xmlText(InvoiceLayout.title(invoice, labels));
@@ -220,6 +227,9 @@ public final class InvoiceRenderer {
         PostalAddress address = invoice.seller() == null ? null : invoice.seller().postalAddress();
         String country = address == null || address.countryCode() == null ? ""
                 : address.countryCode().trim().toUpperCase(Locale.ROOT);
+        if (FRENCH_SPEAKING.contains(country)) {
+            return Locale.FRANCE;
+        }
         return GERMAN_SPEAKING.contains(country) ? Locale.GERMANY : Locale.UK;
     }
 
@@ -255,12 +265,31 @@ public final class InvoiceRenderer {
         return PDType0Font.load(document, font, true);
     }
 
+    /** A logo as it is embedded: the JPEG file itself, or else the pixels. */
+    private static final class Logo {
+        private final byte[] jpeg;
+        private final BufferedImage pixels;
+
+        Logo(byte[] jpeg, BufferedImage pixels) {
+            this.jpeg = jpeg;
+            this.pixels = pixels;
+        }
+
+        PDImageXObject draw(PDDocument document) throws IOException {
+            return jpeg != null ? JPEGFactory.createFromByteArray(document, jpeg)
+                    : LosslessFactory.createFromImage(document, pixels);
+        }
+    }
+
     /**
-     * Reads an image and puts it on white, so that the PDF needs no transparency. The size is checked
-     * before the pixels are decoded, because a small file can claim a size that fills the memory.
+     * Reads an image. A JPEG image in colour or grey is kept as it is: PDF shows JPEG as it is, and
+     * PDF/A allows it with the colour profile of the document. Every other image is put on white, so
+     * that the PDF needs no transparency. The size is checked before the pixels are decoded, because
+     * a small file can claim a size that fills the memory.
      */
-    private static BufferedImage decode(byte[] image) {
+    private static Logo decode(byte[] image) {
         BufferedImage decoded;
+        boolean jpeg;
         try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(image))) {
             Iterator<ImageReader> readers = in == null ? null : ImageIO.getImageReaders(in);
             if (readers == null || !readers.hasNext()) {
@@ -275,6 +304,8 @@ public final class InvoiceRenderer {
                     throw new IllegalArgumentException("The logo is " + width + " by " + height
                             + " pixels; at most " + MAX_LOGO_SIDE + " by " + MAX_LOGO_SIDE + " are allowed.");
                 }
+                jpeg = "jpeg".equalsIgnoreCase(reader.getFormatName());
+                // Decoded also when it is kept as it is, so that a broken file is refused here.
                 decoded = reader.read(0);
             } finally {
                 reader.dispose();
@@ -285,6 +316,10 @@ public final class InvoiceRenderer {
             }
             throw new IllegalArgumentException("The logo cannot be read: " + e.getMessage(), e);
         }
+        int components = decoded.getColorModel().getNumComponents();
+        if (jpeg && (components == 1 || components == 3) && !decoded.getColorModel().hasAlpha()) {
+            return new Logo(image.clone(), null);
+        }
         BufferedImage opaque = new BufferedImage(decoded.getWidth(), decoded.getHeight(), BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = opaque.createGraphics();
         try {
@@ -294,7 +329,7 @@ public final class InvoiceRenderer {
         } finally {
             graphics.dispose();
         }
-        return opaque;
+        return new Logo(null, opaque);
     }
 
     // ---- what makes the file PDF/A-3b: metadata and the colour profile ----

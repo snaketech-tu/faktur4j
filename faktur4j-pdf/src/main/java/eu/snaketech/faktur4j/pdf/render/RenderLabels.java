@@ -17,6 +17,7 @@ final class RenderLabels {
 
     static final RenderLabels GERMAN = load("de");
     static final RenderLabels ENGLISH = load("en");
+    static final RenderLabels FRENCH = load("fr");
 
     private final Properties texts;
 
@@ -24,9 +25,12 @@ final class RenderLabels {
         this.texts = texts;
     }
 
-    /** Returns the German texts for a German locale and the English ones for every other. */
+    /** Returns the German texts for a German locale, the French for a French one and else the English. */
     static RenderLabels of(Locale locale) {
-        return "de".equals(locale.getLanguage()) ? GERMAN : ENGLISH;
+        if ("de".equals(locale.getLanguage())) {
+            return GERMAN;
+        }
+        return "fr".equals(locale.getLanguage()) ? FRENCH : ENGLISH;
     }
 
     private static RenderLabels load(String language) {

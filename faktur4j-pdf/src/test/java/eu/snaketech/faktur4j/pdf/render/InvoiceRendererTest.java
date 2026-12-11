@@ -31,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -38,7 +39,10 @@ import java.util.Map;
 import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
@@ -89,9 +93,9 @@ class InvoiceRendererTest {
     }
 
     @Test
-    void everyValidSampleIsRenderedAsValidPdfA3bInBothLanguages() throws IOException {
+    void everyValidSampleIsRenderedAsValidPdfA3bInEveryLanguage() throws IOException {
         for (Map.Entry<String, Invoice> sample : SampleInvoices.valid().entrySet()) {
-            for (Locale locale : new Locale[] {Locale.GERMANY, Locale.UK}) {
+            for (Locale locale : new Locale[] {Locale.GERMANY, Locale.UK, Locale.FRANCE}) {
                 String name = sample.getKey() + "-" + locale.getLanguage();
 
                 byte[] pdf = keep(name, RENDERER.locale(locale).render(sample.getValue()));
@@ -173,10 +177,17 @@ class InvoiceRendererTest {
         Seller abroad = STANDARD.seller().toBuilder().postalAddress(STANDARD.seller().postalAddress().toBuilder()
                 .countryCode("fr").build()).build();
 
+        Seller italian = STANDARD.seller().toBuilder().postalAddress(STANDARD.seller().postalAddress().toBuilder()
+                .countryCode("IT").build()).build();
+
         assertThat(text(RENDERER.render(STANDARD))).contains("Rechnungsnummer");
-        assertThat(text(RENDERER.render(STANDARD.toBuilder().seller(abroad).build()))).contains("Invoice number");
+        assertThat(text(RENDERER.render(STANDARD.toBuilder().seller(abroad).build())))
+                .contains("Num\u00e9ro de facture", "Facture " + STANDARD.number(),
+                        STANDARD.issueDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));
+        assertThat(text(RENDERER.render(STANDARD.toBuilder().seller(italian).build()))).contains("Invoice number");
         assertThat(text(RENDERER.render(STANDARD.toBuilder().seller(null).build()))).contains("Invoice number");
-        assertThat(text(RENDERER.locale(Locale.FRANCE).render(STANDARD))).contains("Invoice number");
+        assertThat(text(RENDERER.locale(Locale.ITALY).render(STANDARD))).contains("Invoice number");
+        assertThat(text(RENDERER.locale(Locale.FRANCE).render(STANDARD))).contains("Num\u00e9ro de facture");
         assertThat(text(RENDERER.locale(Locale.GERMAN).render(STANDARD.toBuilder().seller(abroad).build())))
                 .contains("Rechnungsnummer");
     }
@@ -328,11 +339,40 @@ class InvoiceRendererTest {
 
         assertValidPdfA3b("logo-png", png);
         assertValidPdfA3b("logo-jpeg", jpeg);
+        // A JPEG logo is embedded as the JPEG file it is, a PNG logo without loss.
+        assertThat(logoFilter(png)).isEqualTo(COSName.FLATE_DECODE);
+        assertThat(logoFilter(jpeg)).isEqualTo(COSName.DCT_DECODE);
+        assertThat(jpeg.length - plain.length).isLessThan(logo(false).length + 2048);
         assertThat(png.length).isGreaterThan(plain.length);
         assertThat(text(png)).isEqualTo(text(plain));
         assertThat(RENDERER.logo(logo(true)).logo(null).render(STANDARD)).isEqualTo(plain);
         try (PDDocument document = Loader.loadPDF(png)) {
             assertThat(document.getPage(0).getResources().getXObjectNames()).hasSize(1);
+        }
+    }
+
+    @Test
+    void aGreyJpegLogoIsEmbeddedAsItIs() throws IOException {
+        BufferedImage grey = new BufferedImage(120, 40, BufferedImage.TYPE_BYTE_GRAY);
+        Graphics2D graphics = grey.createGraphics();
+        graphics.setColor(Color.GRAY);
+        graphics.fillRect(10, 10, 100, 20);
+        graphics.dispose();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(grey, "jpg", out);
+
+        byte[] pdf = keep("logo-grey-jpeg", RENDERER.logo(out.toByteArray()).render(STANDARD));
+
+        assertValidPdfA3b("logo-grey-jpeg", pdf);
+        assertThat(logoFilter(pdf)).isEqualTo(COSName.DCT_DECODE);
+    }
+
+    private static COSName logoFilter(byte[] pdf) throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            PDResources resources = document.getPage(0).getResources();
+            COSName name = resources.getXObjectNames().iterator().next();
+            return (COSName) ((PDImageXObject) resources.getXObject(name)).getCOSObject()
+                    .getDictionaryObject(COSName.FILTER);
         }
     }
 

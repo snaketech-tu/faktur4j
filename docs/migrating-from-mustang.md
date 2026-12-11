@@ -316,7 +316,7 @@ The rules are faktur4j's own implementation of the EN16931 rules, the code lists
 
 ## The visible invoice
 
-`ZUGFeRDVisualizer` turns invoice XML into HTML or PDF. `InvoiceRenderer` draws the model as a PDF/A-3 file, in German or English, which `HybridPdfWriter` takes as it is:
+`ZUGFeRDVisualizer` turns invoice XML into HTML or PDF. `InvoiceRenderer` draws the model as a PDF/A-3 file, in German, French or English, which `HybridPdfWriter` takes as it is:
 
 ```java
 // Mustang

@@ -6,10 +6,13 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ### Added
 
+- `InvoiceRenderer` renders in French for a French locale (`Locale.FRANCE`), with dates as `31/12/2026`. Without a locale, an invoice of a seller in France or Monaco is now rendered in French instead of English.
+
 - The browser checker page has a description, a canonical address, link previews with their own image (Open Graph, Twitter), structured data (schema.org `WebApplication`) and, on faktur4j.snaketech.eu, `robots.txt` and `sitemap.xml`. Its header links to the GitHub repository, its footer to snake.tech, the source code and the issue tracker. The tab title follows the chosen language.
 
 ### Changed
 
+- `InvoiceRenderer` embeds a JPEG logo as the JPEG it is, instead of decoding it and embedding its pixels without loss, which made a photograph many times larger.
 - `VisibleContentCheck` checks the sign and the currency of the totals: a negative amount has to be shown with a minus or in brackets and a positive one without (a credit note may show either), and an amount right next to another currency, such as `100,00 USD` in an invoice in euros, or a whole amount next to it, such as `70 CHF`, no longer counts. A date with the month first counts only with slashes, so `04.05.2026` is no longer taken for 5 April 2026.
 - `HybridPdfInspector` leaves out text that cannot be seen: invisible text (rendering mode 3 or 7, as the OCR layer of a scan has it), text smaller than 2 points and text outside the page. A PDF could pass the visible content check with such text before. A scan with an OCR layer now gives VIS-00.
 

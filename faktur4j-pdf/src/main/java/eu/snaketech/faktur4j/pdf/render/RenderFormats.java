@@ -22,7 +22,9 @@ final class RenderFormats {
         this.locale = locale;
         this.symbols = DecimalFormatSymbols.getInstance(locale);
         // Fixed patterns: the patterns of the JDK differ between its versions.
-        this.dates = "de".equals(locale.getLanguage()) ? DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.ROOT)
+        String language = locale.getLanguage();
+        this.dates = "de".equals(language) ? DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.ROOT)
+                : "fr".equals(language) ? DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT)
                 : DateTimeFormatter.ISO_LOCAL_DATE;
     }
 

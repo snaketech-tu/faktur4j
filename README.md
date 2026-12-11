@@ -355,13 +355,13 @@ A few rules of the XRechnung extension exist in one syntax only. `check(invoice,
 
 ```java
 byte[] pdf = InvoiceRenderer.create()
-        .locale(Locale.GERMANY)          // German texts; every other locale gives English
+        .locale(Locale.GERMANY)          // German texts; French for Locale.FRANCE, else English
         .logo(logoPngOrJpeg)             // optional
         .render(invoice);
 ```
 
 - The result is PDF/A-3b with embedded fonts, so `HybridPdfWriter` takes it as it is.
-- Without a locale, an invoice of a seller in Germany, Austria, Switzerland or Liechtenstein is rendered in German and every other in English.
+- Without a locale, an invoice of a seller in Germany, Austria, Switzerland or Liechtenstein is rendered in German, one of a seller in France or Monaco in French and every other in English.
 - The font is Liberation Sans, which comes with PDFBox. `fonts(regular, bold)` sets TrueType fonts of your own. A character the font has no glyph for is drawn as a question mark.
 - The same invoice always gives the same file if `creationTime` is set.
 
@@ -400,7 +400,7 @@ The JSON invoice format is the model as JSON, with the same names as the Java ac
 - CII has room for one preceding invoice reference (BG-3) in EN16931 and XRechnung. `CiiWriter` refuses an invoice with more; write it as UBL, or in the Factur-X profile BASIC WL, BASIC or EXTENDED, whose schemas allow several.
 - BASIC and BASIC WL have no rounding amount (BT-114), so `CiiWriter` refuses an invoice with one for them. A UBL credit note holds the payment due date (BT-9) inside the payment instructions (BG-16), so `UblWriter` refuses a credit note with a due date and no payment instructions.
 - The official UBL and CII artefacts of EN16931 differ in a few VAT category rules (BR-x-01, BR-x-08). `BusinessRules.en16931()` and `xrechnung()` follow the UBL artefacts there, also for an invoice checked with `Syntax.CII`; the Factur-X profiles, which exist only in CII, follow the CII artefacts.
-- `InvoiceRenderer` draws the visible invoice in German or English.
+- `InvoiceRenderer` draws the visible invoice in German, French or English.
 - The browser checker cannot see the relationship and the MIME type of the embedded XML, so it skips HYB-09 to HYB-11. The command line tool and the REST server check them.
 
 ## Modules
