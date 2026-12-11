@@ -27,6 +27,10 @@ public final class InvoiceJsonReader {
     private static final InvoiceJsonReader STRICT = new InvoiceJsonReader(false);
     private static final InvoiceJsonReader TOLERANT = new InvoiceJsonReader(true);
     private static final String ROOT = "$";
+    private static final String SCHEMA_PROPERTY = "$schema";
+
+    /** The versions that this reader reads, as a regular expression; the schema uses it too. */
+    static final String VERSION_PATTERN = InvoiceJson.MAJOR_VERSION + "(\\.[0-9]{1,4})?";
 
     private final boolean ignoreUnknown;
 
@@ -121,7 +125,11 @@ public final class InvoiceJsonReader {
         Map<Object, Object> invoice = new LinkedHashMap<>((Map<?, ?>) value);
         checkVersion(invoice.remove(InvoiceJson.VERSION_PROPERTY));
         // Editors add this property to offer completion from the schema.
-        invoice.remove("$schema");
+        Object schema = invoice.remove(SCHEMA_PROPERTY);
+        if (schema != null && !(schema instanceof String)) {
+            throw new InvoiceFormatException(ROOT + "." + SCHEMA_PROPERTY + ": expected a string, got "
+                    + Shape.describe(schema) + ".");
+        }
         return InvoiceShapes.INVOICE.fromJson(invoice, ROOT, ignoreUnknown);
     }
 
@@ -134,9 +142,7 @@ public final class InvoiceJsonReader {
             throw new InvoiceFormatException(path + ": expected a version such as \"" + InvoiceJson.VERSION + "\".");
         }
         String text = (String) version;
-        int dot = text.indexOf('.');
-        int major = Integer.parseInt(dot < 0 ? text : text.substring(0, dot));
-        if (major != InvoiceJson.MAJOR_VERSION) {
+        if (!text.matches(VERSION_PATTERN)) {
             throw new InvoiceFormatException(path + ": this library reads version " + InvoiceJson.MAJOR_VERSION
                     + " of the format, the document is of version " + text + ".");
         }

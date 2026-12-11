@@ -21,12 +21,38 @@ import java.util.Objects;
  * is {@code null}.
  *
  * <p>Reading is strict (RFC 8259, no comments, no trailing commas), refuses an object that has the
- * same key twice, and limits the nesting to {@link #MAX_DEPTH} levels.
+ * same key twice and a string with a lone UTF-16 surrogate, which UTF-8 cannot hold. As RFC 8259
+ * allows, it sets limits that keep hostile input from exhausting memory: the nesting is limited to
+ * {@link #MAX_DEPTH} levels and the document to {@link #MAX_VALUES} values, and a number to 100
+ * characters and to a {@linkplain BigDecimal#scale() scale} between -1000 and 1000, so that its
+ * plain form stays small. Reading stops with an {@link InvoiceFormatException} when the thread is
+ * interrupted.
+ *
+ * <p>Writing refuses what JSON in UTF-8 cannot hold, see {@link #write(Object, boolean)}. A
+ * {@link BigDecimal} is written without an exponent unless its scale is beyond -100 or 100.
  */
 public final class Json {
 
     /** The deepest nesting of arrays and objects that is read or written. */
     public static final int MAX_DEPTH = 64;
+
+    /**
+     * The largest number of values in a document that is read: every object, array, string, number,
+     * literal and array entry counts. A large invoice has some ten thousand.
+     */
+    public static final int MAX_VALUES = 1_000_000;
+
+    /** The longest text of a number that is read. */
+    private static final int MAX_NUMBER_LENGTH = 100;
+
+    /** The largest scale, positive or negative, of a number that is read. */
+    private static final int MAX_SCALE = 1000;
+
+    /** The largest scale of a number that is written in plain form; beyond it the exponent is written. */
+    private static final int MAX_PLAIN_SCALE = 100;
+
+    /** How many values are read between two checks whether the thread is interrupted. */
+    private static final int INTERRUPT_CHECK_INTERVAL = 4096;
 
     private static final String INDENT = "  ";
 
@@ -39,7 +65,8 @@ public final class Json {
      * @param text the JSON text
      * @return the value, see the class description for the Java types
      * @throws NullPointerException if the text is {@code null}
-     * @throws InvoiceFormatException if the text is not valid JSON; the message names line and column
+     * @throws InvoiceFormatException if the text is not valid JSON or larger than the limits of this
+     *     class, the message names line and column; or if the thread is interrupted
      */
     public static Object parse(String text) {
         Objects.requireNonNull(text, "JSON text must not be null");
@@ -59,7 +86,8 @@ public final class Json {
      * @param json the JSON document
      * @return the value, see the class description for the Java types
      * @throws NullPointerException if the document is {@code null}
-     * @throws InvoiceFormatException if the document is not UTF-8 or not valid JSON
+     * @throws InvoiceFormatException if the document is not UTF-8, not valid JSON or larger than the
+     *     limits of this class; or if the thread is interrupted
      */
     public static Object parse(byte[] json) {
         Objects.requireNonNull(json, "JSON must not be null");
@@ -84,7 +112,8 @@ public final class Json {
      * @param indent whether to put every member on its own, indented line
      * @return the JSON text
      * @throws IllegalArgumentException if a value is of another type, a map key is not a string, a
-     *     number is not finite or the nesting is deeper than {@link #MAX_DEPTH}
+     *     number is not finite, a string has a lone UTF-16 surrogate or the nesting is deeper than
+     *     {@link #MAX_DEPTH}
      */
     public static String write(Object value, boolean indent) {
         StringBuilder out = new StringBuilder(256);
@@ -101,7 +130,9 @@ public final class Json {
         } else if (value instanceof CharSequence) {
             string(value.toString(), out);
         } else if (value instanceof BigDecimal) {
-            out.append(((BigDecimal) value).toPlainString());
+            BigDecimal number = (BigDecimal) value;
+            // The plain form of a number such as 1E+999999999 would not fit into memory.
+            out.append(Math.abs((long) number.scale()) > MAX_PLAIN_SCALE ? number.toString() : number.toPlainString());
         } else if (value instanceof Number) {
             String text = value.toString();
             if (text.contains("N") || text.contains("y")) {
@@ -179,8 +210,14 @@ public final class Json {
                 default:
                     if (c < 0x20 || c == 0x2028 || c == 0x2029) {
                         out.append(String.format("\\u%04x", (int) c));
-                    } else {
+                    } else if (!Character.isSurrogate(c)) {
                         out.append(c);
+                    } else if (Character.isHighSurrogate(c) && i + 1 < text.length()
+                            && Character.isLowSurrogate(text.charAt(i + 1))) {
+                        out.append(c).append(text.charAt(++i));
+                    } else {
+                        throw new IllegalArgumentException("JSON in UTF-8 cannot hold the lone surrogate "
+                                + String.format("U+%04X", (int) c) + " in a string");
                     }
                     break;
             }
@@ -193,6 +230,7 @@ public final class Json {
 
         private final String text;
         private int position;
+        private int values;
 
         Parser(String text) {
             this.text = text;
@@ -201,6 +239,13 @@ public final class Json {
         Object value(int depth) {
             if (position >= text.length()) {
                 throw error("Unexpected end of the JSON text");
+            }
+            if (++values > MAX_VALUES) {
+                throw error("The JSON has more than " + MAX_VALUES + " values");
+            }
+            // The REST server stops work that takes too long by interrupting it.
+            if (values % INTERRUPT_CHECK_INTERVAL == 0 && Thread.currentThread().isInterrupted()) {
+                throw new InvoiceFormatException("Reading the JSON was interrupted.");
             }
             char c = text.charAt(position);
             switch (c) {
@@ -305,13 +350,44 @@ public final class Json {
                         result = new StringBuilder();
                     }
                     result.append(text, start, position);
-                    position++;
-                    result.append(escape());
+                    escapedCharacter(result);
                     start = position;
+                } else if (Character.isSurrogate(c)) {
+                    if (!Character.isHighSurrogate(c) || position + 1 >= text.length()
+                            || !Character.isLowSurrogate(text.charAt(position + 1))) {
+                        throw loneSurrogate(c);
+                    }
+                    position += 2;
                 } else {
                     position++;
                 }
             }
+        }
+
+        /** Reads an escape sequence at the backslash; an escaped surrogate pair is read as a whole. */
+        private void escapedCharacter(StringBuilder result) {
+            position++;
+            char c = escape();
+            if (Character.isHighSurrogate(c)) {
+                if (!text.startsWith("\\u", position)) {
+                    throw loneSurrogate(c);
+                }
+                position++;
+                char low = escape();
+                if (!Character.isLowSurrogate(low)) {
+                    throw loneSurrogate(c);
+                }
+                result.append(c).append(low);
+            } else if (Character.isLowSurrogate(c)) {
+                throw loneSurrogate(c);
+            } else {
+                result.append(c);
+            }
+        }
+
+        private InvoiceFormatException loneSurrogate(char c) {
+            return error("A string holds the lone surrogate " + String.format("U+%04X", (int) c)
+                    + ", which UTF-8 cannot hold");
         }
 
         private char escape() {
@@ -340,7 +416,7 @@ public final class Json {
                     }
                     int code = 0;
                     for (int i = 0; i < 4; i++) {
-                        int digit = Character.digit(text.charAt(position++), 16);
+                        int digit = hexDigit(text.charAt(position++));
                         if (digit < 0) {
                             throw error("A \\u escape needs four hexadecimal digits");
                         }
@@ -350,6 +426,17 @@ public final class Json {
                 default:
                     throw error("Unknown escape '\\" + c + "'");
             }
+        }
+
+        /** The value of an ASCII hexadecimal digit, or -1; {@link Character#digit} takes other scripts too. */
+        private static int hexDigit(char c) {
+            if (c >= '0' && c <= '9') {
+                return c - '0';
+            }
+            if (c >= 'a' && c <= 'f') {
+                return c - 'a' + 10;
+            }
+            return c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
         }
 
         private BigDecimal number() {
@@ -377,11 +464,20 @@ public final class Json {
                     throw error("A number needs digits in its exponent");
                 }
             }
-            String number = text.substring(start, position);
-            if (number.length() > 100) {
-                throw error("A number has more than 100 characters");
+            if (position - start > MAX_NUMBER_LENGTH) {
+                throw error("A number has more than " + MAX_NUMBER_LENGTH + " characters");
             }
-            return new BigDecimal(number);
+            BigDecimal number;
+            try {
+                number = new BigDecimal(text.substring(start, position));
+            } catch (NumberFormatException e) {
+                // The exponent does not fit into an int.
+                number = null;
+            }
+            if (number == null || Math.abs((long) number.scale()) > MAX_SCALE) {
+                throw error("A number has an exponent beyond " + MAX_SCALE);
+            }
+            return number;
         }
 
         private int digits() {

@@ -86,6 +86,99 @@ class JsonTest {
     }
 
     @Test
+    void refusesNumbersWithAnExponentBeyondTheLimit() {
+        String[] outOfRange = {"1e2147483648", "1e-2147483649", "0.1e-2147483647", "1e99999999999", "1e1001",
+            "1e-1001", "0.01e-999", "[1e2147483648]"};
+        for (String text : outOfRange) {
+            assertThatThrownBy(() -> Json.parse(text)).as(text).isInstanceOf(InvoiceFormatException.class)
+                    .hasMessageStartingWith("Invalid JSON at line 1").hasMessageContaining("exponent beyond 1000");
+        }
+
+        assertThat(Json.parse("1e1000")).isEqualTo(new BigDecimal("1e1000"));
+        assertThat(Json.parse("-1.5e-999")).isEqualTo(new BigDecimal("-1.5e-999"));
+    }
+
+    @Test
+    void takesOnlyAsciiHexadecimalDigitsInAnEscape() {
+        // Fullwidth digits, Arabic-Indic digits and the fullwidth letter A are digits to Character.digit.
+        String[] invalid = {"\"\\u\uff10\uff10\uff14\uff11\"", "\"\\u\u0660\u0660\u0664\u0661\"",
+            "\"\\u004\uff21\""};
+        for (String text : invalid) {
+            assertThatThrownBy(() -> Json.parse(text)).as(text).isInstanceOf(InvoiceFormatException.class)
+                    .hasMessageContaining("four hexadecimal digits");
+        }
+
+        assertThat(Json.parse("\"\\u004a\\u004A\\uABcd\"")).isEqualTo("JJ\uabcd");
+    }
+
+    @Test
+    void refusesLoneSurrogatesWhenReadingAndWriting() {
+        String[] invalid = {"\"\\uD800\"", "\"\\uDC00\"", "\"\\uD800x\"", "\"\\uD800\\u0041\"",
+            "\"\\uD800\\n\"", "\"\\uDE00\\uD83D\"", "\"\ud800\"", "\"\udc00\"", "\"\ud800", "\"a\ud800b\"",
+            "\"\ude00\ud83d\"", "{\"\ud800\":1}"};
+        for (String text : invalid) {
+            assertThatThrownBy(() -> Json.parse(text)).as(text).isInstanceOf(InvoiceFormatException.class)
+                    .hasMessageStartingWith("Invalid JSON at line 1").hasMessageContaining("lone surrogate U+D");
+        }
+        assertThatThrownBy(() -> Json.parse("\"\\uD800\\u00e4\"")).hasMessageContaining("lone surrogate U+D800");
+
+        assertThat(Json.parse("\"\ud83d\ude00\"")).isEqualTo("\ud83d\ude00");
+        assertThat(Json.parse("\"a\\uD83D\\uDE00b\"")).isEqualTo("a\ud83d\ude00b");
+        assertThat(Json.write("x\ud83d\ude00", false)).isEqualTo("\"x\ud83d\ude00\"");
+        for (String lone : new String[] {"\ud800", "a\udc00", "\ud800b", "\ude00\ud83d"}) {
+            assertThatThrownBy(() -> Json.write(lone, false)).as(lone).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("lone surrogate");
+            assertThatThrownBy(() -> Json.write(Collections.singletonMap(lone, 1), false))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void writesNumbersWithAHugeScaleWithTheirExponent() {
+        assertThat(Json.write(new BigDecimal("1E+999999999"), false)).isEqualTo("1E+999999999");
+        assertThat(Json.write(new BigDecimal(BigInteger.ONE, 999_999_999), false)).isEqualTo("1E-999999999");
+        assertThat(Json.write(new BigDecimal("-2.5E+102"), false)).isEqualTo("-2.5E+102");
+        assertThat(Json.write(new BigDecimal("1E+100"), false)).hasSize(101).startsWith("10").endsWith("00");
+        assertThat(Json.write(new BigDecimal("1E-100"), false)).hasSize(102).startsWith("0.00").endsWith("01");
+        // Written in exponent form, a number is read back exactly.
+        assertThat(Json.parse(Json.write(new BigDecimal("1.50E+200"), false))).isEqualTo(new BigDecimal("1.50E+200"));
+    }
+
+    @Test
+    void limitsTheNumberOfValues() {
+        StringBuilder array = new StringBuilder("[");
+        for (int i = 1; i < Json.MAX_VALUES - 1; i++) {
+            array.append("0,");
+        }
+        String fits = array + "0]";
+        String tooMany = array + "0,0]";
+        String tooManyKeys = "{\"a\":" + array + "0],\"b\":1}";
+
+        assertThat((List<?>) Json.parse(fits)).hasSize(Json.MAX_VALUES - 1);
+        assertThatThrownBy(() -> Json.parse(tooMany)).isInstanceOf(InvoiceFormatException.class)
+                .hasMessageEndingWith("The JSON has more than " + Json.MAX_VALUES + " values.");
+        assertThatThrownBy(() -> Json.parse(tooManyKeys)).hasMessageContaining("more than " + Json.MAX_VALUES);
+    }
+
+    @Test
+    void stopsWhenTheThreadIsInterrupted() {
+        StringBuilder array = new StringBuilder("[");
+        for (int i = 0; i < 10_000; i++) {
+            array.append("{\"a\":1},");
+        }
+        String large = array.append("0]").toString();
+        try {
+            Thread.currentThread().interrupt();
+            assertThatThrownBy(() -> Json.parse(large)).isInstanceOf(InvoiceFormatException.class)
+                    .hasMessage("Reading the JSON was interrupted.");
+            assertThat(Thread.currentThread().isInterrupted()).as("the interrupt is kept").isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat((List<?>) Json.parse(large)).hasSize(10_001);
+    }
+
+    @Test
     void writesCompactAndIndented() {
         Map<String, Object> object = new LinkedHashMap<>();
         object.put("text", "a\"b\\c\n\r\t\u0001\u2028\u00e4");

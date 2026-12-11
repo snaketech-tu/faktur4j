@@ -3,6 +3,7 @@ package eu.snaketech.faktur4j.json;
 import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import eu.snaketech.faktur4j.core.types.DecimalValue;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 /**
  * Describes how one class of the invoice model looks in JSON: its properties in order, each with
@@ -21,13 +23,25 @@ import java.util.function.Function;
  * model object from the values read.
  *
  * <p>The writer, the reader and the JSON Schema are all derived from these descriptions, so they
- * cannot disagree.
+ * agree on the form: a property that is not required may be {@code null}, which the schema allows
+ * with a {@code "null"} type. What a value type checks beyond its form, such as the number of
+ * digits of an amount, is left out of the schema, like the business rules.
  *
  * @param <T> the model class
  */
 final class Shape<T> {
 
-    private static final String DECIMAL_PATTERN = "^-?[0-9]+([.][0-9]+)?$";
+    /**
+     * The decimal strings that the value types read: {@code xs:decimal} with optional white space
+     * around it, as in XML.
+     */
+    private static final String DECIMAL_PATTERN = "^[ \\t\\n\\r]*[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)[ \\t\\n\\r]*$";
+    /**
+     * The form of a date. The schema gives it as a pattern too, since many validators take the
+     * format {@code date} as a mere annotation.
+     */
+    private static final String DATE_PATTERN = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$";
+    private static final Pattern DATE = Pattern.compile(DATE_PATTERN);
     /** The largest exponent of a JSON number that is read; no amount or quantity comes near it. */
     private static final int MAX_EXPONENT = 100;
 
@@ -150,7 +164,7 @@ final class Shape<T> {
         for (Property<T> property : properties) {
             Map<String, Object> member = new LinkedHashMap<>();
             member.put("description", describe(property.term, property.title));
-            member.putAll(property.schema);
+            member.putAll(property.required ? property.schema : orNull(property.schema));
             if (property.shape != null && referenced.put(property.shape.name, property.shape) == null) {
                 property.shape.schema(referenced);
             }
@@ -165,6 +179,30 @@ final class Shape<T> {
         }
         schema.put("additionalProperties", Boolean.FALSE);
         return schema;
+    }
+
+    /** Returns a schema that also allows {@code null}, as the reader does for a property that is not required. */
+    static Map<String, Object> orNull(Map<String, Object> schema) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (schema.containsKey("$ref")) {
+            result.put("anyOf", Arrays.asList(schema, Builder.type("null")));
+            return result;
+        }
+        for (Map.Entry<String, Object> entry : schema.entrySet()) {
+            Object value = entry.getValue();
+            if (entry.getKey().equals("type") || entry.getKey().equals("enum")) {
+                List<Object> values = new ArrayList<>();
+                if (value instanceof List) {
+                    values.addAll((List<?>) value);
+                } else {
+                    values.add(value);
+                }
+                values.add(entry.getKey().equals("type") ? "null" : null);
+                value = values;
+            }
+            result.put(entry.getKey(), value);
+        }
+        return result;
     }
 
     private static String describe(String term, String title) {
@@ -184,7 +222,15 @@ final class Shape<T> {
         if (json instanceof String) {
             return "a string";
         }
-        return json instanceof Boolean ? "a boolean" : "a number";
+        if (json instanceof Boolean) {
+            return "a boolean";
+        }
+        if (json instanceof BigDecimal || json instanceof BigInteger || json instanceof Long
+                || json instanceof Integer || json instanceof Short || json instanceof Byte
+                || json instanceof Double || json instanceof Float) {
+            return "a number";
+        }
+        return "a value of " + json.getClass().getName();
     }
 
     /** One property of a shape. */
@@ -279,10 +325,16 @@ final class Shape<T> {
         Builder<T> date(String property, String propertyTerm, String propertyTitle, Function<T, Object> getter) {
             Map<String, Object> schema = type("string");
             schema.put("format", "date");
+            schema.put("pattern", DATE_PATTERN);
             return add(property, propertyTerm, propertyTitle, getter, schema, null, Object::toString,
                     (json, path, ignoreUnknown) -> {
                         try {
-                            return LocalDate.parse(text(json));
+                            String text = text(json);
+                            // LocalDate also takes years such as +10000 and -2026, which YYYY-MM-DD does not.
+                            if (!DATE.matcher(text).matches()) {
+                                throw new DateTimeParseException("not YYYY-MM-DD", text, 0);
+                            }
+                            return LocalDate.parse(text);
                         } catch (DateTimeParseException e) {
                             throw new IllegalArgumentException("'" + json + "' is not a date of the form "
                                     + "YYYY-MM-DD", e);
@@ -299,19 +351,41 @@ final class Shape<T> {
             return add(property, propertyTerm, propertyTitle, getter, schema, null,
                     value -> ((DecimalValue<?>) value).toBigDecimal(),
                     (json, path, ignoreUnknown) -> {
-                        if (json instanceof BigDecimal) {
-                            BigDecimal number = (BigDecimal) json;
-                            // The plain form of a number such as 1e999999999 would not fit into memory.
-                            if (Math.abs((long) number.scale()) > MAX_EXPONENT) {
-                                throw new IllegalArgumentException("the number " + number + " is out of range");
-                            }
-                            return parser.apply(number.toPlainString());
-                        }
                         if (json instanceof String) {
                             return parser.apply((String) json);
                         }
-                        throw new IllegalArgumentException("expected a number, got " + describe(json));
+                        BigDecimal number = decimal(json);
+                        // The plain form of a number such as 1e999999999 would not fit into memory.
+                        if (Math.abs((long) number.scale()) > MAX_EXPONENT) {
+                            throw new IllegalArgumentException("the number " + number + " is out of range");
+                        }
+                        return parser.apply(number.toPlainString());
                     });
+        }
+
+        /**
+         * Returns a number as a decimal. {@link Json#parse} gives a {@link BigDecimal}; a map that the
+         * caller made may hold the other number classes of the JDK.
+         */
+        private static BigDecimal decimal(Object json) {
+            if (json instanceof BigDecimal) {
+                return (BigDecimal) json;
+            }
+            if (json instanceof BigInteger) {
+                return new BigDecimal((BigInteger) json);
+            }
+            if (json instanceof Long || json instanceof Integer || json instanceof Short || json instanceof Byte) {
+                return BigDecimal.valueOf(((Number) json).longValue());
+            }
+            if (json instanceof Double || json instanceof Float) {
+                double value = ((Number) json).doubleValue();
+                if (Double.isNaN(value) || Double.isInfinite(value)) {
+                    throw new IllegalArgumentException("the number " + json + " is out of range");
+                }
+                // The shortest decimal that gives the same binary number, so 0.1 stays 0.1.
+                return new BigDecimal(json.toString());
+            }
+            throw new IllegalArgumentException("expected a number, got " + describe(json));
         }
 
         /** A value that is a string in JSON and has its own type in the model. */
@@ -396,7 +470,7 @@ final class Shape<T> {
             return this;
         }
 
-        private static Map<String, Object> type(String type) {
+        static Map<String, Object> type(String type) {
             Map<String, Object> schema = new LinkedHashMap<>();
             schema.put("type", type);
             return schema;
