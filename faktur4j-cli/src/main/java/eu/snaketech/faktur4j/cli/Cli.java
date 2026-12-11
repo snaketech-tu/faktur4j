@@ -405,11 +405,22 @@ final class Cli {
             }
         }
         token = token.trim();
-        if (token.length() < 16 || token.matches(".*\\s.*")) {
+        if (token.length() < 16 || hasSpace(token)) {
             throw new UsageException("The token needs at least 16 characters and no spaces"
                     + (file != null ? " (in " + file + ")." : " (in " + TOKEN_VARIABLE + ")."));
         }
         return token;
+    }
+
+    /** Whether a text has white space or control characters anywhere, also on more than one line. */
+    static boolean hasSpace(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int number(Arguments arguments, String name, int fallback, int min, int max) {

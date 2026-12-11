@@ -423,6 +423,15 @@ class CliTest {
         assertThat(run("serve", "--token-file", file("token.txt", "short".getBytes(StandardCharsets.UTF_8))))
                 .isEqualTo(Cli.USAGE);
         assertThat(errors()).contains("The token needs at least 16 characters and no spaces (in ");
+        // Spaces on any line, and more than one line, are found.
+        assertThat(run("serve", "--token-file", file("lines.txt",
+                "0123456789abcdef\nsecond line\nthird".getBytes(StandardCharsets.UTF_8)))).isEqualTo(Cli.USAGE);
+        assertThat(run("serve", "--token-file", file("lines2.txt",
+                "0123456789abcdef\r\n0123\r\n4567".getBytes(StandardCharsets.UTF_8)))).isEqualTo(Cli.USAGE);
+        assertThat(Cli.hasSpace("0123456789abcdef")).isFalse();
+        assertThat(Cli.hasSpace("0123456789\u00a0abcdef")).isTrue();
+        assertThat(Cli.hasSpace("0123456789\u0000abcdef")).isTrue();
+
         assertThat(run("serve", "--token-file", target("missing-token.txt"))).isEqualTo(Cli.FAILED);
         assertThat(run("serve", "--queue", "-1")).isEqualTo(Cli.USAGE);
         assertThat(run("serve", "--request-timeout", "0")).isEqualTo(Cli.USAGE);

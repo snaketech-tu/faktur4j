@@ -265,6 +265,23 @@ class ServerLimitsTest {
     }
 
     @Test
+    void aRequestCannotAddLinesToTheLog() throws Exception {
+        start(ServerLimits.defaults());
+        server.addEndpoint("/test/a\r\nforged", body -> {
+            throw new IllegalStateException("broken\nUnexpected failure in GET /forged");
+        });
+
+        assertThat(post("/test/a%0D%0Aforged", SMALL).status).isEqualTo(500);
+
+        String written = new String(log.toByteArray(), StandardCharsets.UTF_8);
+        assertThat(written).contains("Unexpected failure in POST /test/a\\u000d\\u000aforged: "
+                + "java.lang.IllegalStateException: broken\\u000aUnexpected failure in GET /forged");
+        assertThat(written.trim().split("\n")).hasSize(1);
+        assertThat(Server.printable("plain")).isEqualTo("plain");
+        assertThat(Server.printable("a\u2028b\u0085c\u007f")).isEqualTo("a\\u2028b\\u0085c\\u007f");
+    }
+
+    @Test
     void onlyErrorsThatMayBreakTheJvmAreFatal() {
         assertThat(Server.isFatal(new OutOfMemoryError())).isTrue();
         assertThat(Server.isFatal(new InternalError())).isTrue();

@@ -292,8 +292,8 @@ final class Server {
      */
     private void failed(Throwable error) {
         if (failure.compareAndSet(null, error)) {
-            log.println("The server stops after " + error + ": the JVM may not work reliably any more. Start the "
-                    + "server again.");
+            log.println(printable("The server stops after " + error + ": the JVM may not work reliably any more. "
+                    + "Start the server again."));
             Thread stopper = new Thread(this::stop, "faktur4j-stop");
             stopper.setDaemon(true);
             stopper.start();
@@ -336,8 +336,8 @@ final class Server {
             } catch (InvoiceFormatException e) {
                 error(exchange, 400, "unreadable", e.getMessage(), null);
             } catch (RuntimeException e) {
-                log.println("Unexpected failure in " + exchange.getRequestMethod() + " "
-                        + exchange.getRequestURI().getPath() + ": " + e);
+                log.println(printable("Unexpected failure in " + exchange.getRequestMethod() + " "
+                        + exchange.getRequestURI().getPath() + ": " + e));
                 error(exchange, 500, "internal-error", "The request failed unexpectedly.", null);
             }
         } finally {
@@ -895,6 +895,28 @@ final class Server {
     /** The white space that {@code \s} of a regular expression matches. */
     private static boolean isSpace(char c) {
         return c == ' ' || c == '\t' || c == '\n' || c == 0x0B || c == '\f' || c == '\r';
+    }
+
+    /**
+     * A text for the log with its control characters and line separators written as Unicode escapes:
+     * the decoded path of a request may contain line breaks, and must not add lines of its own to the
+     * log.
+     */
+    static String printable(String text) {
+        StringBuilder result = null;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            boolean control = Character.isISOControl(c) || c == '\u2028' || c == '\u2029';
+            if (control && result == null) {
+                result = new StringBuilder(text.length() + 16).append(text, 0, i);
+            }
+            if (control) {
+                result.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+            } else if (result != null) {
+                result.append(c);
+            }
+        }
+        return result == null ? text : result.toString();
     }
 
     private static byte[] json(Map<String, Object> value) {
