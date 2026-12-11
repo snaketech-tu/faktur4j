@@ -51,6 +51,9 @@ class ErrorCodesDocTest {
     /** The rules the browser checker cannot check: pdf.js does not show the facts they need. */
     private static final Set<String> SKIPPED_IN_BROWSER = new TreeSet<>(Arrays.asList("HYB-09", "HYB-10", "HYB-11"));
 
+    /** The rule that says, in the browser checker, that the rules above were not checked. */
+    private static final String REPORTED_IN_BROWSER = HybridPdfCheck.PROPERTIES_NOT_CHECKED;
+
     private static final Pattern REGION = Pattern.compile(
             "(<!-- BEGIN GENERATED: (\\w+) -->\n)(.*?)(<!-- END GENERATED: \\2 -->)", Pattern.DOTALL);
     private static final Pattern TABLE = Pattern.compile("<table>(.*?)</table>", Pattern.DOTALL);
@@ -133,28 +136,32 @@ class ErrorCodesDocTest {
     }
 
     /**
-     * The browser checker passes no relationship and no MIME type, since pdf.js does not show them.
-     * The rules it skips are exactly those that need these facts.
+     * The browser checker cannot see the relationship and the MIME type, since pdf.js does not show
+     * them. The rules it skips are exactly those that need these facts, and it reports one rule
+     * instead that says so.
      */
     @Test
     void theBrowserSkipsExactlyTheRulesOnRelationshipAndMimeType() {
         byte[] xml = CiiWriter.create().toBytes(SampleInvoices.valid().values().iterator().next());
         HybridPdfCheck check = HybridPdfCheck.create(root -> CiiReader.create().read(root));
         Set<String> withFacts = new TreeSet<>();
-        for (String relationship : new String[] {"Supplement", "Data"}) {
-            withFacts.addAll(embeddingRules(check, xml, relationship, "application/pdf"));
+        for (String relationship : new String[] {"Supplement", "Data", null}) {
+            withFacts.addAll(embeddingRules(check, HybridPdfFacts.EmbeddedFile.of("factur-x.xml", xml, relationship,
+                    relationship == null ? null : "application/pdf")));
         }
-        Set<String> withoutFacts = embeddingRules(check, xml, null, null);
+        Set<String> withoutFacts = embeddingRules(check, HybridPdfFacts.EmbeddedFile.withUnknownProperties(
+                "factur-x.xml", xml));
 
         Set<String> skipped = new TreeSet<>(withFacts);
         skipped.removeAll(withoutFacts);
         assertThat(skipped).containsExactlyElementsOf(SKIPPED_IN_BROWSER);
+        Set<String> added = new TreeSet<>(withoutFacts);
+        added.removeAll(withFacts);
+        assertThat(added).containsExactly(REPORTED_IN_BROWSER);
     }
 
-    private static Set<String> embeddingRules(HybridPdfCheck check, byte[] xml, String relationship, String mime) {
-        HybridPdfFacts facts = HybridPdfFacts.builder()
-                .file(HybridPdfFacts.EmbeddedFile.of("factur-x.xml", xml, relationship, mime))
-                .build();
+    private static Set<String> embeddingRules(HybridPdfCheck check, HybridPdfFacts.EmbeddedFile file) {
+        HybridPdfFacts facts = HybridPdfFacts.builder().file(file).build();
         Set<String> rules = new TreeSet<>();
         for (Issue issue : check.check(facts).embedding().issues()) {
             rules.add(issue.ruleId());
@@ -170,7 +177,8 @@ class ErrorCodesDocTest {
             table.append("| ").append(row.getKey()).append(" | ").append(row.getValue()[0]).append(" | ")
                     .append(row.getValue()[1]).append(" |");
             if (browserColumn) {
-                table.append(SKIPPED_IN_BROWSER.contains(row.getKey()) ? " skipped |" : " checked |");
+                table.append(SKIPPED_IN_BROWSER.contains(row.getKey()) ? " not checked, " + REPORTED_IN_BROWSER
+                        + " says so |" : REPORTED_IN_BROWSER.equals(row.getKey()) ? " reported |" : " checked |");
             }
             table.append('\n');
         }

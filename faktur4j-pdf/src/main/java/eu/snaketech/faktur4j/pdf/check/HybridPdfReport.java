@@ -64,7 +64,7 @@ public final class HybridPdfReport {
     }
 
     /**
-     * Returns the issues with the way the invoice is embedded: the rules HYB-01 to HYB-12.
+     * Returns the issues with the way the invoice is embedded: the rules HYB-01 to HYB-13.
      *
      * @return the issues of the embedding
      */

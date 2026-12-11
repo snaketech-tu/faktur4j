@@ -8,12 +8,17 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 - The browser checker page has a description, a canonical address, link previews with their own image (Open Graph, Twitter), structured data (schema.org `WebApplication`) and, on faktur4j.snaketech.eu, `robots.txt` and `sitemap.xml`. Its header links to the GitHub repository, its footer to snake.tech, the source code and the issue tracker. The tab title follows the chosen language.
 - `PdfAValidator.requirePart(int)` demands a part of PDF/A. Any valid PDF/A passed `PdfAValidator` before, PDF/A-1b and PDF/A-2b as well; with `requirePart(3)`, which ZUGFeRD and Factur-X need, such a file is not compliant and the first failure says which part it claims.
+- `HybridPdfFacts.EmbeddedFile.withUnknownProperties` describes an embedded file whose relationship and MIME type cannot be seen, such as with pdf.js. `HybridPdfCheck` then reports the new warning HYB-13 (`HybridPdfCheck.PROPERTIES_NOT_CHECKED`) instead of passing HYB-09 to HYB-11.
 - `PdfAValidator.maxFailures(int)`: the check stops after this many failed checks, 10,000 unless set (`PdfAValidator.DEFAULT_MAX_FAILURES`), and `PdfAReport.stoppedEarly()` tells whether it did.
 
 ### Changed
 
 - `PdfAValidator` has veraPDF record one failed check per rule instead of up to 100, so a badly broken PDF no longer fills the memory with failures that are reported as one line each anyway.
 - `PdfAValidator` registers veraPDF's foundry as veraPDF's process-wide default on its first check, not when the class is loaded, and leaves a default foundry that the application registered before in place.
+
+### Fixed
+
+- `HybridPdfCheck` passed an embedded invoice that has no relationship (`AFRelationship`) or no MIME type. PDF/A-3 needs both: a missing relationship is now the error HYB-09, a missing MIME type the warning HYB-11.
 
 ## [1.2.1] - 2026-12-07
 
