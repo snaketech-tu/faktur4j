@@ -1,5 +1,6 @@
 package eu.snaketech.faktur4j.core.rules;
 
+import eu.snaketech.faktur4j.core.model.Identifier;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +32,14 @@ final class Findings {
     /** True if the text is null or holds only whitespace. */
     static boolean blank(String text) {
         return text == null || text.trim().isEmpty();
+    }
+
+    /**
+     * True if the identifier is given with a value: an empty value is not written at all, and one of
+     * white space only counts as missing, as a blank text does.
+     */
+    static boolean given(Identifier identifier) {
+        return identifier != null && !blank(identifier.value());
     }
 
     /** The path of an entry of a repeated group, for example {@code BG-25[2]} for index 1. */

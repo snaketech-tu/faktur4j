@@ -31,8 +31,10 @@ import eu.snaketech.faktur4j.core.model.PostalAddress;
 import eu.snaketech.faktur4j.core.model.PrecedingInvoiceReference;
 import eu.snaketech.faktur4j.core.model.PriceDetails;
 import eu.snaketech.faktur4j.core.model.ProcessControl;
+import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.model.SellerTaxRepresentative;
+import eu.snaketech.faktur4j.core.model.Syntax;
 import eu.snaketech.faktur4j.core.model.VatBreakdown;
 import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.model.VatPointDateCode;
@@ -117,6 +119,11 @@ class BusinessRulesTest {
                 .build()).build());
         assertRules(validBuilder().seller(anonymous.toBuilder()
                 .legalRegistrationIdentifier(Identifier.of("HRB 1")).build()).build());
+        // An empty identifier is not written, and one of white space only counts as missing.
+        for (String blank : new String[] {"", " "}) {
+            assertRules(validBuilder().seller(anonymous.toBuilder().addIdentifier(Identifier.of(blank, "0088"))
+                    .legalRegistrationIdentifier(Identifier.of(blank)).build()).build(), "BR-CO-26");
+        }
     }
 
     @Test
@@ -399,6 +406,26 @@ class BusinessRulesTest {
     }
 
     @Test
+    void ublAlwaysNeedsTheVatTotal() {
+        Invoice valid = TestInvoices.valid();
+        DocumentTotals totals = valid.totals();
+        // The CII artefacts accept this: no BT-110, and BT-112 = BT-109, although the breakdown has VAT.
+        Invoice withoutVatTotal = valid.toBuilder().totals(totals.toBuilder().totalVat(null)
+                .totalWithVat(totals.totalWithoutVat()).amountDueForPayment(totals.totalWithoutVat()).build()).build();
+
+        assertThat(RULES.check(withoutVatTotal).issues()).isEmpty();
+        assertThat(RULES.check(withoutVatTotal, Syntax.CII).issues()).isEmpty();
+        ValidationResult ubl = RULES.check(withoutVatTotal, Syntax.UBL);
+        assertThat(ubl.issues()).extracting(Issue::ruleId).containsExactly("BR-CO-15");
+        assertThat(ubl.issues().get(0).message()).contains("UBL always needs it");
+        assertThat(RULES.check(valid, Syntax.UBL).issues()).isEmpty();
+        assertThat(BusinessRules.xrechnung().check(withoutVatTotal, Syntax.UBL).issuesOf("BR-CO-15")).hasSize(1);
+        // The Factur-X profiles exist in CII only.
+        assertThat(BusinessRules.forProfile(Profile.BASIC).check(withoutVatTotal, Syntax.UBL).issuesOf("BR-CO-15"))
+                .isEmpty();
+    }
+
+    @Test
     void taxAmountOfABreakdownAllowsARoundingDifferenceBelowOne() {
         Invoice valid = TestInvoices.valid();
         VatBreakdown breakdown = valid.vatBreakdowns().get(0);
@@ -407,6 +434,20 @@ class BusinessRulesTest {
         assertThat(ruleIds(withBreakdownTax(valid, breakdown, "20.00"))).contains("BR-CO-17", "BR-S-09");
         assertThat(ruleIds(withBreakdownTax(valid, breakdown, "18.01"))).doesNotContain("BR-CO-17");
         assertThat(ruleIds(withBreakdownTax(valid, breakdown, "18.00"))).contains("BR-CO-17");
+    }
+
+    @Test
+    void ciiAcceptsATaxAmountThatIsOffByExactlyOne() {
+        Invoice valid = TestInvoices.valid();
+        VatBreakdown breakdown = valid.vatBreakdowns().get(0);
+        Invoice offByOne = withBreakdownTax(valid, breakdown, "20.00");
+        Invoice offByMore = withBreakdownTax(valid, breakdown, "20.01");
+
+        assertThat(RULES.check(offByOne, Syntax.UBL).issuesOf("BR-CO-17")).hasSize(1);
+        assertThat(RULES.check(offByOne).issuesOf("BR-CO-17")).hasSize(1);
+        assertThat(RULES.check(offByOne, Syntax.CII).issuesOf("BR-CO-17")).isEmpty();
+        assertThat(RULES.check(offByMore, Syntax.CII).issuesOf("BR-CO-17")).hasSize(1);
+        assertThat(BusinessRules.forProfile(Profile.BASIC).check(offByOne).issuesOf("BR-CO-17")).isEmpty();
     }
 
     @Test

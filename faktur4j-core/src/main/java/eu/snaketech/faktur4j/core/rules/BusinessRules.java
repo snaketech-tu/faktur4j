@@ -35,8 +35,9 @@ import java.util.Objects;
  * and are left out, as in the official artefacts. Where the official artefacts allow a rounding
  * difference below 1 between a stated and a calculated amount (BR-CO-17 and the taxable and tax
  * amounts of the categories S, L and M), so does this class, so that it agrees with them; for
- * BR-CO-17 the CII binding also accepts a difference of exactly 1, the UBL binding and this class do
- * not. The split payment rules (BR-B, category B, used only in Italy) are not part of this set.
+ * BR-CO-17 the CII binding also accepts a difference of exactly 1, the UBL binding does not, and this
+ * class does so for CII only (see {@link #check(Invoice, Syntax)}). The split payment rules (BR-B,
+ * category B, used only in Italy) are not part of this set.
  *
  * <p>The profiles of Factur-X and ZUGFeRD check a part of these rules, see
  * {@link #forProfile(Profile)}: MINIMUM and BASIC WL have no invoice lines and leave out the rules
@@ -135,7 +136,8 @@ public final class BusinessRules {
      * </ul>
      *
      * <p>The Factur-X profiles follow the CII artefacts of CEN in the VAT category rules BR-x-01
-     * and BR-x-08, while {@link #en16931()} and {@link #xrechnung()} follow the UBL artefacts. For
+     * and BR-x-08 and in BR-CO-17, while {@link #en16931()} and {@link #xrechnung()} follow the UBL
+     * artefacts there unless {@link #check(Invoice, Syntax)} is told the invoice is CII. For
      * EXTENDED the rules on the modelled additional terms are checked too: the sub-line rules
      * BR-FXEXT-06 and 11, and the group sums BR-FXEXT-08 and 12. The code list rules (BR-CL) are
      * checked for every profile.
@@ -226,11 +228,27 @@ public final class BusinessRules {
     }
 
     /**
-     * Checks an invoice written in or read from a syntax. Only the XRechnung extension has rules
-     * that differ by syntax: in UBL its sub invoice lines (see {@link SubInvoiceLines}) are checked by
-     * BR-DEX-02 and 03 while the rules of EN16931 only see the top-level lines, and in CII a parent
-     * line identifier (BT-X-304) only gets the warning BR-DEX-15, as CII has no sub invoice lines.
-     * Without a syntax the invoice is checked as UBL there, the only syntax that can hold them.
+     * Checks an invoice written in or read from a syntax, as the official artefacts of that syntax
+     * do where the CEN artefacts for CII and UBL differ. This matters for {@link #en16931()} and
+     * {@link #xrechnung()}, whose invoices exist in both syntaxes; the Factur-X profiles exist in CII
+     * only and are always checked as CII.
+     *
+     * <ul>
+     *   <li>{@link Syntax#CII}: the VAT category rules BR-x-01 also refuse a VAT breakdown of a
+     *       category that no line, allowance or charge uses, rule 08 compares the rounded sums with
+     *       the tolerances of the CII artefacts, and BR-CO-17 accepts a difference of exactly 1.
+     *   <li>{@link Syntax#UBL}: BR-CO-15 needs the invoice total VAT amount (BT-110), as UBL always
+     *       does; CII accepts an invoice without it if the total with VAT (BT-112) equals the total
+     *       without VAT (BT-109).
+     *   <li>{@code null}: as {@link #check(Invoice)}: the VAT category rules and BR-CO-17 as in UBL,
+     *       BR-CO-15 as in CII.
+     * </ul>
+     *
+     * <p>The XRechnung extension has rules that exist in one syntax only: in UBL its sub invoice lines
+     * (see {@link SubInvoiceLines}) are checked by BR-DEX-02 and 03 while the rules of EN16931 only
+     * see the top-level lines, and in CII a parent line identifier (BT-X-304) only gets the warning
+     * BR-DEX-15, as CII has no sub invoice lines. Without a syntax the invoice is checked as UBL
+     * there, the only syntax that can hold them.
      *
      * @param invoice the invoice
      * @param syntax the syntax, or {@code null} if it is not known
@@ -246,9 +264,9 @@ public final class BusinessRules {
         boolean subInvoiceLines = xrechnung && syntax != Syntax.CII && SubInvoiceLines.used(invoice)
                 && invoice.logisticsServiceCharges().isEmpty();
         if (subInvoiceLines) {
-            issues = withSubInvoiceLines(invoice);
+            issues = withSubInvoiceLines(invoice, syntax);
         } else {
-            issues = checkLines(invoice);
+            issues = checkLines(invoice, syntax);
         }
         if (xrechnung) {
             Findings findings = new Findings();
@@ -274,23 +292,27 @@ public final class BusinessRules {
         return ValidationResult.of(issues);
     }
 
-    /** Checks the rules of the profile, but for the rules of the XRechnung variants. */
-    private List<Issue> checkLines(Invoice invoice) {
+    /**
+     * Checks the rules of the profile, but for the rules of the XRechnung variants.
+     *
+     * @param syntax the syntax of the invoice, or {@code null} if it is not known
+     */
+    private List<Issue> checkLines(Invoice invoice, Syntax syntax) {
         Findings findings = new Findings();
         boolean extended = profile == Profile.EXTENDED;
         InvoiceRules.check(invoice, findings, extended);
         // The Factur-X profiles exist only in CII; EN16931 and XRechnung also in UBL.
-        boolean cii = profile != Profile.EN16931 && profile != Profile.XRECHNUNG;
-        VatCategoryRules.check(invoice, findings, calculation, extended, cii);
+        Syntax effective = profile != Profile.EN16931 && profile != Profile.XRECHNUNG ? Syntax.CII : syntax;
+        VatCategoryRules.check(invoice, findings, calculation, extended, effective == Syntax.CII);
         if (calculation) {
-            CalculationRules.check(invoice, findings, extended);
+            CalculationRules.check(invoice, findings, extended, effective);
         }
         if (extended) {
             InvoiceRules.paymentDue(invoice, findings);
         }
         // The Factur-X Schematron of BASIC WL and BASIC leaves the split payment (B) out of its VAT
         // categories; EN16931 (for CII and UBL alike) and EXTENDED have it.
-        CodeListRules.check(invoice, findings, profile != Profile.BASIC && profile != Profile.BASIC_WL);
+        CodeListRules.check(invoice, findings, profile != Profile.BASIC && profile != Profile.BASIC_WL, extended);
         if (profile == Profile.XRECHNUNG) {
             XRechnungRules.check(invoice, findings);
         }
@@ -303,7 +325,7 @@ public final class BusinessRules {
      * the sub invoice lines only those whose context matches anywhere in the document apply to them:
      * the code lists, the item attributes (BR-54) and the price rules of Peppol (R046, R130).
      */
-    private List<Issue> withSubInvoiceLines(Invoice invoice) {
+    private List<Issue> withSubInvoiceLines(Invoice invoice, Syntax syntax) {
         List<InvoiceLine> lines = invoice.lines();
         List<Integer> topLevel = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
@@ -312,7 +334,8 @@ public final class BusinessRules {
             }
         }
         List<Issue> issues = new ArrayList<>();
-        for (Issue issue : checkLines(invoice.toBuilder().lines(SubInvoiceLines.topLevel(invoice)).build())) {
+        Invoice topLevelOnly = invoice.toBuilder().lines(SubInvoiceLines.topLevel(invoice)).build();
+        for (Issue issue : checkLines(topLevelOnly, syntax)) {
             int line = lineIndex(issue.path());
             if (line < 0) {
                 issues.add(issue);
@@ -322,7 +345,7 @@ public final class BusinessRules {
                 issues.add(Issue.of(issue.ruleId(), issue.severity(), path, issue.message()));
             }
         }
-        for (Issue issue : checkLines(invoice)) {
+        for (Issue issue : checkLines(invoice, syntax)) {
             int line = lineIndex(issue.path());
             if (line >= 0 && lines.get(line).parentIdentifier() != null && appliesToSubInvoiceLines(issue.ruleId())) {
                 issues.add(issue);

@@ -16,6 +16,7 @@ import eu.snaketech.faktur4j.core.model.ItemClassification;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
 import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
 import eu.snaketech.faktur4j.core.model.LineVatInformation;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.MimeCode;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentInstructions;
@@ -28,6 +29,7 @@ import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.samples.SampleInvoices;
 import eu.snaketech.faktur4j.core.types.Amount;
 import eu.snaketech.faktur4j.core.types.CurrencyCode;
+import eu.snaketech.faktur4j.core.types.Percentage;
 import eu.snaketech.faktur4j.core.types.Quantity;
 import eu.snaketech.faktur4j.core.types.UnitPrice;
 import java.util.ArrayList;
@@ -38,8 +40,12 @@ import org.junit.jupiter.api.Test;
 class CodeListRulesTest {
 
     private static List<String> codeListIssues(Invoice invoice) {
+        return codeListIssues(invoice, false);
+    }
+
+    private static List<String> codeListIssues(Invoice invoice, boolean extended) {
         Findings findings = new Findings();
-        CodeListRules.check(invoice, findings, true);
+        CodeListRules.check(invoice, findings, true, extended);
         List<String> result = new ArrayList<>();
         for (Issue issue : findings.result().issues()) {
             result.add(issue.ruleId() + " " + issue.path());
@@ -53,7 +59,36 @@ class CodeListRulesTest {
             assertThat(codeListIssues(sample.getValue())).as(sample.getKey()).isEmpty();
         }
         assertThat(codeListIssues(SampleInvoices.everything())).isEmpty();
+        assertThat(codeListIssues(SampleInvoices.everything(), true)).isEmpty();
+        assertThat(codeListIssues(SampleInvoices.extendedSubLines(), true)).isEmpty();
         assertThat(codeListIssues(Invoice.builder().build())).isEmpty();
+    }
+
+    @Test
+    void extendedChecksTheCodesOfItsOwnTerms() {
+        Invoice invoice = Invoice.builder()
+                .addLine(InvoiceLine.builder().vat(LineVatInformation.of(VatCategory.EXEMPT, Percentage.of("0"))
+                        .withExemption("Exempt", "VATEX-QQ")).build())
+                .addLine(InvoiceLine.builder().vat(LineVatInformation.of(VatCategory.EXEMPT, Percentage.of("0")))
+                        .build())
+                .addLine(InvoiceLine.builder().build())
+                .addAllowance(DocumentAllowanceCharge.builder().vatExemptionReasonCode("VATEX-QQ").build())
+                .addCharge(DocumentAllowanceCharge.builder().vatExemptionReasonCode("VATEX-EU-79-C").build())
+                .addCharge(DocumentAllowanceCharge.builder().vatExemptionReasonCode("VATEX-QQ").build())
+                .addLogisticsServiceCharge(LogisticsServiceCharge.of("Fracht", Amount.of("5.00"),
+                        VatCategory.of("XX"), null).withVatExemption("Exempt", "VATEX-QQ"))
+                .addLogisticsServiceCharge(LogisticsServiceCharge.of("Verpackung", Amount.of("1.00"),
+                        VatCategory.EXEMPT, Percentage.of("0")).withVatExemption("Exempt", "VATEX-EU-79-C"))
+                .build();
+
+        assertThat(codeListIssues(invoice, true)).containsExactly(
+                "BR-CL-22 BG-25[1]/BG-30/BT-X-97",
+                "BR-CL-22 BG-20[1]/BT-174",
+                "BR-CL-22 BG-21[2]/BT-176",
+                "BR-CL-17 BG-X-42[1]/BT-X-273",
+                "BR-CL-22 BG-X-42[1]/BT-X-592");
+        // The other profiles have none of these terms; the writers leave them out.
+        assertThat(codeListIssues(invoice, false)).isEmpty();
     }
 
     @Test
