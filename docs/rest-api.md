@@ -21,8 +21,9 @@ The image tags follow the versions: `1.0.0` is one release, `1.0` and `1` move w
 | `--processing-timeout <seconds>` | The longest work on one request. Default: 180. |
 | `--max-connections <n>` | The most open connections; more are closed at once. Default: 256. Needs Java 21 (the Docker image has it); older Java versions may ignore it. |
 | `--token-file <file>` | Ask every caller for the token in this file. |
+| `--allow-convert` | Let callers have a PDF converted to PDF/A with Ghostscript (`convert` of `POST /v1/invoice/pdf`). Off by default; see [Ghostscript](#ghostscript). |
 
-The environment variable `FAKTUR4J_TOKEN` sets the token as well; `--token-file` wins. A token has at least 16 characters and no spaces.
+The environment variable `FAKTUR4J_TOKEN` sets the token as well; `--token-file` wins. A token has at least 16 characters and no spaces. `FAKTUR4J_ALLOW_CONVERT=true` does what `--allow-convert` does.
 
 ## Protection
 
@@ -49,6 +50,14 @@ docker run --rm -p 8080:8080 -e FAKTUR4J_TOKEN="$(cat token.txt)" ghcr.io/snaket
 The receive and send timeouts and the connection limit are settings of the HTTP server built into Java (`sun.net.httpserver.maxReqTime`, `sun.net.httpserver.maxRspTime` and `jdk.httpserver.maxConnections`); a value given as a system property wins over the option.
 
 The server has no TLS. Inside a private network or a cluster it can be reached directly; over the internet, put a TLS terminating proxy or load balancer in front of it.
+
+### Ghostscript
+
+`"convert": true` of `POST /v1/invoice/pdf` runs Ghostscript on the PDF that the caller sends. Ghostscript is a large program written in C that interprets PostScript and PDF, and crafted files have escaped its sandbox (`-dSAFER`) more than once. The server therefore converts only when it is started with `--allow-convert` or `FAKTUR4J_ALLOW_CONVERT=true`; otherwise such a request is answered with 403 `convert-not-allowed`. Allow it only if the callers are trusted, or if a PDF/A export is not available to them and you keep Ghostscript up to date.
+
+Ghostscript then runs in a temporary directory of its own with only the environment variables `PATH`, `SystemRoot`, `GS_LIB` and `GS_FONTPATH` (not the token of the server). It is stopped after 120 seconds or when it has written more than four times the size of the PDF (at least 32 MB), and its messages are passed on without the path of its directory.
+
+The Docker image contains Ghostscript, so that the command line tool in it can convert (`--convert-pdf`), but its server converts only with `-e FAKTUR4J_ALLOW_CONVERT=true`.
 
 ## Endpoints
 
@@ -103,7 +112,7 @@ The body is a JSON object:
 | `xml` | Finished CII XML, in Base64. It is embedded as it is; the business rules are not checked, only that it is a Cross Industry Invoice. |
 | `profile` | The profile, as for the command line tool. Default: found from the invoice. A profile that contradicts the invoice is refused. |
 | `calculate`, `validate`, `rules` | As for `/v1/invoice/xml`; they apply to `invoice`. |
-| `convert` | `true` to convert a PDF that is not PDF/A with Ghostscript first. Default: `false`. |
+| `convert` | `true` to convert a PDF that is not PDF/A with Ghostscript first. Default: `false`. Only on a server started with `--allow-convert`; otherwise the answer is 403 `convert-not-allowed`. |
 | `verify` | `true` to check the result with veraPDF. Default: `false`; a converted PDF is always checked. |
 
 ```shell
@@ -155,6 +164,7 @@ Every error is a JSON object with a code and a message:
 | 404 | `not-found` | No such endpoint. |
 | 405 | `method-not-allowed` | The wrong HTTP method. |
 | 401 | `unauthorized` | The server has a token, and the request does not carry it. |
+| 403 | `convert-not-allowed` | `convert` is `true`, but the server was not started with `--allow-convert`. |
 | 413 | `too-large` | The body is larger than the limit. |
 | 422 | `invalid-invoice` | The invoice breaks business rules; `validation` has the result. |
 | 422 | `not-pdfa` | The PDF is not PDF/A and `convert` is not set. |

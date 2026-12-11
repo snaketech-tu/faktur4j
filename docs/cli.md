@@ -148,7 +148,7 @@ Writes the JSON Schema of the invoice format.
 
 ### serve
 
-Starts the REST server. Its options set the address, the limits, the timeouts and a token; see [rest-api.md](rest-api.md).
+Starts the REST server. Its options set the address, the limits, the timeouts, a token and whether callers may have PDFs converted with Ghostscript (`--allow-convert`, off by default); see [rest-api.md](rest-api.md).
 
 ```shell
 faktur4j serve --port 8080
@@ -170,7 +170,7 @@ Messages go to standard error, results to standard output.
 
 A hybrid invoice has to be PDF/A-3. With `--render` the tool draws one itself. With `--pdf` it makes one from a file that is PDF/A already (part 1, 2 or 3): most invoicing and office programs can export PDF/A, and that export gives the best result.
 
-For a PDF that is not PDF/A, `--convert-pdf` runs Ghostscript, which has to be installed (it is part of the Docker image). The environment variable `FAKTUR4J_GS` names the program if it is not `gs`. Ghostscript rewrites the file, embeds the fonts and adds a colour profile. This works for ordinary documents but not for every file, so the result is always checked with veraPDF and the tool fails rather than write a hybrid invoice that is not valid.
+For a PDF that is not PDF/A, `--convert-pdf` runs Ghostscript, which has to be installed (it is part of the Docker image). The environment variable `FAKTUR4J_GS` names the program if it is not `gs`. Ghostscript runs in a temporary directory with only the environment variables it needs, for at most 120 seconds, and may write at most four times the size of the PDF (at least 32 MB). It rewrites the file, embeds the fonts and adds a colour profile. This works for ordinary documents but not for every file, so the result is always checked with veraPDF and the tool fails rather than write a hybrid invoice that is not valid.
 
 ## Licences of the parts
 

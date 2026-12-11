@@ -309,6 +309,11 @@ class ServerTest {
         Response notPdfA = call("POST", "/v1/invoice/pdf", envelope(plain));
         assertThat(notPdfA.status).isEqualTo(422);
         assertThat(notPdfA.errorCode()).isEqualTo("not-pdfa");
+        plain.put("convert", true);
+        Response notAllowed = call("POST", "/v1/invoice/pdf", envelope(plain));
+        assertThat(notAllowed.status).isEqualTo(403);
+        assertThat(notAllowed.errorCode()).isEqualTo("convert-not-allowed");
+        assertThat(notAllowed.errorMessage()).contains("--allow-convert");
 
         Map<String, Object> both = pdfRequest(SamplePdfs.pdfA(2));
         assertThat(call("POST", "/v1/invoice/pdf", envelope(both)).errorMessage()).startsWith("Give either");

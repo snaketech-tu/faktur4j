@@ -436,6 +436,31 @@ class CliTest {
     }
 
     @Test
+    void theServerConvertsPdfsOnlyWhenAllowed() throws IOException {
+        Cli cli = new Cli(new ByteArrayInputStream(stdin), new PrintStream(out, true, "UTF-8"),
+                new PrintStream(err, true, "UTF-8"), Collections.<String, String>emptyMap());
+        assertThat(cli.limits(Collections.<String>emptyList()).convert).isFalse();
+        assertThat(cli.limits(Collections.singletonList("--allow-convert")).convert).isTrue();
+
+        for (String value : new String[] {"true", " TRUE "}) {
+            assertThat(withEnvironment(Cli.ALLOW_CONVERT_VARIABLE, value).limits(Collections.<String>emptyList())
+                    .convert).isTrue();
+        }
+        for (String value : new String[] {"false", ""}) {
+            assertThat(withEnvironment(Cli.ALLOW_CONVERT_VARIABLE, value).limits(Collections.<String>emptyList())
+                    .convert).isFalse();
+        }
+        err.reset();
+        assertThat(withEnvironment(Cli.ALLOW_CONVERT_VARIABLE, "yes").run("serve")).isEqualTo(Cli.USAGE);
+        assertThat(errors()).contains("FAKTUR4J_ALLOW_CONVERT has to be true or false.");
+    }
+
+    private Cli withEnvironment(String name, String value) throws IOException {
+        return new Cli(new ByteArrayInputStream(stdin), new PrintStream(out, true, "UTF-8"),
+                new PrintStream(err, true, "UTF-8"), Collections.singletonMap(name, value));
+    }
+
+    @Test
     void missingAndUnwritableFilesAreReported() throws IOException {
         assertThat(run("validate", target("missing.json"))).isEqualTo(Cli.FAILED);
         assertThat(errors()).contains("missing.json does not exist.");

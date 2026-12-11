@@ -7,7 +7,9 @@
 #   docker build -t faktur4j .
 #
 # Without arguments the container runs the REST server on port 8080; set FAKTUR4J_TOKEN to have
-# it ask callers for a token (docs/rest-api.md). Any other command of the tool
+# it ask callers for a token (docs/rest-api.md). The server converts the PDFs of callers with
+# Ghostscript only with FAKTUR4J_ALLOW_CONVERT=true, as Ghostscript then reads untrusted files; the
+# tool itself converts files it is given with --convert-pdf. Any other command of the tool
 # works as well, for example:
 #   docker run --rm -v "$PWD:/work" faktur4j create /work/invoice.json -o /work/invoice.xml
 #

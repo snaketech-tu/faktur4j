@@ -323,7 +323,7 @@ final class Server {
                 return;
             case "/v1/invoice/pdf":
                 method(exchange, "POST");
-                process(exchange, PDF, Server::hybrid);
+                process(exchange, PDF, this::hybrid);
                 return;
             case "/v1/pdf/verify":
                 method(exchange, "POST");
@@ -507,9 +507,9 @@ final class Server {
     /**
      * Builds a hybrid PDF from a JSON object with the PDF in Base64 as {@code pdf}, or
      * {@code render} to have it drawn, and either the invoice as {@code invoice} or finished CII XML
-     * in Base64 as {@code xml}.
+     * in Base64 as {@code xml}. Converting the PDF with Ghostscript has to be allowed.
      */
-    private static byte[] hybrid(byte[] body) {
+    private byte[] hybrid(byte[] body) {
         Object parsed = Json.parse(body);
         if (!(parsed instanceof Map)) {
             throw new InvoiceFormatException("The body has to be a JSON object.");
@@ -519,6 +519,12 @@ final class Server {
             if (!HYBRID_PROPERTIES.contains(String.valueOf(key))) {
                 throw new InvoiceFormatException("Unknown property '" + key + "'.");
             }
+        }
+        boolean convert = flag(request, "convert", false);
+        if (convert && !limits.convert) {
+            // Ghostscript is large and has had flaws that let a crafted file escape -dSAFER.
+            throw new HttpError(403, "convert-not-allowed", "This server does not convert PDFs to PDF/A. Send a "
+                    + "PDF/A file, or have the server started with --allow-convert.");
         }
         byte[] pdf = base64(request, "pdf");
         boolean render = flag(request, "render", false);
@@ -549,8 +555,7 @@ final class Server {
         if (render) {
             pdf = Documents.render(read, language, logo);
         }
-        return Documents.hybrid(pdf, xml, profile,
-                flag(request, "convert", false), flag(request, "verify", false));
+        return Documents.hybrid(pdf, xml, profile, convert, flag(request, "verify", false));
     }
 
     // ---- small helpers ----

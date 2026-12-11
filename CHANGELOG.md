@@ -8,6 +8,11 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 - The browser checker page has a description, a canonical address, link previews with their own image (Open Graph, Twitter), structured data (schema.org `WebApplication`) and, on faktur4j.snaketech.eu, `robots.txt` and `sitemap.xml`. Its header links to the GitHub repository, its footer to snake.tech, the source code and the issue tracker. The tab title follows the chosen language.
 
+### Security
+
+- `faktur4j serve` converts a PDF with Ghostscript only when it is started with the new option `--allow-convert` or with `FAKTUR4J_ALLOW_CONVERT=true`; a request with `"convert": true` is otherwise answered with 403 `convert-not-allowed`. Ghostscript reads what callers send, and crafted files have escaped its sandbox before. The Docker image still contains Ghostscript for the command line tool, but its server no longer converts unless the variable is set.
+- Ghostscript gets only the environment variables it needs, no longer the token of the server. It works in a directory of its own, is stopped when it writes more than four times the size of the PDF (at least 32 MB), and its messages no longer name that directory. A stopped Ghostscript is waited for before its files are deleted, and a temporary directory with characters outside ASCII no longer breaks the conversion.
+
 ## [1.2.1] - 2026-12-07
 
 ### Security

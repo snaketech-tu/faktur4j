@@ -139,6 +139,26 @@ class ServerLimitsTest {
     }
 
     @Test
+    void aServerThatMayConvertHandsThePdfToGhostscript() throws Exception {
+        start(ServerLimits.defaults().withConvert(true));
+        java.util.Map<String, Object> request = new java.util.LinkedHashMap<String, Object>();
+        request.put("pdf", java.util.Base64.getEncoder().encodeToString(
+                eu.snaketech.faktur4j.pdf.samples.SamplePdfs.plain()));
+        request.put("invoice", InvoiceJsonWriter.create().toMap(SampleInvoices.valid().get("standard")));
+        request.put("convert", true);
+
+        Response converted = post("/v1/invoice/pdf",
+                eu.snaketech.faktur4j.json.Json.write(request, false).getBytes(StandardCharsets.UTF_8));
+
+        // Without Ghostscript the conversion is tried and fails; it is not refused.
+        assertThat(converted.body).doesNotContain("convert-not-allowed");
+        assertThat(converted.status).as(converted.body).isIn(200, 400);
+        if (converted.status == 400) {
+            assertThat(converted.body).contains("Ghostscript is needed");
+        }
+    }
+
+    @Test
     void aFullServerAnswersBusyButStillHealthy() throws Exception {
         start(ServerLimits.defaults().withWorkers(1, 0));
         Future<Response> first = postLater("/test/block", SMALL);
