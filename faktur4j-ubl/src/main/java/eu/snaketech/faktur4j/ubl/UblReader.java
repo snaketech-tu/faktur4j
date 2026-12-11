@@ -51,6 +51,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.regex.Matcher;
@@ -73,7 +74,9 @@ import java.util.regex.Pattern;
  *   <li>A party identifier with the scheme {@code SEPA}, of the payee or else of the seller, is the
  *       bank assigned creditor identifier (BT-90) and not an identifier of that party.</li>
  *   <li>A note that starts with a subject code between {@code #} characters, such as
- *       {@code #AAI#}, is split into the code (BT-21) and the text (BT-22).</li>
+ *       {@code #AAI#}, is split into the code (BT-21) and the text (BT-22). This is how the CEN
+ *       binding reads a note of any UBL invoice, Peppol BIS included: its rule BR-CL-08 checks the
+ *       three letters between the first two {@code #} against UNTDID 4451.</li>
  *   <li>The purchase order reference {@code NA} next to a sales order reference stands for no
  *       purchase order reference.</li>
  *   <li>Several payment means are read as one payment instruction with all their credit transfer
@@ -81,14 +84,24 @@ import java.util.regex.Pattern;
  *       payment means that has them.</li>
  *   <li>In a credit note, the additional document with the type code 50 is the project reference
  *       (BT-11), and the due date of the payment means is the payment due date (BT-9).</li>
+ *   <li>Of the tax totals, the one in the document currency holds the VAT total (BT-110) and the
+ *       VAT breakdown (BG-23), and one in another currency the VAT total in the accounting currency
+ *       (BT-111), whatever their order.</li>
  * </ul>
+ *
+ * <p>A charge indicator is {@code true} or {@code 1} for a charge and {@code false} or {@code 0}
+ * for an allowance; any other value, or none, stops the reading. So does a charge on the price of a
+ * line, which the model cannot hold: the price allowance is the item price discount (BT-147), and
+ * the CEN binding of XRechnung and Peppol forbids a price charge (PEPPOL-EN16931-R044). Elements of
+ * other namespaces than those of UBL are ignored, so that an extension element cannot stand in for a
+ * UBL element of the same name.
  *
  * <p>Input is treated as untrusted, see {@link XmlIo}. Instances are immutable and thread-safe.
  */
 public final class UblReader {
 
     private static final UblReader INSTANCE = new UblReader();
-    /** A subject code of UNTDID 4451 in front of a note, as XRechnung and Peppol write it. */
+    /** A subject code of UNTDID 4451 in front of a note, as the CEN binding of UBL reads it (BR-CL-08). */
     private static final Pattern CODED_NOTE = Pattern.compile("#([A-Z]{3})#(.*)", Pattern.DOTALL);
 
     private UblReader() {
@@ -146,6 +159,10 @@ public final class UblReader {
             throw new InvoiceFormatException("The document is not a UBL invoice or credit note: its root element "
                     + "is " + root + (root.namespace() == null ? "" : " in the namespace " + root.namespace()) + ".");
         }
+        return readInvoice(hasForeignElements(root) ? withoutForeignElements(root) : root);
+    }
+
+    private static Invoice readInvoice(XmlElement root) {
         boolean creditNote = UblNames.CREDIT_NOTE.equals(root.namespace());
         Invoice.Builder invoice = Invoice.builder();
         header(root, creditNote, invoice);
@@ -188,7 +205,7 @@ public final class UblReader {
         CurrencyCode taxCurrency = value(root.child("TaxCurrencyCode"), CurrencyCode::of);
         invoice.currency(currency);
         invoice.vatAccountingCurrency(taxCurrency);
-        totals(root, currency, taxCurrency, invoice);
+        totals(root, currency, invoice);
         // The XRechnung extension, for invoices only, adds third party payments and sub invoice lines;
         // for any other invoice they have no meaning in EN16931 and are left out.
         String specification = root.textAt("CustomizationID");
@@ -217,6 +234,41 @@ public final class UblReader {
     public static boolean isUbl(XmlElement root) {
         return "Invoice".equals(root.localName()) && UblNames.INVOICE.equals(root.namespace())
                 || "CreditNote".equals(root.localName()) && UblNames.CREDIT_NOTE.equals(root.namespace());
+    }
+
+    /** Tells whether an element below the root is in one of the namespaces of its UBL content. */
+    private static boolean isOwn(XmlElement element) {
+        String namespace = element.namespace();
+        return UblNames.CBC.equals(namespace) || UblNames.CAC.equals(namespace);
+    }
+
+    /**
+     * Tells whether a document holds an element of another namespace, such as the UBL extensions.
+     * The elements are looked up by their local name, so such an element could stand in for a UBL
+     * element; this check costs no allocation, and the copy without them is made only for a document
+     * that needs it.
+     */
+    private static boolean hasForeignElements(XmlElement element) {
+        for (XmlElement child : element.children()) {
+            if (!isOwn(child) || hasForeignElements(child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A copy of an element without the elements of other namespaces and their content. */
+    private static XmlElement withoutForeignElements(XmlElement element) {
+        XmlElement copy = XmlElement.of(element.name(), element.namespace()).text(element.rawText());
+        for (Map.Entry<String, String> attribute : element.attributes().entrySet()) {
+            copy.attribute(attribute.getKey(), attribute.getValue());
+        }
+        for (XmlElement child : element.children()) {
+            if (isOwn(child)) {
+                copy.add(withoutForeignElements(child));
+            }
+        }
+        return copy;
     }
 
     // ---- header and references to other documents ----
@@ -552,12 +604,14 @@ public final class UblReader {
     }
 
     /**
-     * Reads the VAT breakdown (BG-23) and the totals (BG-22). A tax total without a breakdown in
-     * the accounting currency, or a second one when the invoice has an accounting currency, is the
-     * VAT total in that currency (BT-111).
+     * Reads the VAT breakdown (BG-23) and the totals (BG-22). The tax total in the document currency
+     * holds the VAT total (BT-110) and the breakdown; a tax total in another currency, or a second one
+     * in the document currency, holds the VAT total in the accounting currency (BT-111), and its
+     * subtotals, which are in that currency, are no part of the breakdown. The currency of a tax total
+     * is the one of its tax amount, or else of its first subtotal; one without a currency counts as
+     * the document currency.
      */
-    private static void totals(XmlElement root, CurrencyCode currency, CurrencyCode taxCurrency,
-            Invoice.Builder invoice) {
+    private static void totals(XmlElement root, CurrencyCode currency, Invoice.Builder invoice) {
         XmlElement monetary = root.child("LegalMonetaryTotal");
         List<XmlElement> taxTotals = root.children("TaxTotal");
         DocumentTotals.Builder totals = DocumentTotals.builder();
@@ -566,6 +620,21 @@ public final class UblReader {
         for (XmlElement taxTotal : taxTotals) {
             XmlElement amount = taxTotal.child("TaxAmount");
             List<XmlElement> subtotals = taxTotal.children("TaxSubtotal");
+            boolean hasAmount = amount != null && amount.text() != null;
+            if (!hasAmount && subtotals.isEmpty()) {
+                continue;
+            }
+            String id = currencyOf(amount != null ? amount : subtotals.get(0).child("TaxAmount"));
+            boolean documentCurrency = !invoiceCurrencySeen
+                    && (id == null || currency == null || currency.code().equals(id.trim()));
+            if (!documentCurrency) {
+                if (hasAmount) {
+                    anyTaxAmount = true;
+                    totals.totalVatInAccountingCurrency(value(amount, Amount::of));
+                }
+                continue;
+            }
+            invoiceCurrencySeen = true;
             for (XmlElement subtotal : subtotals) {
                 XmlElement category = subtotal.child("TaxCategory");
                 invoice.addVatBreakdown(VatBreakdown.builder()
@@ -577,17 +646,9 @@ public final class UblReader {
                         .exemptionReasonCode(category == null ? null : category.textAt("TaxExemptionReasonCode"))
                         .build());
             }
-            if (amount == null || amount.text() == null) {
-                continue;
-            }
-            anyTaxAmount = true;
-            boolean accounting = taxCurrency != null && subtotals.isEmpty() && (invoiceCurrencySeen
-                    || taxCurrency.code().equals(amount.attribute("currencyID")) && !taxCurrency.equals(currency));
-            if (accounting) {
-                totals.totalVatInAccountingCurrency(value(amount, Amount::of));
-            } else {
+            if (hasAmount) {
+                anyTaxAmount = true;
                 totals.totalVat(value(amount, Amount::of));
-                invoiceCurrencySeen = true;
             }
         }
         if (monetary == null && !anyTaxAmount) {
@@ -604,6 +665,10 @@ public final class UblReader {
                     .amountDueForPayment(value(monetary.child("PayableAmount"), Amount::of));
         }
         invoice.totals(totals.build());
+    }
+
+    private static String currencyOf(XmlElement amount) {
+        return amount == null ? null : amount.attribute("currencyID");
     }
 
     // ---- lines (BG-25) ----
@@ -713,6 +778,13 @@ public final class UblReader {
             price.baseQuantity(value(base, Quantity::of));
             price.baseQuantityUnitCode(base.attribute("unitCode"));
         }
+        for (XmlElement allowanceCharge : element.children("AllowanceCharge")) {
+            if (isCharge(allowanceCharge)) {
+                throw new InvoiceFormatException("A line price has a charge (cbc:ChargeIndicator true), which the "
+                        + "invoice model cannot hold: the price allowance is the item price discount (BT-147), and a "
+                        + "charge on the price is not allowed (PEPPOL-EN16931-R044).");
+            }
+        }
         XmlElement allowance = element.child("AllowanceCharge");
         if (allowance != null) {
             UnitPrice discount = value(allowance.child("Amount"), UnitPrice::of);
@@ -727,9 +799,20 @@ public final class UblReader {
 
     // ---- small shared parts ----
 
+    /** Reads the xs:boolean of a charge indicator, which tells a charge from an allowance. */
     private static boolean isCharge(XmlElement allowanceCharge) {
         String indicator = allowanceCharge.textAt("ChargeIndicator");
-        return "true".equals(indicator) || "1".equals(indicator);
+        if ("true".equals(indicator) || "1".equals(indicator)) {
+            return true;
+        }
+        if ("false".equals(indicator) || "0".equals(indicator)) {
+            return false;
+        }
+        throw new InvoiceFormatException(indicator == null
+                ? "An allowance or charge in " + allowanceCharge + " has no <cbc:ChargeIndicator>, so it cannot be "
+                        + "told whether it is an allowance or a charge."
+                : "The charge indicator '" + indicator + "' in " + allowanceCharge
+                        + " is not one of true, false, 1 and 0.");
     }
 
     private static Period period(XmlElement period) {

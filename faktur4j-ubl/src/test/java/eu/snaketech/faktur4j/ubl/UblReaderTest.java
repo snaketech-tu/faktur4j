@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import eu.snaketech.faktur4j.core.io.XmlElement;
+import eu.snaketech.faktur4j.core.io.XmlIo;
 import eu.snaketech.faktur4j.core.model.CreditTransfer;
 import eu.snaketech.faktur4j.core.model.Identifier;
 import eu.snaketech.faktur4j.core.model.Invoice;
@@ -17,6 +18,7 @@ import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.model.VatPointDateCode;
 import eu.snaketech.faktur4j.core.types.Amount;
 import eu.snaketech.faktur4j.core.types.CurrencyCode;
+import eu.snaketech.faktur4j.core.types.UnitPrice;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -366,6 +368,92 @@ class UblReaderTest {
     }
 
     @Test
+    void tellsTheTaxTotalsApartByCurrencyAndKeepsTheSubtotalsOfTheAccountingCurrencyOut() {
+        String total = "<cac:TaxTotal><cbc:TaxAmount currencyID=\"%1$s\">%2$s</cbc:TaxAmount><cac:TaxSubtotal>"
+                + "<cbc:TaxableAmount currencyID=\"%1$s\">%3$s</cbc:TaxableAmount>"
+                + "<cbc:TaxAmount currencyID=\"%1$s\">%2$s</cbc:TaxAmount>"
+                + "<cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent></cac:TaxCategory>"
+                + "</cac:TaxSubtotal></cac:TaxTotal>";
+        String eur = String.format(total, "EUR", "19.00", "100.00");
+        String sek = String.format(total, "SEK", "200.00", "1052.63");
+        String currencies = "<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>"
+                + "<cbc:TaxCurrencyCode>SEK</cbc:TaxCurrencyCode>";
+
+        for (Invoice invoice : new Invoice[] {invoice(currencies + eur + sek), invoice(currencies + sek + eur)}) {
+            assertThat(invoice.totals().totalVat()).isEqualTo(Amount.of("19.00"));
+            assertThat(invoice.totals().totalVatInAccountingCurrency()).isEqualTo(Amount.of("200.00"));
+            assertThat(invoice.vatBreakdowns()).hasSize(1);
+            assertThat(invoice.vatBreakdowns().get(0).taxableAmount()).isEqualTo(Amount.of("100.00"));
+        }
+        Invoice onlySubtotals = invoice(currencies + "<cac:TaxTotal><cac:TaxSubtotal>"
+                + "<cbc:TaxAmount currencyID=\"SEK\">200.00</cbc:TaxAmount></cac:TaxSubtotal></cac:TaxTotal>" + eur);
+        assertThat(onlySubtotals.totals().totalVat()).isEqualTo(Amount.of("19.00"));
+        assertThat(onlySubtotals.vatBreakdowns()).hasSize(1);
+    }
+
+    @Test
+    void readsTheChargeIndicatorAsAnXmlBoolean() {
+        String allowanceCharge = "<cac:AllowanceCharge><cbc:ChargeIndicator>%s</cbc:ChargeIndicator>"
+                + "<cbc:Amount currencyID=\"EUR\">10.00</cbc:Amount></cac:AllowanceCharge>";
+
+        Invoice invoice = invoice(String.format(allowanceCharge, "1") + String.format(allowanceCharge, " true ")
+                + String.format(allowanceCharge, "0") + String.format(allowanceCharge, "false"));
+
+        assertThat(invoice.charges()).hasSize(2);
+        assertThat(invoice.allowances()).hasSize(2);
+        assertThatThrownBy(() -> invoice(String.format(allowanceCharge, "yes")))
+                .isInstanceOf(InvoiceFormatException.class).hasMessageContaining("'yes'");
+        assertThatThrownBy(() -> invoice("<cac:AllowanceCharge><cbc:Amount currencyID=\"EUR\">1</cbc:Amount>"
+                + "</cac:AllowanceCharge>")).isInstanceOf(InvoiceFormatException.class)
+                .hasMessageContaining("no <cbc:ChargeIndicator>");
+    }
+
+    @Test
+    void refusesAChargeOnThePriceInsteadOfReadingItAsADiscount() {
+        String price = "<cac:InvoiceLine><cac:Price><cbc:PriceAmount currencyID=\"EUR\">12</cbc:PriceAmount>"
+                + "<cac:AllowanceCharge><cbc:ChargeIndicator>%s</cbc:ChargeIndicator>"
+                + "<cbc:Amount currencyID=\"EUR\">2</cbc:Amount><cbc:BaseAmount currencyID=\"EUR\">10</cbc:BaseAmount>"
+                + "</cac:AllowanceCharge></cac:Price></cac:InvoiceLine>";
+
+        assertThatThrownBy(() -> invoice(String.format(price, "true"))).isInstanceOf(InvoiceFormatException.class)
+                .hasMessageContaining("PEPPOL-EN16931-R044");
+        assertThat(invoice(String.format(price, "false")).lines().get(0).price().discount())
+                .isEqualTo(UnitPrice.of("2"));
+    }
+
+    @Test
+    void ignoresElementsOfOtherNamespaces() {
+        Invoice invoice = invoice("<ext:UBLExtensions xmlns:ext=\"urn:oasis:names:specification:ubl:schema:xsd:"
+                + "CommonExtensionComponents-2\"><ext:UBLExtension><ext:ExtensionContent>"
+                + "<cbc:Note>Inside an extension</cbc:Note></ext:ExtensionContent></ext:UBLExtension>"
+                + "</ext:UBLExtensions>"
+                + "<x:ID xmlns:x=\"urn:example:extension\">FORGED</x:ID><cbc:ID>2026-1</cbc:ID>"
+                + "<x:Note xmlns:x=\"urn:example:extension\">Forged</x:Note><Note>No namespace</Note>"
+                + "<cbc:Note>Real</cbc:Note>");
+
+        assertThat(invoice.number()).isEqualTo("2026-1");
+        assertThat(invoice.notes()).containsExactly(InvoiceNote.of("Real"));
+        assertThat(invoice).isEqualTo(invoice("<cbc:ID>2026-1</cbc:ID><cbc:Note>Real</cbc:Note>"));
+    }
+
+    /**
+     * The CEN binding reads the three letters between the first two {@code #} of any UBL note as the
+     * subject code (BR-CL-08 of the CEN Schematron, which Peppol BIS runs as well), so a Peppol note
+     * is read the same way; it survives writing it again unchanged.
+     */
+    @Test
+    void readsTheSubjectCodeOfANoteAsTheCenBindingDoes() {
+        String peppol = "<cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:"
+                + "billing:3.0</cbc:CustomizationID><cbc:Note>#ABC#Text</cbc:Note><cbc:Note>No #code</cbc:Note>";
+
+        Invoice invoice = invoice(peppol);
+
+        assertThat(invoice.notes()).containsExactly(InvoiceNote.of("Text", "ABC"), InvoiceNote.of("No #code"));
+        XmlElement written = XmlIo.parse(new ByteArrayInputStream(UblWriter.create().toBytes(invoice)));
+        assertThat(written.children("Note")).extracting(XmlElement::text).containsExactly("#ABC#Text", "No #code");
+    }
+
+    @Test
     void readsLineVariantsAndIgnoresWhatTheModelDoesNotKnow() {
         Invoice invoice = invoice("<cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:UUID>ignored</cbc:UUID>"
                 + "<cbc:InvoicedQuantity unitCode=\"H87\">3</cbc:InvoicedQuantity>"
@@ -375,7 +463,8 @@ class UblReaderTest {
                 + "<cbc:DocumentTypeCode>130</cbc:DocumentTypeCode></cac:DocumentReference>"
                 + "<cac:AllowanceCharge><cbc:ChargeIndicator>1</cbc:ChargeIndicator>"
                 + "<cbc:Amount currencyID=\"EUR\">1.00</cbc:Amount></cac:AllowanceCharge>"
-                + "<cac:AllowanceCharge><cbc:Amount currencyID=\"EUR\">2.00</cbc:Amount></cac:AllowanceCharge>"
+                + "<cac:AllowanceCharge><cbc:ChargeIndicator> 0 </cbc:ChargeIndicator>"
+                + "<cbc:Amount currencyID=\"EUR\">2.00</cbc:Amount></cac:AllowanceCharge>"
                 + "<cac:Item><cbc:Name>Widget</cbc:Name><cac:CommodityClassification/>"
                 + "<cac:CommodityClassification><cbc:ItemClassificationCode/></cac:CommodityClassification>"
                 + "<cac:ClassifiedTaxCategory><cbc:Percent>19</cbc:Percent></cac:ClassifiedTaxCategory>"
