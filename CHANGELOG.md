@@ -8,6 +8,11 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 - The browser checker page has a description, a canonical address, link previews with their own image (Open Graph, Twitter), structured data (schema.org `WebApplication`) and, on faktur4j.snaketech.eu, `robots.txt` and `sitemap.xml`. Its header links to the GitHub repository, its footer to snake.tech, the source code and the issue tracker. The tab title follows the chosen language.
 
+### Fixed
+
+- `Json.parse` refuses a number whose exponent does not fit into an `int` (`1e2147483648`) with an `InvoiceFormatException` instead of a `NumberFormatException`, and a number with an exponent beyond 1000, whose plain form would be huge. It takes only ASCII hexadecimal digits in a `\u` escape, and refuses a string with a lone UTF-16 surrogate, which was turned into `?` when the JSON was written as UTF-8. `Json.write` refuses such a string too (`InvoiceJsonWriter` with an `InvoiceFormatException`), and writes a `BigDecimal` with a scale beyond 100 with its exponent instead of expanding it.
+- `Json.parse` reads at most `Json.MAX_VALUES` (1,000,000) values, so that a 32 MB array of small numbers can no longer take more than a gigabyte of memory, and stops when the thread is interrupted, as the REST server does when the processing timeout is reached.
+
 ## [1.2.1] - 2026-12-07
 
 ### Security

@@ -78,13 +78,30 @@ class InvoiceJsonTest {
 
     @Test
     void aNumberWithAHugeExponentIsRefusedWithoutBeingExpanded() {
+        // The JSON reader refuses an exponent beyond 1000; the format one beyond 100.
         assertThatThrownBy(() -> READER.read("{\"lines\":[{\"quantity\":1e999999999}]}"))
                 .isInstanceOf(InvoiceFormatException.class)
-                .hasMessageContaining("$.lines[0].quantity")
-                .hasMessageContaining("is out of range");
+                .hasMessage("Invalid JSON at line 1, column 34: A number has an exponent beyond 1000.");
         assertThatThrownBy(() -> READER.read("{\"lines\":[{\"netAmount\":1e-999999999}]}"))
                 .isInstanceOf(InvoiceFormatException.class)
-                .hasMessageContaining("is out of range");
+                .hasMessageContaining("exponent beyond 1000");
+        assertThatThrownBy(() -> READER.read("{\"lines\":[{\"quantity\":1e101}]}"))
+                .isInstanceOf(InvoiceFormatException.class)
+                .hasMessage("$.lines[0].quantity: the number 1E+101 is out of range.");
+        assertThatThrownBy(() -> READER.read("{\"lines\":[{\"netAmount\":1e-101}]}"))
+                .isInstanceOf(InvoiceFormatException.class)
+                .hasMessage("$.lines[0].netAmount: the number 1E-101 is out of range.");
+    }
+
+    @Test
+    void refusesToWriteALoneSurrogate() {
+        Invoice invoice = Invoice.builder().number("A\ud800").build();
+
+        assertThatThrownBy(() -> WRITER.toJson(invoice)).isInstanceOf(InvoiceFormatException.class)
+                .hasMessage("The invoice cannot be written as JSON: JSON in UTF-8 cannot hold the lone surrogate "
+                        + "U+D800 in a string.");
+        assertThat(READER.read(WRITER.toBytes(Invoice.builder().number("\ud83d\ude00").build())).number())
+                .isEqualTo("\ud83d\ude00");
     }
 
     @Test

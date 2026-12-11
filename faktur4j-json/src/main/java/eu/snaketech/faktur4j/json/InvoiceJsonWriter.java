@@ -1,5 +1,6 @@
 package eu.snaketech.faktur4j.json;
 
+import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -52,9 +53,16 @@ public final class InvoiceJsonWriter {
      * @param invoice the invoice
      * @return the JSON document
      * @throws NullPointerException if the invoice is {@code null}
+     * @throws InvoiceFormatException if a text holds a lone UTF-16 surrogate, which JSON in UTF-8
+     *     cannot hold
      */
     public String toJson(Invoice invoice) {
-        return Json.write(toMap(invoice), indent);
+        Map<String, Object> json = toMap(invoice);
+        try {
+            return Json.write(json, indent);
+        } catch (IllegalArgumentException e) {
+            throw new InvoiceFormatException("The invoice cannot be written as JSON: " + e.getMessage() + ".", e);
+        }
     }
 
     /**
@@ -63,6 +71,8 @@ public final class InvoiceJsonWriter {
      * @param invoice the invoice
      * @return the JSON document
      * @throws NullPointerException if the invoice is {@code null}
+     * @throws InvoiceFormatException if a text holds a lone UTF-16 surrogate, which JSON in UTF-8
+     *     cannot hold
      */
     public byte[] toBytes(Invoice invoice) {
         return toJson(invoice).getBytes(StandardCharsets.UTF_8);
@@ -74,6 +84,8 @@ public final class InvoiceJsonWriter {
      * @param invoice the invoice
      * @param out where to write; it is flushed but not closed
      * @throws NullPointerException if an argument is {@code null}
+     * @throws InvoiceFormatException if a text holds a lone UTF-16 surrogate, which JSON in UTF-8
+     *     cannot hold
      * @throws UncheckedIOException if the stream cannot be written
      */
     public void write(Invoice invoice, OutputStream out) {
