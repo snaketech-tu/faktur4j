@@ -25,6 +25,7 @@ import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.XdmDestination;
 import net.sf.saxon.s9api.XsltExecutable;
 import net.sf.saxon.s9api.XsltTransformer;
+import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 import org.xml.sax.ErrorHandler;
@@ -37,6 +38,7 @@ import org.xml.sax.SAXParseException;
  */
 final class FacturXValidator {
 
+    private static final String SVRL = "http://purl.oclc.org/dsdl/svrl";
     private static final Processor SAXON = new Processor(false);
     private static final Map<Profile, Schema> SCHEMAS = new EnumMap<>(Profile.class);
     private static final Map<Profile, XsltExecutable> SCHEMATRONS = new EnumMap<>(Profile.class);
@@ -60,7 +62,8 @@ final class FacturXValidator {
 
     /**
      * Returns the errors the schema and the Schematron of the profile find: schema errors first, then
-     * the failed assertions of the Schematron that are not warnings, each as "[id] text at location".
+     * the failed assertions and the reports of the Schematron that are not warnings, each as
+     * "[id] text at location".
      */
     static synchronized List<String> errors(byte[] xml, Profile profile) {
         List<String> errors = schemaErrors(xml, profile);
@@ -117,7 +120,12 @@ final class FacturXValidator {
         return schematron(xml, profile, false);
     }
 
-    /** The failed assertions of the Schematron: the warnings, or all others. */
+    /**
+     * The failed assertions and the successful reports of the Schematron: the warnings, or all
+     * others. The Factur-X Schematron reports an element or attribute that the profile marks as not
+     * used with a {@code report} rule, without an identifier and without a flag; such a report is an
+     * error and is returned as "[report] text at location".
+     */
     private static List<String> schematron(byte[] xml, Profile profile, boolean warnings) {
         try {
             XsltTransformer transformer = schematron(profile).load();
@@ -127,21 +135,29 @@ final class FacturXValidator {
             transformer.transform();
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setNamespaceAware(true);
-            NodeList asserts = factory.newDocumentBuilder()
-                    .parse(new InputSource(new StringReader(report.getXdmNode().toString())))
-                    .getElementsByTagNameNS("http://purl.oclc.org/dsdl/svrl", "failed-assert");
+            Document document = factory.newDocumentBuilder()
+                    .parse(new InputSource(new StringReader(report.getXdmNode().toString())));
             List<String> errors = new ArrayList<>();
-            for (int i = 0; i < asserts.getLength(); i++) {
-                Element failed = (Element) asserts.item(i);
-                if ("warning".equals(failed.getAttribute("flag")) == warnings) {
-                    errors.add("[" + failed.getAttribute("id") + "] " + failed.getTextContent().trim()
-                            .replaceAll("\\s+", " ") + " at " + failed.getAttribute("location"));
+            for (String kind : new String[] {"failed-assert", "successful-report"}) {
+                NodeList results = document.getElementsByTagNameNS(SVRL, kind);
+                for (int i = 0; i < results.getLength(); i++) {
+                    Element result = (Element) results.item(i);
+                    if ("warning".equals(result.getAttribute("flag")) == warnings) {
+                        String id = result.getAttribute("id");
+                        errors.add("[" + (id.isEmpty() ? "report" : id) + "] " + result.getTextContent().trim()
+                                .replaceAll("\\s+", " ") + " at " + location(result.getAttribute("location")));
+                    }
                 }
             }
             return errors;
         } catch (Exception e) {
             throw new IllegalStateException("The Schematron of " + profile + " cannot be run", e);
         }
+    }
+
+    /** A location of the report without the namespace conditions, such as /*:CrossIndustryInvoice[1]/... */
+    private static String location(String location) {
+        return location.replaceAll("\\[namespace-uri\\(\\)='[^']*'\\]", "");
     }
 
     private static Schema schema(Profile profile) throws IOException, org.xml.sax.SAXException {

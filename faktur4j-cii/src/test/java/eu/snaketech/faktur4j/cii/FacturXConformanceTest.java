@@ -6,14 +6,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import eu.snaketech.faktur4j.core.model.DocumentTotals;
 import eu.snaketech.faktur4j.core.model.Invoice;
+import eu.snaketech.faktur4j.core.model.InvoiceLine;
+import eu.snaketech.faktur4j.core.model.LineAllowanceCharge;
 import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
 import eu.snaketech.faktur4j.core.model.PrecedingInvoiceReference;
 import eu.snaketech.faktur4j.core.model.Profile;
+import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.rules.BusinessRules;
 import eu.snaketech.faktur4j.core.samples.RuleCase;
 import eu.snaketech.faktur4j.core.samples.RuleCases;
 import eu.snaketech.faktur4j.core.samples.SampleInvoices;
 import eu.snaketech.faktur4j.core.types.Amount;
+import eu.snaketech.faktur4j.core.types.CurrencyCode;
+import eu.snaketech.faktur4j.core.types.Percentage;
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -143,6 +148,57 @@ class FacturXConformanceTest {
         assertThat(xml).doesNotContain("SpecifiedLegalOrganization").contains("ApplicableHeaderTradeDelivery");
         assertThat(FacturXValidator.errors(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8), Profile.MINIMUM))
                 .isEmpty();
+    }
+
+    /**
+     * The schemas of the small profiles share their types, so they allow elements that the
+     * Schematron then reports as not used in the given context: the address and VAT identifier of
+     * the buyer and the VAT total in the accounting currency in MINIMUM, the trading name of the
+     * buyer in BASIC WL, the base amount and percentage of a line allowance or charge in BASIC.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Profile.class, names = {"MINIMUM", "BASIC_WL", "BASIC"})
+    void whatTheSchematronMarksAsNotUsedIsLeftOut(Profile profile) {
+        Invoice.Builder builder = SampleInvoices.header("2026-1201");
+        Invoice standard = builder.build();
+        InvoiceLine line = SampleInvoices.line("1", "2", "50.00", "H87", VatCategory.STANDARD_RATE, "19").toBuilder()
+                .addAllowance(LineAllowanceCharge.builder().amount(Amount.of("10.00")).baseAmount(Amount.of("100.00"))
+                        .percentage(Percentage.of("10")).reason("Rabatt").build())
+                .addCharge(LineAllowanceCharge.builder().amount(Amount.of("5.00")).baseAmount(Amount.of("100.00"))
+                        .percentage(Percentage.of("5")).reason("Verpackung").build())
+                .build();
+        Invoice calculated = SampleInvoices.calculated(builder
+                .buyer(standard.buyer().toBuilder().tradingName("Beispielstadt").build())
+                .vatAccountingCurrency(CurrencyCode.of("SEK"))
+                .addLine(line));
+        Invoice invoice = calculated.toBuilder().totals(calculated.totals().toBuilder()
+                .totalVatInAccountingCurrency(Amount.of("199.50")).build()).build();
+        assertThat(BusinessRules.forProfile(profile).check(invoice).errors()).isEmpty();
+
+        byte[] xml = CiiWriter.create().profile(profile).toBytes(invoice);
+
+        assertThat(FacturXValidator.errors(xml, profile)).isEmpty();
+        Invoice read = CiiReader.create().read(xml);
+        assertThat(read.totals().totalVat()).isEqualTo(invoice.totals().totalVat());
+        assertThat(read.totals().totalWithVat()).isEqualTo(invoice.totals().totalWithVat());
+        if (profile == Profile.MINIMUM) {
+            assertThat(read.totals().totalVatInAccountingCurrency()).isNull();
+            assertThat(read.buyer().postalAddress()).isNull();
+            assertThat(read.buyer().vatIdentifier()).isNull();
+        } else {
+            assertThat(read.buyer().tradingName()).isNull();
+            assertThat(read.totals().totalVatInAccountingCurrency())
+                    .isEqualTo(invoice.totals().totalVatInAccountingCurrency());
+        }
+        if (profile == Profile.BASIC) {
+            assertThat(read.lines()).allSatisfy(written -> {
+                assertThat(written.allowances()).allSatisfy(allowance -> {
+                    assertThat(allowance.baseAmount()).isNull();
+                    assertThat(allowance.percentage()).isNull();
+                });
+                assertThat(written.charges()).allSatisfy(charge -> assertThat(charge.baseAmount()).isNull());
+            });
+        }
     }
 
     /**
