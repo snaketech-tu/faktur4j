@@ -18,8 +18,15 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
+- The browser checker showed "Valid" for a PDF although it cannot check the relationship and MIME type of the embedded XML (HYB-09 to HYB-11): a PDF with a relationship that ZUGFeRD and Factur-X do not allow was valid there and not valid for `faktur4j validate`. It now reports the warning HYB-13 and shows such a PDF as "Valid as far as checked".
+- The browser checker separated the embedded files by the character U+0000, so a file name holding it could pass for the end of one file and the start of another. Names and contents now go to the checks as two arrays.
+- The browser checker kept a blob: address with the embedded XML of every report for as long as the page was open. It now makes one when the XML is saved and revokes it right after.
 - The XML parser of the browser checker walked the document by recursion, so a deeply nested document could overflow the stack of the page before `XmlIo` refused it, and it took any element named `parsererror`, in any namespace, for an error of the browser's parser. It now walks without recursion and counts only the error element of the browser. It no longer depends on `XmlIo` asking for coalesced text, and has the StAX constants with the values of the JDK; `StaxShimTest` checks that it has every class, method and field of `javax.xml.stream` that the compiled modules use.
 - `HybridPdfCheck` passed an embedded invoice that has no relationship (`AFRelationship`) or no MIME type. PDF/A-3 needs both: a missing relationship is now the error HYB-09, a missing MIME type the warning HYB-11.
+
+### Security
+
+- The pdf.js worker of the browser checker started from the address of its script, so the Content Security Policy of the page did not hold inside it. It now starts from a blob: address, and the policy allows workers from blob: addresses only; it also allows images from the site only. [docs/browser-checker.md](docs/browser-checker.md) now says exactly what the policy guarantees and what it does not (navigation, framing), and which headers to add on your own server.
 
 ## [1.2.1] - 2026-12-07
 

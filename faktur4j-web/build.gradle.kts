@@ -40,6 +40,8 @@ dependencies {
     compileOnly(libs.teavm.extension.spi)
     compileOnly(libs.teavm.extension.apis)
     // Tests of the parts that run on the JVM as well, such as the decoding of the XML.
+    // Sample invoices for the tests of BrowserChecker, which run on the JVM.
+    testImplementation(testFixtures(project(":faktur4j-core")))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
