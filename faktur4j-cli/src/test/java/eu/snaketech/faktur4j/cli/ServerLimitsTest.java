@@ -87,6 +87,7 @@ class ServerLimitsTest {
             connection.setRequestProperty("Authorization", authorization);
         }
         if (body != null) {
+            connection.setRequestProperty("Content-Type", ServerTest.typeOf(body));
             connection.setDoOutput(true);
             try (OutputStream out = connection.getOutputStream()) {
                 out.write(body);
@@ -325,8 +326,8 @@ class ServerLimitsTest {
     private String rawRequest(String header) throws IOException {
         try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), server.address().getPort())) {
             socket.setSoTimeout(20000);
-            socket.getOutputStream().write(("POST /v1/invoice/validate HTTP/1.1\r\nHost: localhost\r\n" + header
-                    + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().write(("POST /v1/invoice/validate HTTP/1.1\r\nHost: localhost\r\n"
+                    + "Content-Type: application/json\r\n" + header + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             socket.getOutputStream().flush();
             // Only the status line: the server keeps the connection open for a body that never comes.
             StringBuilder line = new StringBuilder();

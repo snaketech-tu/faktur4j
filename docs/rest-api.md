@@ -42,7 +42,8 @@ The memory the bodies can take is at most (`--threads` + `--queue`) × `--max-bo
 ```shell
 openssl rand -hex 32 > token.txt
 faktur4j serve --host 0.0.0.0 --token-file token.txt
-curl -H "Authorization: Bearer $(cat token.txt)" --data-binary @invoice.json http://localhost:8080/v1/invoice/validate
+curl -H "Authorization: Bearer $(cat token.txt)" -H "Content-Type: application/json" \
+  --data-binary @invoice.json http://localhost:8080/v1/invoice/validate
 
 docker run --rm -p 8080:8080 -e FAKTUR4J_TOKEN="$(cat token.txt)" ghcr.io/snaketech-tu/faktur4j
 ```
@@ -74,12 +75,20 @@ Invoices are in the [JSON invoice format](json-format.md).
 | `POST /v1/invoice/json` | An invoice as CII or UBL XML, or hybrid PDF | The invoice as JSON |
 | `POST /v1/pdf/verify` | A PDF | The result of the PDF/A check as JSON |
 
-The server tells JSON, XML and PDF apart by the content of the body; the `Content-Type` of the request does not matter.
+Every `POST` needs a `Content-Type` that fits its endpoint, or it is answered with 415 `unsupported-media-type`:
+
+| Endpoints | `Content-Type` |
+|---|---|
+| `/v1/invoice/xml`, `/v1/invoice/pdf` | `application/json` |
+| `/v1/invoice/render`, `/v1/invoice/validate`, `/v1/invoice/json` | `application/json`, `application/xml`, `text/xml`, `application/pdf` or `application/octet-stream` |
+| `/v1/pdf/verify` | `application/pdf` or `application/octet-stream` |
+
+Parameters such as `charset` are allowed. Where several types are taken, the server tells JSON, XML and PDF apart by the content of the body, not by the type. A web page can make a browser send a `POST` with `text/plain`, `multipart/form-data` or `application/x-www-form-urlencoded`, or without a type, to any address without asking it first; these are refused, so that a page cannot use a server on the same machine that has no token. `curl --data-binary` sends `application/x-www-form-urlencoded` unless it is told otherwise with `-H "Content-Type: ..."`.
 
 ### POST /v1/invoice/xml
 
 ```shell
-curl --data-binary @invoice.json "http://localhost:8080/v1/invoice/xml?syntax=ubl&calculate=true"
+curl -H "Content-Type: application/json" --data-binary @invoice.json "http://localhost:8080/v1/invoice/xml?syntax=ubl&calculate=true"
 ```
 
 | Query parameter | Meaning |
@@ -118,11 +127,11 @@ The body is a JSON object:
 ```shell
 jq -n --arg pdf "$(base64 -w0 visual.pdf)" --slurpfile invoice invoice.json \
   '{pdf: $pdf, invoice: $invoice[0], calculate: true}' \
-  | curl --data-binary @- http://localhost:8080/v1/invoice/pdf -o invoice.pdf
+  | curl -H "Content-Type: application/json" --data-binary @- http://localhost:8080/v1/invoice/pdf -o invoice.pdf
 
 # Without a PDF of your own
 jq -n --slurpfile invoice invoice.json '{render: true, invoice: $invoice[0]}' \
-  | curl --data-binary @- http://localhost:8080/v1/invoice/pdf -o invoice.pdf
+  | curl -H "Content-Type: application/json" --data-binary @- http://localhost:8080/v1/invoice/pdf -o invoice.pdf
 ```
 
 ### POST /v1/invoice/render
@@ -130,7 +139,8 @@ jq -n --slurpfile invoice invoice.json '{render: true, invoice: $invoice[0]}' \
 Draws the invoice and answers with a PDF/A-3 file without embedded XML. The invoice is drawn as it is; its business rules are not checked. Takes the query parameters `language` (`de` or `en`) and `calculate`.
 
 ```shell
-curl --data-binary @invoice.xml "http://localhost:8080/v1/invoice/render?language=en" -o invoice.pdf
+curl -H "Content-Type: application/xml" --data-binary @invoice.xml "http://localhost:8080/v1/invoice/render?language=en" \
+  -o invoice.pdf
 ```
 
 ### POST /v1/invoice/validate
@@ -163,6 +173,7 @@ Every error is a JSON object with a code and a message:
 | 400 | `unreadable` | The body cannot be read: broken JSON or XML, an unknown property of the invoice, a file that is not a PDF, a logo that is not an image. |
 | 404 | `not-found` | No such endpoint. |
 | 405 | `method-not-allowed` | The wrong HTTP method. |
+| 415 | `unsupported-media-type` | The `Content-Type` of the body is missing or not one the endpoint takes. |
 | 401 | `unauthorized` | The server has a token, and the request does not carry it. |
 | 403 | `convert-not-allowed` | `convert` is `true`, but the server was not started with `--allow-convert`. |
 | 413 | `too-large` | The body is larger than the limit. |

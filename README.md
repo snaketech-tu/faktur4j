@@ -283,15 +283,16 @@ services:
 
 ```shell
 # JSON in, XML out; calculate=true lets the server work out the totals
-curl --data-binary @invoice.json "http://localhost:8080/v1/invoice/xml?calculate=true" -o invoice.xml
+curl -H "Content-Type: application/json" --data-binary @invoice.json "http://localhost:8080/v1/invoice/xml?calculate=true" \
+  -o invoice.xml
 
 # A hybrid PDF with a rendered invoice
 jq -n --slurpfile invoice invoice.json '{render: true, invoice: $invoice[0]}' \
-  | curl --data-binary @- http://localhost:8080/v1/invoice/pdf -o invoice.pdf
+  | curl -H "Content-Type: application/json" --data-binary @- http://localhost:8080/v1/invoice/pdf -o invoice.pdf
 
 # Check an invoice you received, and read it as JSON
-curl --data-binary @incoming.pdf http://localhost:8080/v1/invoice/validate
-curl --data-binary @incoming.pdf http://localhost:8080/v1/invoice/json
+curl -H "Content-Type: application/pdf" --data-binary @incoming.pdf http://localhost:8080/v1/invoice/validate
+curl -H "Content-Type: application/pdf" --data-binary @incoming.pdf http://localhost:8080/v1/invoice/json
 ```
 
 | Method and path | Does |

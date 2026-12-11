@@ -27,9 +27,12 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -63,6 +66,15 @@ final class Server {
     private static final String JSON = "application/json; charset=utf-8";
     private static final String XML = "application/xml; charset=utf-8";
     private static final String PDF = "application/pdf";
+    /** The media types of a body that is JSON. */
+    private static final Set<String> JSON_BODY = Collections.singleton("application/json");
+    /** The media types of a body that is an invoice as JSON, XML or PDF; the server reads which from the body. */
+    private static final Set<String> INVOICE_BODY = Collections.unmodifiableSet(new LinkedHashSet<String>(
+            Arrays.asList("application/json", "application/xml", "text/xml", "application/pdf",
+                    "application/octet-stream")));
+    /** The media types of a body that is a PDF. */
+    private static final Set<String> PDF_BODY = Collections.unmodifiableSet(new LinkedHashSet<String>(
+            Arrays.asList("application/pdf", "application/octet-stream")));
     private static final Set<String> QUERY_PARAMETERS = new HashSet<String>(Arrays.asList(
             "syntax", "rules", "calculate", "validate", "language"));
     private static final Set<String> HYBRID_PROPERTIES = new HashSet<String>(Arrays.asList(
@@ -302,31 +314,31 @@ final class Server {
                 respond(exchange, 200, JSON, InvoiceJsonSchema.toJson().getBytes(StandardCharsets.UTF_8));
                 return;
             case "/v1/invoice/xml":
-                method(exchange, "POST");
+                post(exchange, JSON_BODY);
                 process(exchange, XML, body -> Documents.xml(prepared(body, query), query.get("syntax")));
                 return;
             case "/v1/invoice/json":
-                method(exchange, "POST");
+                post(exchange, INVOICE_BODY);
                 process(exchange, JSON, body -> InvoiceJsonWriter.create()
                         .toBytes(Documents.prepare(Documents.read(body), flag(query, "calculate", false), false,
                                 null)));
                 return;
             case "/v1/invoice/render":
-                method(exchange, "POST");
+                post(exchange, INVOICE_BODY);
                 process(exchange, PDF, body -> Documents.render(Documents.prepare(Documents.read(body),
                         flag(query, "calculate", false), false, null), query.get("language"), null));
                 return;
             case "/v1/invoice/validate":
-                method(exchange, "POST");
+                post(exchange, INVOICE_BODY);
                 process(exchange, JSON, body -> ValidationResultJson.toJson(Documents.validate(body,
                         flag(query, "calculate", false), query.get("rules"))).getBytes(StandardCharsets.UTF_8));
                 return;
             case "/v1/invoice/pdf":
-                method(exchange, "POST");
+                post(exchange, JSON_BODY);
                 process(exchange, PDF, this::hybrid);
                 return;
             case "/v1/pdf/verify":
-                method(exchange, "POST");
+                post(exchange, PDF_BODY);
                 process(exchange, JSON, body -> {
                     PdfAReport report = PdfAValidator.create().validate(body);
                     Map<String, Object> result = new LinkedHashMap<String, Object>();
@@ -341,7 +353,7 @@ final class Server {
                 if (extra == null) {
                     throw new HttpError(404, "not-found", "There is no " + path + ".");
                 }
-                method(exchange, "POST");
+                post(exchange, INVOICE_BODY);
                 process(exchange, "application/octet-stream", extra);
         }
     }
@@ -565,6 +577,25 @@ final class Server {
             exchange.getResponseHeaders().set("Allow", expected);
             throw new HttpError(405, "method-not-allowed", "Use " + expected + " for "
                     + exchange.getRequestURI().getPath() + ".");
+        }
+    }
+
+    /**
+     * Refuses the request unless it is a POST with a body of one of the given media types. A web page
+     * can send any site a POST with {@code text/plain}, {@code multipart/form-data} or
+     * {@code application/x-www-form-urlencoded}, or with no type, without asking it first; a server on
+     * the same machine without a token would otherwise do what such a page asks.
+     */
+    private static void post(HttpExchange exchange, Set<String> types) {
+        method(exchange, "POST");
+        String header = exchange.getRequestHeaders().getFirst("Content-Type");
+        int parameters = header == null ? -1 : header.indexOf(';');
+        String type = header == null ? null
+                : (parameters < 0 ? header : header.substring(0, parameters)).trim().toLowerCase(Locale.ROOT);
+        if (type == null || !types.contains(type)) {
+            throw new HttpError(415, "unsupported-media-type", (type == null ? "The request has no Content-Type"
+                    : "The Content-Type " + type + " is not taken here") + "; send the body as "
+                    + String.join(", ", types) + ".");
         }
     }
 
