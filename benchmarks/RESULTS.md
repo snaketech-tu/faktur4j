@@ -2,6 +2,8 @@
 
 The reports of the full runs on a cloud virtual machine: time and allocation (`./gradlew -p benchmarks jmh`) of 2026-12-04, memory (`./gradlew -p benchmarks memory`) of 2026-12-05. What is measured, and what the numbers do and do not say, is in the [README](README.md).
 
+These runs are older than two changes to the benchmarks: validation and rendering now get 10 warm-up and 10 measured iterations instead of 3 and 5, and a JVM that measures writing builds only the model of its own library. The next full run will narrow the error margins of Mustang's validation and rendering.
+
 - faktur4j from the working tree, Mustang 2.26.0
 - JVM: OpenJDK 64-Bit Server VM 21.0.13.1+2-1-24.04.1-Ubuntu, heap fixed at 1 GB, default collector
 - Machine: Linux amd64, 4 processors, one benchmark thread

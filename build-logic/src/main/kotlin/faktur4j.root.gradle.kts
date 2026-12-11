@@ -19,6 +19,9 @@ val cleanRoomCheck = tasks.register<CleanRoomCheck>("cleanRoomCheck") {
         // The benchmarks are a build of their own that measures that code base through its
         // released jars. No library module can depend on them.
         exclude("benchmarks/**")
+        // Another checkout inside this one, such as a git worktree, is not part of it; its
+        // benchmarks would fail the check.
+        exclude { it.isDirectory && it.file.resolve(".git").exists() }
     })
     forbiddenPatterns = listOf("org[./]mustangproject")
     // The files that state or enforce the rule have to name what is forbidden.

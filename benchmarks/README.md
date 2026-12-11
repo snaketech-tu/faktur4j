@@ -6,29 +6,38 @@ This directory is a Gradle build of its own. It is the only place in the reposit
 
 ## Results in short
 
-The full report is in [RESULTS.md](RESULTS.md). Measured with Mustang 2.26.0 on JDK 21, an invoice with 10 lines:
+The full report is in [RESULTS.md](RESULTS.md). Measured with Mustang 2.26.0 on JDK 21, an invoice with 10 lines, for the four tasks in which both libraries do the same work:
 
 | Task | faktur4j | Mustang | faktur4j is faster by | faktur4j allocates less by |
 |---|---:|---:|---:|---:|
 | Write CII XML, with totals | 65 µs | 474 µs | 7 times | 2 times |
 | Read CII XML | 144 µs | 18.9 ms | 131 times | 187 times |
-| Validate CII XML (not the same checks) | 149 µs | 57.4 ms | 385 times | 335 times |
 | Write a hybrid PDF | 1.4 ms | 15.8 ms | 11 times | 10 times |
 | Read a hybrid PDF | 0.35 ms | 20.5 ms | 58 times | 78 times |
-| Render the invoice as PDF (not the same layout) | 6.3 ms | 930 ms | 147 times | 53 times |
 
-For the first call in a new JVM (cold start), faktur4j is between 1.5 and 39 times faster. The closest result is the first hybrid PDF: 0.49 s against 0.73 s.
+For the first call in a new JVM (cold start), faktur4j is between 1.5 and 21 times faster in these tasks. The closest result is the first hybrid PDF: 0.49 s against 0.73 s.
 
-Memory, measured in three ways for the same tasks:
+Memory, measured in three ways for the same four tasks:
 
 | | faktur4j | Mustang |
 |---|---:|---:|
-| Allocated per call (10 lines) | 0.2 to 4 MB | 0.5 to 213 MB |
-| Smallest heap the task runs in | 2 to 13 MB | 11 to 95 MB |
-| Heap kept after the calls | 2.5 to 10 MB | 9 to 32 MB |
-| Classes loaded | 1100 to 2700 | 1900 to 6200 |
+| Allocated per call (10 lines) | 0.2 to 0.9 MB | 0.5 to 33 MB |
+| Smallest heap the task runs in (10 lines) | 2 to 11 MB | 11 to 19 MB |
+| Heap kept after the calls | 2.5 to 10 MB | 9 to 17 MB |
+| Classes loaded | 1100 to 2700 | 1900 to 3100 |
 
-The smallest heap of faktur4j is 1.7 to 8 times below that of Mustang, depending on the task. That gap is much smaller than the gap in allocation: most of what Mustang allocates is garbage that the collector frees again at once, which costs time more than it costs heap.
+The smallest heap of faktur4j is 1.7 to 5.5 times below that of Mustang, depending on the task. That gap is much smaller than the gap in allocation: most of what Mustang allocates is garbage that the collector frees again at once, which costs time more than it costs heap.
+
+### Validation and rendering: not the same work
+
+Both libraries validate an invoice and render it as PDF, and both tasks are measured, but the two libraries do different work in them. The times below show what each costs; they are no measure of which library does the same job faster, and so they carry no factor.
+
+| Task | faktur4j does | Mustang does | faktur4j | Mustang |
+|---|---|---|---:|---:|
+| Validate CII XML | reads the invoice and checks its own implementation of the EN16931 rules in Java | checks the XML schema and the official Schematron rules (with Saxon), and checks of its own | 149 µs | 57.4 ms |
+| Render the invoice as PDF | draws a fixed A4 layout with PDFBox | transforms the XML to XSL-FO and renders it with Apache FOP | 6.3 ms | 930 ms |
+
+For these two tasks the smallest heap is 5 to 9 MB for faktur4j and 35 to 55 MB for Mustang (10 lines).
 
 faktur4j was not slower and did not need more memory in any measurement. Read the next section before quoting a number.
 
@@ -73,7 +82,8 @@ Memory is measured by a second program, because JMH only tells how much a call a
 - **The same bytes.** The files to read are written once before the first measurement. Both libraries get the very same XML and PDF.
 - **Proven, not assumed.** `EquivalenceTest` runs the measured methods and checks that both libraries produce the same totals, read the same values, accept the same valid invoice, refuse the same broken one and read each other's hybrid PDFs.
 - **Public API, default settings.** Mustang is used through its documented classes, with a new object per call as its documentation does. No internals are called and nothing is tuned for either side.
-- **The same JVM.** Every measurement runs in its own JVM with the same fixed heap of 1 GB. Building the invoice model is not part of any measurement.
+- **The same JVM.** Every measurement runs in its own JVM with the same fixed heap of 1 GB. Building the invoice model is not part of any measurement, and a JVM builds only the model of the library it measures, so that no class of the other library is loaded in it.
+- **Enough calls.** Validating and rendering take Mustang about a second per call. These two benchmarks get 10 warm-up and 10 measured iterations of 2 seconds per JVM instead of 3 and 5, so that the JIT compiler has finished before the measurement and enough calls are measured. The faktur4j side of them gets the same.
 - **No log output.** Mustang logs through SLF4J; no backend is installed, so neither library spends time writing logs.
 
 ## Running
@@ -82,8 +92,8 @@ The build needs the same JDK as the library build (17 or newer).
 
 ```shell
 ./gradlew -p benchmarks test                     # proves that both libraries do the same work
-./gradlew -p benchmarks jmh                      # the full run, about 35 minutes
-./gradlew -p benchmarks jmh -Pmode=quick         # about 5 minutes, wide error margins
+./gradlew -p benchmarks jmh                      # the full run, about 45 minutes
+./gradlew -p benchmarks jmh -Pmode=quick         # about 6 minutes, wide error margins
 ./gradlew -p benchmarks jmh -Pmode=smoke         # only proves that every benchmark runs
 ./gradlew -p benchmarks jmh -Ppattern=ReadCii    # only the benchmarks whose name matches
 ./gradlew -p benchmarks memory                   # smallest heap and kept memory, about 15 minutes

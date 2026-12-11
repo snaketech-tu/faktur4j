@@ -6,6 +6,7 @@ import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
+import org.openjdk.jmh.infra.BenchmarkParams;
 
 /** Invoice model and a PDF/A-3 file to a hybrid PDF. */
 @State(Scope.Benchmark)
@@ -19,12 +20,21 @@ public class WriteHybridPdfBenchmark {
     private Invoice faktur4jDraft;
     private org.mustangproject.Invoice mustangInvoice;
 
-    /** Builds the two models and the PDF that both libraries embed the invoice in. */
+    /**
+     * Reads the PDF that both libraries embed the invoice in and builds the model of the library
+     * that is measured. The model of the other library is not built, so that none of its classes
+     * are loaded in this JVM.
+     *
+     * @param params the benchmark that runs in this JVM
+     */
     @Setup
-    public void setUp() {
+    public void setUp(BenchmarkParams params) {
         pdfA = Inputs.pdfA(lines);
-        faktur4jDraft = Faktur4jInvoices.draft(lines);
-        mustangInvoice = MustangInvoices.invoice(lines);
+        if (params.getBenchmark().endsWith(".mustang")) {
+            mustangInvoice = MustangInvoices.invoice(lines);
+        } else {
+            faktur4jDraft = Faktur4jInvoices.draft(lines);
+        }
     }
 
     /**

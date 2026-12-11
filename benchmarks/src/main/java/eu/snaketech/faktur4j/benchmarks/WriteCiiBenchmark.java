@@ -6,6 +6,7 @@ import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
+import org.openjdk.jmh.infra.BenchmarkParams;
 
 /** Invoice model to CII XML, including the calculation of the totals. */
 @State(Scope.Benchmark)
@@ -18,11 +19,19 @@ public class WriteCiiBenchmark {
     private Invoice faktur4jDraft;
     private org.mustangproject.Invoice mustangInvoice;
 
-    /** Builds the two models; building them is not measured. */
+    /**
+     * Builds the model of the library that is measured; building it is not measured. The model of
+     * the other library is not built, so that none of its classes are loaded in this JVM.
+     *
+     * @param params the benchmark that runs in this JVM
+     */
     @Setup
-    public void setUp() {
-        faktur4jDraft = Faktur4jInvoices.draft(lines);
-        mustangInvoice = MustangInvoices.invoice(lines);
+    public void setUp(BenchmarkParams params) {
+        if (params.getBenchmark().endsWith(".mustang")) {
+            mustangInvoice = MustangInvoices.invoice(lines);
+        } else {
+            faktur4jDraft = Faktur4jInvoices.draft(lines);
+        }
     }
 
     /**
