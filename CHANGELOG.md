@@ -10,6 +10,7 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
+- `HybridPdfWriter` gives the attachments of a PDF/A-2 input what PDF/A-3 asks of every embedded file: a relationship (`Unspecified`), a place among the associated files of the document, and a MIME type and file name where they are missing. The result failed veraPDF before (ISO 19005-3, 6.8). Its Javadoc and the README say which differences between PDF/A-1 and PDF/A-3 it cannot repair.
 - `HybridPdfWriter` removes the `bytes` and `encoding` attributes from the `xpacket` header of the XMP metadata, which PDF/A-1 allows and PDF/A-3 forbids, and it also replaces a Factur-X or ZUGFeRD extension schema written in the short attribute form of RDF, which it left as a second schema before.
 
 ## [1.2.1] - 2026-12-07

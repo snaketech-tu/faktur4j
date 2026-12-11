@@ -372,6 +372,7 @@ For a hybrid invoice the visible PDF comes from the library, which renders it fr
 `HybridPdfWriter` takes a PDF/A-1, PDF/A-2 or PDF/A-3 file, attaches the XML as Factur-X and ZUGFeRD ask for it, describes it in the metadata and marks the result as PDF/A-3. An invoice that is already embedded is replaced; other attachments stay.
 
 - A PDF that does not claim to be PDF/A is refused with a `NotPdfAException`. Encrypted files and PDF/A-4 are refused as well.
+- PDF/A-3 input changes in nothing but the invoice and its metadata. Attachments of PDF/A-2 input become associated files with the relationship `Unspecified`, as PDF/A-3 asks. PDF/A-1 is not a subset of PDF/A-3: a few PDF/A-1 files break rules that came with PDF/A-2 in their fonts or page content (a string longer than 32767 bytes, the `.notdef` glyph), which the writer cannot repair, so check the result of PDF/A-1 input.
 - The writer trusts the claim of the input. `PdfAValidator` in `faktur4j-verapdf` checks the result with veraPDF where the input is not known to be sound.
 - `HybridPdfReader` finds the invoice by its file name (`factur-x.xml`, `xrechnung.xml`, `zugferd-invoice.xml`), also in files that are not quite valid PDF/A.
 - `HybridPdfCheck` checks a hybrid invoice you received as a whole: how the XML is embedded, its business rules, and whether the visible PDF shows the same invoice number, dates, parties, totals and IBAN as the XML. The PDF and the XML are two views of one invoice and must not contradict each other.
