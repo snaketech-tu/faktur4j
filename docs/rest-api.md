@@ -27,17 +27,19 @@ The environment variable `FAKTUR4J_TOKEN` sets the token as well; `--token-file`
 
 ## Protection
 
-The server protects itself, so it can run without a gateway in front of it:
+The server limits what one request and all requests together can take, so that a mistake or a misbehaving program cannot take it down. It does not tell its callers apart, though, and has no TLS: see [What needs a proxy](#what-needs-a-proxy).
 
-- **Size:** a body above `--max-body-mb` is refused with 413. When its `Content-Length` already says so, it is refused before it is read, even on a busy server.
-- **Slow clients:** a request that has not arrived completely within `--request-timeout`, and an answer that is not taken in time, lose their connection. Idle connections are closed after 30 seconds. At 30 seconds a body of 32 MB needs about 10 Mbit/s; raise `--request-timeout` if large files come over slow links. Every connection that the server lets in (`--max-connections`) gets a thread of its own to read its request, so clients that send slowly cannot hold up the others or `GET /health`. Java versions before 21 do not limit the connections; there, put a gateway in front of the server if very many clients may connect at once.
-- **Load:** at most `--threads` requests are worked on at once, and at most `--queue` more wait. A request beyond that is answered at once with 503 `busy` and `Retry-After: 1`, and so is one that has waited `--request-timeout` for a worker. `GET /health` is always answered.
-- **Long work:** work that takes longer than `--processing-timeout` is answered with 503 `timeout` and interrupted. Work that does not stop keeps its worker until it ends, so it still counts against `--threads`. The conversion with Ghostscript ends after 120 seconds in any case.
+- **Size:** a body above `--max-body-mb` is refused with 413. When its `Content-Length` already says so, it is refused before it is read.
+- **Slow clients:** a request that has not arrived completely, head and body, within `--request-timeout` loses its connection, and so does an answer that is not taken in time. Idle connections are closed after 30 seconds. At 30 seconds a body of 32 MB needs about 10 Mbit/s; raise `--request-timeout` if large files come over slow links. Every connection that the server lets in (`--max-connections`) gets a thread of its own to read its request, and a request takes a place among the workers and in the queue only when its body has arrived, so clients that send slowly cannot hold up the others or `GET /health`.
+- **Memory for bodies:** the bodies that are being read, wait or are worked on take at most (`--threads` + `--queue`) × `--max-body-mb` together, 768 MB with the defaults. A body takes memory as it arrives, not as its `Content-Length` announces. A body that finds no room is answered with 503 `busy`.
+- **Load:** at most `--threads` requests are worked on at once, and at most `--queue` more wait. A request beyond that is answered with 503 `busy` and `Retry-After: 1`, and so is one that has waited `--request-timeout` for a worker. `GET /health` is always answered.
+- **Long work:** work that takes longer than `--processing-timeout` is answered with 503 `timeout`, and its thread is interrupted. Most of the work does not stop when it is interrupted: reading JSON, XML and PDF and the PDF/A check with veraPDF go on until they end. Such work keeps its worker and the memory of its body until then, so it still counts against `--threads` and the memory for bodies, and the log of the server says so. A few inputs that take very long can therefore keep every worker busy for a while, and the server answers 503 `busy` meanwhile. Ghostscript is stopped after 120 seconds in any case.
 - **Callers:** with a token, every request but `GET /health` needs the header `Authorization: Bearer <token>`; without it the answer is 401.
+- **Web pages:** a `POST` needs a `Content-Type` that fits the endpoint (see [Endpoints](#endpoints)), so that a web page cannot have a browser send requests to a server on the same machine.
 
-The answers 401, 413 and 503 `busy` come before the body is read. A client that is still sending a large body may then see its connection closed instead of the answer; treat that like a 503 and try again later.
+The answers 401, 405, 415, and 413 for an announced length, come before the body is read; 503 `busy` comes when the body has arrived, or while it arrives if the memory for bodies is full. A client that is still sending its body may see its connection closed instead of the answer; treat that like a 503 and try again later.
 
-The memory the bodies can take is at most (`--threads` + `--queue`) × `--max-body-mb`, 768 MB with the defaults, plus what the work on them needs. Lower the limits, or give the JVM more memory (`JAVA_OPTS=-Xmx2g`), to match the machine.
+The work on a body needs memory beyond the body itself, which the server does not limit: the decoded PDF of `POST /v1/invoice/pdf` and the text of its Base64, the PDF as PDFBox reads it, the result. It is often a few times the size of the body. Give the JVM room for the bodies and for a few times `--max-body-mb` for each of `--threads`, with the defaults about 2 GB (`JAVA_OPTS=-Xmx2g`), or lower the limits to match the machine.
 
 ```shell
 openssl rand -hex 32 > token.txt
@@ -48,9 +50,16 @@ curl -H "Authorization: Bearer $(cat token.txt)" -H "Content-Type: application/j
 docker run --rm -p 8080:8080 -e FAKTUR4J_TOKEN="$(cat token.txt)" ghcr.io/snaketech-tu/faktur4j
 ```
 
-The receive and send timeouts and the connection limit are settings of the HTTP server built into Java (`sun.net.httpserver.maxReqTime`, `sun.net.httpserver.maxRspTime` and `jdk.httpserver.maxConnections`); a value given as a system property wins over the option.
+The receive and send timeouts and the connection limit are settings of the HTTP server built into Java (`sun.net.httpserver.maxReqTime`, `sun.net.httpserver.maxRspTime` and `jdk.httpserver.maxConnections`). Java reads them once per process, when the server starts, and a value given as a system property (`JAVA_OPTS=-Dsun.net.httpserver.maxReqTime=60`) wins over the option. Java versions that do not know `jdk.httpserver.maxConnections` do not limit the connections: it came with Java 21, which the Docker image has.
 
-The server has no TLS. Inside a private network or a cluster it can be reached directly; over the internet, put a TLS terminating proxy or load balancer in front of it.
+### What needs a proxy
+
+Inside a private network or a cluster, with callers you trust, the server can be reached directly. Where it can be reached from the internet or by callers you do not trust, put a reverse proxy, gateway or load balancer in front of it for what the server does not do:
+
+- **TLS.** The server speaks plain HTTP.
+- **Limits per caller.** The limits of the server hold for all callers together. One caller that sends many requests or many large bodies at once makes the others wait or get 503 `busy`; limit the requests, connections and bandwidth of each address in the proxy.
+- **The number of connections** on Java versions before 21, which do not apply `--max-connections`.
+- **Work that cannot be interrupted.** A caller who sends inputs that take very long to read can keep the workers busy (see *Long work* above); limit who may call, and restart a server whose requests keep ending in 503 `timeout`.
 
 ### Ghostscript
 

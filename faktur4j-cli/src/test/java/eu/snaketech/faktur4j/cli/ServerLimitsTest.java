@@ -279,6 +279,102 @@ class ServerLimitsTest {
     }
 
     @Test
+    void slowBodiesDoNotTakeThePlacesOfOthers() throws Exception {
+        start(ServerLimits.defaults().withWorkers(1, 1));
+        // More clients than workers and queue places that send a complete head, then a byte of the body and
+        // then nothing: they hold their connections, but no place among the workers.
+        java.util.List<Socket> slow = new java.util.ArrayList<>();
+        try {
+            for (int i = 0; i < 24; i++) {
+                slow.add(slowBody(1000, 1));
+            }
+            Thread.sleep(300);
+            assertThat(post("/v1/invoice/validate", JSON).status).isEqualTo(200);
+            assertThat(post("/test/echo", SMALL).status).isEqualTo(200);
+        } finally {
+            for (Socket socket : slow) {
+                socket.close();
+            }
+        }
+    }
+
+    @Test
+    void theBodiesTogetherTakeNoMoreMemoryThanTheLimitsAllow() throws Exception {
+        int maxBody = 1024 * 1024;
+        start(ServerLimits.defaults().withMaxBody(maxBody).withWorkers(1, 0));
+        // One worker and no queue: the bodies may take 1 MB together. This client takes nearly all of it.
+        Socket large = slowBody(maxBody - 1000, 700 * 1024);
+        try {
+            Response busy = null;
+            for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20); System.nanoTime() < end; ) {
+                busy = post("/v1/invoice/validate", JSON);
+                if (busy.status == 503) {
+                    break;
+                }
+                Thread.sleep(50);
+            }
+            assertThat(busy.status).isEqualTo(503);
+            assertThat(busy.retryAfter).isEqualTo("1");
+            assertThat(busy.body).contains("\"busy\"");
+            assertThat(call("GET", "/health", null, null).status).isEqualTo(200);
+        } finally {
+            large.close();
+        }
+        // When the large body is given up, its memory is free again.
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (server.bodyBytes() > 0 && System.nanoTime() < end) {
+            Thread.sleep(20);
+        }
+        assertThat(server.bodyBytes()).isZero();
+        assertThat(post("/v1/invoice/validate", JSON).status).isEqualTo(200);
+    }
+
+    @Test
+    void everyRequestGivesTheMemoryOfItsBodyBack() throws Exception {
+        start(ServerLimits.defaults().withMaxBody(1024 * 1024).withWorkers(1, 0).withTimeouts(30, 1));
+        final CountDownLatch ended = new CountDownLatch(1);
+        server.addEndpoint("/test/stubborn", body -> {
+            // Work that ignores the interrupt and ends a while after its timeout.
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (System.nanoTime() < end) {
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException e) {
+                    // Ignored, as by a parser that does not look at interrupts.
+                }
+            }
+            ended.countDown();
+            return body;
+        });
+
+        assertThat(post("/test/echo", SMALL).status).isEqualTo(200);
+        assertThat(post("/v1/invoice/validate", "{".getBytes(StandardCharsets.UTF_8)).status).isEqualTo(400);
+        assertThat(post("/test/stubborn", SMALL).status).isEqualTo(503);
+        // The work that timed out still holds its worker and its body.
+        assertThat(server.bodyBytes()).isEqualTo(1);
+        assertThat(ended.await(20, TimeUnit.SECONDS)).isTrue();
+
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (server.bodyBytes() > 0 && System.nanoTime() < end) {
+            Thread.sleep(20);
+        }
+        assertThat(server.bodyBytes()).isZero();
+        assertThat(post("/test/echo", SMALL).status).isEqualTo(200);
+        assertThat(server.bodyBytes()).isZero();
+    }
+
+    /** Opens a connection that sends the head of a POST and the start of its body, then waits. */
+    private Socket slowBody(int length, int sent) throws IOException {
+        Socket socket = new Socket(InetAddress.getLoopbackAddress(), server.address().getPort());
+        socket.getOutputStream().write(("POST /v1/invoice/validate HTTP/1.1\r\nHost: localhost\r\n"
+                + "Content-Type: application/json\r\nContent-Length: " + length + "\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        socket.getOutputStream().write(new byte[sent]);
+        socket.getOutputStream().flush();
+        return socket;
+    }
+
+    @Test
     void theConnectionPoolGrowsOnlyWhileEveryThreadIsBusy() throws Exception {
         java.util.concurrent.ThreadPoolExecutor pool = Server.growingPool("test-", 2, 5);
         try {

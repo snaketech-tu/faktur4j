@@ -14,6 +14,11 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 - **`faktur4j serve` needs a `Content-Type` that fits the endpoint** and answers others with 415 `unsupported-media-type`: `application/json` for `/v1/invoice/xml` and `/v1/invoice/pdf`; JSON, XML, PDF or `application/octet-stream` for the endpoints that read any invoice; PDF or `application/octet-stream` for `/v1/pdf/verify` ([docs/rest-api.md](docs/rest-api.md#endpoints)). The types that a web page can send without asking first, and a missing type, are refused, so that a page in a browser can no longer use a server on the same machine that has no token. Clients that sent no type, or `curl --data-binary` without `-H "Content-Type: ..."`, have to send one now.
 - Ghostscript gets only the environment variables it needs, no longer the token of the server. It works in a directory of its own, is stopped when it writes more than four times the size of the PDF (at least 32 MB), and its messages no longer name that directory. A stopped Ghostscript is waited for before its files are deleted, and a temporary directory with characters outside ASCII no longer breaks the conversion.
 
+### Fixed
+
+- `faktur4j serve`: clients that sent a complete head and then their body very slowly held a place among the workers and in the queue until the request timeout, so 24 of them could keep the server answering 503 "busy". A request now takes its place only when its body has arrived; the bodies being read take memory, not places.
+- `faktur4j serve` keeps the memory of the bodies within (`--threads` + `--queue`) × `--max-body-mb`, as the documentation said: a body takes memory as it arrives, not as its `Content-Length` announces, a body that finds no room is answered with 503 "busy", and work that runs past its timeout keeps counting against the limit until it ends. Bodies are no longer copied when they are read, and the Base64 of `POST /v1/invoice/pdf` is decoded without copies of its text. [docs/rest-api.md](docs/rest-api.md#protection) now also says what the work needs beyond the bodies, that most of the work cannot be interrupted, and what needs a proxy in front of the server.
+
 ## [1.2.1] - 2026-12-07
 
 ### Security

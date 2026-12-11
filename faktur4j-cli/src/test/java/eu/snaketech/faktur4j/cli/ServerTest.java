@@ -452,6 +452,24 @@ class ServerTest {
     }
 
     @Test
+    void base64IsDecodedWithLineBreaksAndWithoutPadding() {
+        java.util.Random random = new java.util.Random(7);
+        for (int length : new int[] {0, 1, 2, 3, 4, 3071, 3072, 3073, 10000}) {
+            byte[] data = new byte[length];
+            random.nextBytes(data);
+            String plain = Base64.getEncoder().encodeToString(data);
+            assertThat(Server.decodeBase64(plain)).isEqualTo(data);
+            assertThat(Server.decodeBase64(Base64.getMimeEncoder().encodeToString(data))).isEqualTo(data);
+            assertThat(Server.decodeBase64(" \t" + plain.replace("=", "") + "\r\n")).isEqualTo(data);
+        }
+        for (String broken : new String[] {"!!!!", "AA==AA", "A", "AAAAA", "AAA==", "AB=", "AA===", "AAé=",
+                "AAAA\u00e9AAA"}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> Server.decodeBase64(broken)).as(broken)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
     void aBodyThatIsTooLargeIsRefused() throws IOException {
         // Chunked, so that the server finds out while reading; a declared length is checked in ServerLimitsTest.
         Response tooLarge = call("POST", "/v1/invoice/validate", new byte[1024 * 1024 + 1], true);
