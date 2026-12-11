@@ -265,8 +265,13 @@ public final class CiiWriter {
         document.add("ram:TypeCode", invoice.typeCode());
         dateTime(document.add("ram:IssueDateTime"), "udt", invoice.issueDate());
         for (InvoiceNote note : invoice.notes()) {
+            boolean subject = note.subjectCode() != null && !note.subjectCode().isEmpty();
+            if (note.text().isEmpty() && !subject) {
+                continue;
+            }
             XmlElement included = document.add("ram:IncludedNote");
-            included.add("ram:Content", note.text());
+            // Below EXTENDED the schemas require the content, even for a note with a subject only.
+            included.add(XmlElement.of("ram:Content").text(note.text()).keep());
             included.add("ram:SubjectCode", note.subjectCode());
         }
     }

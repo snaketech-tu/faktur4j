@@ -11,17 +11,22 @@ import eu.snaketech.faktur4j.core.model.DirectDebit;
 import eu.snaketech.faktur4j.core.model.Identifier;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.InvoiceLine;
+import eu.snaketech.faktur4j.core.model.InvoiceNote;
 import eu.snaketech.faktur4j.core.model.Payee;
 import eu.snaketech.faktur4j.core.model.PaymentInstructions;
 import eu.snaketech.faktur4j.core.model.PrecedingInvoiceReference;
 import eu.snaketech.faktur4j.core.model.PriceDetails;
+import eu.snaketech.faktur4j.core.model.Profile;
 import eu.snaketech.faktur4j.core.model.Seller;
 import eu.snaketech.faktur4j.core.samples.SampleInvoices;
 import eu.snaketech.faktur4j.core.types.Quantity;
 import eu.snaketech.faktur4j.core.types.UnitPrice;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class CiiWriterTest {
 
@@ -147,5 +152,21 @@ class CiiWriterTest {
                 .contains("<ram:GrossPriceProductTradePrice><ram:ChargeAmount>2</ram:ChargeAmount>"
                         + "</ram:GrossPriceProductTradePrice>")
                 .doesNotContain("NetPriceProductTradePrice");
+    }
+
+    /** A note from UBL such as "#REG#" has a subject code but no text; the schema still wants the content. */
+    @ParameterizedTest
+    @EnumSource(value = Profile.class, names = {"BASIC_WL", "BASIC", "EN16931"})
+    void writesTheContentOfANoteWithoutText(Profile profile) {
+        Invoice invoice = SampleInvoices.standard().toBuilder()
+                .notes(Arrays.asList(InvoiceNote.of("", "REG"), InvoiceNote.of(""), InvoiceNote.of("Text", "AAI")))
+                .build();
+
+        byte[] xml = CiiWriter.create().profile(profile).toBytes(invoice);
+
+        assertThat(new String(xml, StandardCharsets.UTF_8)).contains("<ram:Content/>");
+        assertThat(FacturXValidator.errors(xml, profile)).isEmpty();
+        assertThat(CiiReader.create().read(xml).notes())
+                .containsExactly(InvoiceNote.of("", "REG"), InvoiceNote.of("Text", "AAI"));
     }
 }
