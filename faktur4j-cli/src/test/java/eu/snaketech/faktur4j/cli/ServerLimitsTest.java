@@ -246,6 +246,34 @@ class ServerLimitsTest {
     }
 
     @Test
+    void runningOutOfMemoryIsAnsweredAndStopsTheServer() throws Exception {
+        start(ServerLimits.defaults());
+        final OutOfMemoryError error = new OutOfMemoryError("Java heap space (thrown by the test)");
+        server.addEndpoint("/test/oom", body -> {
+            throw error;
+        });
+
+        Response failed = post("/test/oom", SMALL);
+
+        assertThat(failed.status).isEqualTo(500);
+        assertThat(failed.body).contains("\"internal-error\"");
+        Future<?> stopped = clients.submit(() -> server.awaitStop());
+        stopped.get(20, TimeUnit.SECONDS);
+        assertThat(server.failure()).isSameAs(error);
+        assertThat(new String(log.toByteArray(), StandardCharsets.UTF_8))
+                .contains("The server stops after java.lang.OutOfMemoryError");
+    }
+
+    @Test
+    void onlyErrorsThatMayBreakTheJvmAreFatal() {
+        assertThat(Server.isFatal(new OutOfMemoryError())).isTrue();
+        assertThat(Server.isFatal(new InternalError())).isTrue();
+        assertThat(Server.isFatal(new StackOverflowError())).isFalse();
+        assertThat(Server.isFatal(new AssertionError())).isFalse();
+        assertThat(Server.isFatal(new IllegalStateException())).isFalse();
+    }
+
+    @Test
     void aDeclaredLengthAboveTheLimitIsRefusedBeforeReading() throws Exception {
         start(ServerLimits.defaults().withMaxBody(1024 * 1024));
 

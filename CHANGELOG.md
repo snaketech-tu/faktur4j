@@ -17,6 +17,7 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 ### Fixed
 
 - `faktur4j serve`: clients that sent a complete head and then their body very slowly held a place among the workers and in the queue until the request timeout, so 24 of them could keep the server answering 503 "busy". A request now takes its place only when its body has arrived; the bodies being read take memory, not places.
+- `faktur4j serve` went on after the work on a request ran out of memory, with a JVM that may no longer work reliably. It now answers that request with 500, stops and ends with exit code 3, so that Docker (`--restart`) or Kubernetes start it again. A stack overflow is still only answered with 500.
 - `faktur4j serve` keeps the memory of the bodies within (`--threads` + `--queue`) × `--max-body-mb`, as the documentation said: a body takes memory as it arrives, not as its `Content-Length` announces, a body that finds no room is answered with 503 "busy", and work that runs past its timeout keeps counting against the limit until it ends. Bodies are no longer copied when they are read, and the Base64 of `POST /v1/invoice/pdf` is decoded without copies of its text. [docs/rest-api.md](docs/rest-api.md#protection) now also says what the work needs beyond the bodies, that most of the work cannot be interrupted, and what needs a proxy in front of the server.
 
 ## [1.2.1] - 2026-12-07

@@ -47,8 +47,10 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The REST server: the commands of the tool over HTTP, for programs in any language.
@@ -108,6 +110,9 @@ final class Server {
     private final byte[] tokenDigest;
     private final PrintStream log;
     private final CountDownLatch stopped = new CountDownLatch(1);
+    private final AtomicBoolean stopping = new AtomicBoolean();
+    /** The error that made the server stop, or {@code null}. */
+    private final AtomicReference<Throwable> failure = new AtomicReference<Throwable>();
     private final Map<String, Work> extraEndpoints = new ConcurrentHashMap<String, Work>();
 
     /**
@@ -248,8 +253,11 @@ final class Server {
         http.start();
     }
 
-    /** Stops the server; requests in progress get up to two seconds to finish. */
+    /** Stops the server; requests in progress get up to two seconds to finish. Later calls do nothing. */
     void stop() {
+        if (!stopping.compareAndSet(false, true)) {
+            return;
+        }
         http.stop(2);
         connections.shutdownNow();
         workers.shutdownNow();
@@ -267,6 +275,33 @@ final class Server {
 
     InetSocketAddress address() {
         return http.getAddress();
+    }
+
+    /**
+     * The error that made the server stop, or {@code null} if it did not stop on its own. The JVM
+     * may not work reliably after it, so the process should end and be started again.
+     */
+    Throwable failure() {
+        return failure.get();
+    }
+
+    /**
+     * Stops the server after an error that may have left the JVM broken: it ran out of memory, or
+     * reports a flaw of its own. A deep recursion ({@link StackOverflowError}) is not among them: it
+     * ends with the stack of its thread, and leaves the rest as it was.
+     */
+    private void failed(Throwable error) {
+        if (failure.compareAndSet(null, error)) {
+            log.println("The server stops after " + error + ": the JVM may not work reliably any more. Start the "
+                    + "server again.");
+            Thread stopper = new Thread(this::stop, "faktur4j-stop");
+            stopper.setDaemon(true);
+            stopper.start();
+        }
+    }
+
+    static boolean isFatal(Throwable error) {
+        return error instanceof VirtualMachineError && !(error instanceof StackOverflowError);
     }
 
     /** The memory that the bodies of requests take now; for tests. */
@@ -507,7 +542,13 @@ final class Server {
                 // Handed over, not kept here, so that the work can let go of the body once it has read it.
                 result.complete(work.run(take()));
             } catch (Throwable e) {
+                // The request is answered with 500 in any case. An error that may have broken the JVM
+                // stops the server too, and goes on to the thread, which ends.
                 result.completeExceptionally(e);
+                if (isFatal(e)) {
+                    failed(e);
+                    throw (VirtualMachineError) e;
+                }
             } finally {
                 synchronized (this) {
                     thread = null;

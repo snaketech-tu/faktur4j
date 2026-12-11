@@ -352,7 +352,8 @@ final class Cli {
         }
         Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "faktur4j-shutdown"));
         server.awaitStop();
-        return OK;
+        // After an error that may have broken the JVM, the process ends so that it can be started again.
+        return server.failure() == null ? OK : FAILED;
     }
 
     private static Arguments serveArguments(List<String> rest) {
