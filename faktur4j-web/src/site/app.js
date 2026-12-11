@@ -4,14 +4,44 @@
 import * as pdfjs from './pdfjs/pdf.min.mjs';
 import { check } from './faktur4j.js';
 
-pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+const WORKER_URL = new URL('./pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+let workerScript = null;
+
+/**
+ * Starts the worker of pdf.js from a blob: address that holds the worker script of this site. A
+ * worker started from the address of its script on the server gets the security policy of that
+ * file's HTTP headers, and static servers send none; a worker from a blob: address has the policy of
+ * this page, and the policy lets workers start from blob: addresses only.
+ */
+async function startWorker() {
+  if (workerScript === null) {
+    workerScript = fetch(WORKER_URL).then(async (response) => {
+      if (!response.ok) {
+        throw new Error(`${WORKER_URL}: ${response.status}`);
+      }
+      return new Blob([await response.arrayBuffer()], { type: 'text/javascript' });
+    });
+    // A failed load is tried again with the next PDF.
+    workerScript.catch(() => {
+      workerScript = null;
+    });
+  }
+  const url = URL.createObjectURL(await workerScript);
+  try {
+    return new Worker(url, { type: 'module' });
+  } finally {
+    // The worker took the address when it was created; it is not needed any more.
+    URL.revokeObjectURL(url);
+  }
+}
 
 const TEXTS = {
   en: {
     'subtitle': 'Checks ZUGFeRD and Factur-X invoices in your browser.',
     'privacy-title': 'Your invoice stays on this computer.',
     'privacy-text': 'The check runs entirely in this browser. The page sends nothing anywhere, and its security '
-      + 'policy would not even allow it to. Once the page is loaded, checking needs no network connection.',
+      + 'policy blocks connections to other servers. Once the page is loaded, checking needs no network '
+      + 'connection.',
     'drop-title': 'Drop PDF invoices here',
     'drop-hint': 'or click to choose files',
     'about-title': 'What is checked',
@@ -29,6 +59,9 @@ const TEXTS = {
     'report-problem': 'Report a problem',
     'footer': 'faktur4j is open source under the Apache License 2.0. PDF reading by pdf.js (Apache License 2.0).',
     'valid': 'Valid',
+    'partial': 'Valid as far as checked',
+    'partial-summary': 'The relationship and MIME type of the embedded XML cannot be checked here (HYB-13); '
+      + '<code>faktur4j validate</code> checks them.',
     'invalid': 'Not valid',
     'failed': 'Cannot be checked',
     'checking': 'Checking…',
@@ -52,8 +85,8 @@ const TEXTS = {
     'subtitle': 'Prüft ZUGFeRD- und Factur-X-Rechnungen in Ihrem Browser.',
     'privacy-title': 'Ihre Rechnung bleibt auf diesem Computer.',
     'privacy-text': 'Die Prüfung läuft vollständig in diesem Browser. Die Seite sendet nichts, und ihre '
-      + 'Sicherheitsrichtlinie würde es ihr nicht einmal erlauben. Ist die Seite geladen, braucht die Prüfung '
-      + 'keine Netzverbindung.',
+      + 'Sicherheitsrichtlinie sperrt Verbindungen zu anderen Servern. Ist die Seite geladen, braucht die '
+      + 'Prüfung keine Netzverbindung.',
     'drop-title': 'PDF-Rechnungen hierher ziehen',
     'drop-hint': 'oder klicken, um Dateien auszuwählen',
     'about-title': 'Was geprüft wird',
@@ -71,6 +104,9 @@ const TEXTS = {
     'report-problem': 'Problem melden',
     'footer': 'faktur4j ist Open Source unter der Apache License 2.0. PDF-Lesen mit pdf.js (Apache License 2.0).',
     'valid': 'Gültig',
+    'partial': 'Gültig, soweit geprüft',
+    'partial-summary': 'Beziehung und MIME-Typ des eingebetteten XML können hier nicht geprüft werden (HYB-13); '
+      + '<code>faktur4j validate</code> prüft sie.',
     'invalid': 'Nicht gültig',
     'failed': 'Nicht prüfbar',
     'checking': 'Wird geprüft …',
@@ -151,10 +187,16 @@ function pageText(content) {
 }
 
 async function facts(data) {
+  // One worker for each PDF, ended when it is read, so that PDFs dropped while one is read do not share it.
+  const port = await startWorker();
+  const worker = new pdfjs.PDFWorker({ port });
   const loading = pdfjs.getDocument({
     data,
+    worker,
     isEvalSupported: false,
     enableXfa: false,
+    // Only the text is read; nothing is drawn, so no worker for drawing is needed.
+    disableWorkerRendering: true,
     cMapUrl: new URL('./pdfjs/cmaps/', import.meta.url).href,
     cMapPacked: true,
   });
@@ -178,7 +220,12 @@ async function facts(data) {
     }
     return { files, xmp, text: pages.join('\n') };
   } finally {
-    await loading.destroy();
+    try {
+      await loading.destroy();
+    } finally {
+      worker.destroy();
+      port.terminate();
+    }
   }
 }
 
@@ -191,11 +238,12 @@ async function checkFile(file) {
     return { failure: error && error.name === 'PasswordException' ? t('password')
       : `${t('not-pdf')}: ${error && error.message ? error.message : error}` };
   }
-  // Only XML files can be the invoice; the others (logos, attachments) are passed by name only.
-  const files = found.files.map((f) => `${f.name}\u0000${/\.xml$/i.test(f.name) ? base64(f.content) : ''}\u0000`)
-    .join('');
+  // Only XML files can be the invoice; the others (logos, attachments) are passed by name only. Names and
+  // contents go as two arrays, so that no character of a name can be taken for a separator.
+  const names = found.files.map((f) => f.name);
+  const contents = found.files.map((f) => (/\.xml$/i.test(f.name) ? base64(f.content) : ''));
   const xmp = found.xmp === null ? '' : base64(new TextEncoder().encode(found.xmp));
-  const result = JSON.parse(check(files, xmp, found.text));
+  const result = JSON.parse(check(names, contents, xmp, found.text));
   if (result.fileName) {
     const embedded = found.files.find((f) => f.name.toLowerCase() === result.fileName.toLowerCase());
     result.xml = embedded ? embedded.content : null;
@@ -221,7 +269,19 @@ class Report {
     this.file = file;
     this.result = null;
     this.node = document.getElementById('report').content.firstElementChild.cloneNode(true);
-    this.url = null;
+  }
+
+  /** Saves the embedded XML through a blob: address that is revoked once the download has started. */
+  saveXml() {
+    const url = URL.createObjectURL(new Blob([this.result.xml], { type: 'application/xml' }));
+    const link = element('a');
+    link.href = url;
+    link.download = this.result.fileName;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    // The browser has taken the address when the click returns; a moment later it is no longer needed.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   render() {
@@ -250,9 +310,17 @@ class Report {
     }
     const issues = result.sections.flatMap((section) => section.issues);
     const errors = issues.filter((issue) => issue.severity === 'error').length;
-    verdict.className = result.valid ? 'verdict valid' : 'verdict invalid';
-    verdict.textContent = result.valid ? t('valid') : t('invalid');
+    // A valid report that could not check every rule here is never shown as plainly valid.
+    const state = !result.valid ? 'invalid' : result.complete ? 'valid' : 'partial';
+    verdict.className = `verdict ${state}`;
+    verdict.textContent = t(state);
     summary.textContent = t('summary')(errors, issues.length - errors);
+    if (state === 'partial') {
+      const note = element('span', 'partial-note');
+      // Only the texts of this file hold markup (<code>); nothing from a PDF goes through here.
+      note.innerHTML = t('partial-summary');
+      summary.append(' ', note);
+    }
     if (result.invoice) {
       const rows = [
         ['profile', result.profile],
@@ -292,13 +360,10 @@ class Report {
       sections.append(box);
     }
     if (result.xml && result.xml.length > 0) {
-      if (this.url === null) {
-        this.url = URL.createObjectURL(new Blob([result.xml], { type: 'application/xml' }));
-      }
-      const link = element('a', 'button', t('download-xml'));
-      link.href = this.url;
-      link.download = result.fileName;
-      actions.append(link);
+      const button = element('button', 'button', t('download-xml'));
+      button.type = 'button';
+      button.addEventListener('click', () => this.saveXml());
+      actions.append(button);
     }
   }
 }

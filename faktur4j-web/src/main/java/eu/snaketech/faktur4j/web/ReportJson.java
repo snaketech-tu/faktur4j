@@ -5,6 +5,7 @@ import eu.snaketech.faktur4j.core.rules.Issue;
 import eu.snaketech.faktur4j.core.rules.Severity;
 import eu.snaketech.faktur4j.core.rules.ValidationResult;
 import eu.snaketech.faktur4j.core.types.Amount;
+import eu.snaketech.faktur4j.pdf.check.HybridPdfCheck;
 import eu.snaketech.faktur4j.pdf.check.HybridPdfReport;
 
 /**
@@ -13,6 +14,7 @@ import eu.snaketech.faktur4j.pdf.check.HybridPdfReport;
  * <pre>{@code
  * {
  *   "valid": false,
+ *   "complete": false,
  *   "fileName": "factur-x.xml",
  *   "profile": "EN 16931",
  *   "invoice": { "number": "...", "issueDate": "2026-12-05", "currency": "EUR", "seller": "...",
@@ -25,6 +27,10 @@ import eu.snaketech.faktur4j.pdf.check.HybridPdfReport;
  *   ]
  * }
  * }</pre>
+ *
+ * <p>{@code complete} is {@code false} if a rule could not be checked in the browser
+ * ({@link HybridPdfCheck#PROPERTIES_NOT_CHECKED}): then a valid report is valid only as far as it
+ * was checked, and the page must not show it as plainly valid.
  */
 final class ReportJson {
 
@@ -34,6 +40,8 @@ final class ReportJson {
     static String toJson(HybridPdfReport report) {
         StringBuilder out = new StringBuilder(1024);
         out.append("{\"valid\":").append(report.isValid());
+        out.append(",\"complete\":")
+                .append(report.embedding().issuesOf(HybridPdfCheck.PROPERTIES_NOT_CHECKED).isEmpty());
         out.append(",\"fileName\":");
         string(report.fileName(), out);
         out.append(",\"profile\":");

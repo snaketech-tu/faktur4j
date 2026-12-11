@@ -8,6 +8,26 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 - `InvoiceRenderer` renders in French for a French locale (`Locale.FRANCE`), with dates as `31/12/2026`. Without a locale, an invoice of a seller in France or Monaco is now rendered in French instead of English.
 - The browser checker page has a description, a canonical address, link previews with their own image (Open Graph, Twitter), structured data (schema.org `WebApplication`) and, on faktur4j.snaketech.eu, `robots.txt` and `sitemap.xml`. Its header links to the GitHub repository, its footer to snake.tech, the source code and the issue tracker. The tab title follows the chosen language.
+- `PdfAValidator.requirePart(int)` demands a part of PDF/A. Any valid PDF/A passed `PdfAValidator` before, PDF/A-1b and PDF/A-2b as well; with `requirePart(3)`, which ZUGFeRD and Factur-X need, such a file is not compliant and the first failure says which part it claims.
+- `HybridPdfFacts.EmbeddedFile.withUnknownProperties` describes an embedded file whose relationship and MIME type cannot be seen, such as with pdf.js. `HybridPdfCheck` then reports the new warning HYB-13 (`HybridPdfCheck.PROPERTIES_NOT_CHECKED`) instead of passing HYB-09 to HYB-11.
+- `PdfAValidator.maxFailures(int)`: the check stops after this many failed checks, 10,000 unless set (`PdfAValidator.DEFAULT_MAX_FAILURES`), and `PdfAReport.stoppedEarly()` tells whether it did.
+
+### Changed
+
+- `PdfAValidator` has veraPDF record one failed check per rule instead of up to 100, so a badly broken PDF no longer fills the memory with failures that are reported as one line each anyway.
+- `PdfAValidator` registers veraPDF's foundry as veraPDF's process-wide default on its first check, not when the class is loaded, and leaves a default foundry that the application registered before in place.
+
+### Fixed
+
+- The browser checker showed "Valid" for a PDF although it cannot check the relationship and MIME type of the embedded XML (HYB-09 to HYB-11): a PDF with a relationship that ZUGFeRD and Factur-X do not allow was valid there and not valid for `faktur4j validate`. It now reports the warning HYB-13 and shows such a PDF as "Valid as far as checked".
+- The browser checker separated the embedded files by the character U+0000, so a file name holding it could pass for the end of one file and the start of another. Names and contents now go to the checks as two arrays.
+- The browser checker kept a blob: address with the embedded XML of every report for as long as the page was open. It now makes one when the XML is saved and revokes it right after.
+- The XML parser of the browser checker walked the document by recursion, so a deeply nested document could overflow the stack of the page before `XmlIo` refused it, and it took any element named `parsererror`, in any namespace, for an error of the browser's parser. It now walks without recursion and counts only the error element of the browser. It no longer depends on `XmlIo` asking for coalesced text, and has the StAX constants with the values of the JDK; `StaxShimTest` checks that it has every class, method and field of `javax.xml.stream` that the compiled modules use.
+- `HybridPdfCheck` passed an embedded invoice that has no relationship (`AFRelationship`) or no MIME type. PDF/A-3 needs both: a missing relationship is now the error HYB-09, a missing MIME type the warning HYB-11.
+
+### Security
+
+- The pdf.js worker of the browser checker started from the address of its script, so the Content Security Policy of the page did not hold inside it. It now starts from a blob: address, and the policy allows workers from blob: addresses only; it also allows images from the site only. [docs/browser-checker.md](docs/browser-checker.md) now says exactly what the policy guarantees and what it does not (navigation, framing), and which headers to add on your own server.
 
 ### Changed
 
