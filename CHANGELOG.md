@@ -18,6 +18,7 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
+- The XML parser of the browser checker walked the document by recursion, so a deeply nested document could overflow the stack of the page before `XmlIo` refused it, and it took any element named `parsererror`, in any namespace, for an error of the browser's parser. It now walks without recursion and counts only the error element of the browser. It no longer depends on `XmlIo` asking for coalesced text, and has the StAX constants with the values of the JDK; `StaxShimTest` checks that it has every class, method and field of `javax.xml.stream` that the compiled modules use.
 - `HybridPdfCheck` passed an embedded invoice that has no relationship (`AFRelationship`) or no MIME type. PDF/A-3 needs both: a missing relationship is now the error HYB-09, a missing MIME type the warning HYB-11.
 
 ## [1.2.1] - 2026-12-07

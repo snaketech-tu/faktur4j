@@ -10,7 +10,7 @@ final class DomEventReader implements XMLStreamReader {
     private String localName;
     private String namespace;
     private String[] attributes = new String[0];
-    private char[] text = new char[0];
+    private String text = "";
 
     DomEventReader(String[] fields) {
         this.fields = fields;
@@ -37,7 +37,7 @@ final class DomEventReader implements XMLStreamReader {
                 type = XMLStreamConstants.START_ELEMENT;
                 break;
             case "C":
-                text = fields[position++].toCharArray();
+                text = fields[position++];
                 type = XMLStreamConstants.CHARACTERS;
                 break;
             case "X":
@@ -49,6 +49,11 @@ final class DomEventReader implements XMLStreamReader {
             default:
                 throw new IllegalStateException("Unknown XML event " + kind);
         }
+        return type;
+    }
+
+    @Override
+    public int getEventType() {
         return type;
     }
 
@@ -88,8 +93,13 @@ final class DomEventReader implements XMLStreamReader {
     }
 
     @Override
-    public char[] getTextCharacters() {
+    public String getText() {
         return text;
+    }
+
+    @Override
+    public char[] getTextCharacters() {
+        return text.toCharArray();
     }
 
     @Override
@@ -99,7 +109,7 @@ final class DomEventReader implements XMLStreamReader {
 
     @Override
     public int getTextLength() {
-        return text.length;
+        return text.length();
     }
 
     @Override
