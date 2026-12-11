@@ -16,36 +16,39 @@ import java.util.Set;
  */
 final class Forms {
 
-    /** German, English and French month names, January first. */
+    /**
+     * Month names in German, English, French, Italian, Spanish, Dutch and Portuguese, January
+     * first. A name that two languages share is listed once.
+     */
     private static final String[][] MONTHS = {
-        {"januar", "jänner", "january", "janvier"},
-        {"februar", "february", "février", "fevrier"},
-        {"märz", "maerz", "march", "mars"},
-        {"april", "avril"},
-        {"mai", "may"},
-        {"juni", "june", "juin"},
-        {"juli", "july", "juillet"},
-        {"august", "août", "aout"},
-        {"september", "septembre"},
-        {"oktober", "october", "octobre"},
-        {"november", "novembre"},
-        {"dezember", "december", "décembre", "decembre"},
+        {"januar", "jänner", "january", "janvier", "gennaio", "enero", "januari", "janeiro"},
+        {"februar", "february", "février", "fevrier", "febbraio", "febrero", "februari", "fevereiro"},
+        {"märz", "maerz", "march", "mars", "marzo", "maart", "março"},
+        {"april", "avril", "aprile", "abril"},
+        {"mai", "may", "maggio", "mayo", "mei", "maio"},
+        {"juni", "june", "juin", "giugno", "junio", "junho"},
+        {"juli", "july", "juillet", "luglio", "julio", "julho"},
+        {"august", "août", "aout", "agosto", "augustus"},
+        {"september", "septembre", "settembre", "septiembre", "setiembre", "setembro"},
+        {"oktober", "october", "octobre", "ottobre", "octubre", "outubro"},
+        {"november", "novembre", "noviembre", "novembro"},
+        {"dezember", "december", "décembre", "decembre", "dicembre", "diciembre", "dezembro"},
     };
 
     /** Short month names; a full stop after them is optional. */
     private static final String[][] SHORT_MONTHS = {
-        {"jan", "jän", "janv"},
-        {"feb", "febr", "févr", "fevr"},
-        {"mär", "mrz", "mar"},
-        {"apr", "avr"},
-        {"mai", "may"},
-        {"jun", "juin"},
-        {"jul", "juil"},
-        {"aug", "aoû"},
-        {"sep", "sept"},
-        {"okt", "oct"},
+        {"jan", "jän", "janv", "gen", "ene"},
+        {"feb", "febr", "févr", "fevr", "fev"},
+        {"mär", "mrz", "mar", "mrt"},
+        {"apr", "avr", "abr"},
+        {"mai", "may", "mag", "mei"},
+        {"jun", "juin", "giu"},
+        {"jul", "juil", "lug"},
+        {"aug", "aoû", "ago"},
+        {"sep", "sept", "set"},
+        {"okt", "oct", "ott", "out"},
         {"nov"},
-        {"dez", "dec", "déc"},
+        {"dez", "dec", "déc", "dic"},
     };
 
     private static final char[] GROUPING = {'.', ',', ' ', '\'', '’'};
@@ -54,8 +57,9 @@ final class Forms {
     }
 
     /**
-     * Returns the ways of writing an amount with decimals, without its sign. A whole amount is also
-     * found as {@code 70,-} and {@code 70,--}; for {@code 70} alone see {@link #wholeAmount}.
+     * Returns the ways of writing an amount with decimals, without its sign, which
+     * {@link VisibleText#containsAmount} looks at around the amount. A whole amount is also found as
+     * {@code 70,-} and {@code 70,--}; for {@code 70} alone see {@link #wholeAmount}.
      *
      * @param amount the amount with two decimals
      */
@@ -83,7 +87,7 @@ final class Forms {
     /**
      * Returns the ways of writing a whole amount without decimals, as some documents print it: 70
      * instead of 70,00. Such a number is easily a quantity, a house number or a year, so it only
-     * counts next to a currency, see {@link VisibleText#containsNextToCurrency}. Grouping with a
+     * counts next to a currency, see {@link VisibleText#containsAmount}. Grouping with a
      * full stop or a comma is left out, since {@code 1.070} and {@code 1,070} are also prices with
      * three decimals; a space or an apostrophe may group.
      *
@@ -157,10 +161,11 @@ final class Forms {
             for (String separator : new String[] {".", "/", "-"}) {
                 forms.add(dd + separator + mm + separator + year);
                 forms.add(day + separator + month + separator + year);
-                // The American order; also the only form that tells some dates apart.
-                forms.add(mm + separator + dd + separator + year);
-                forms.add(month + separator + day + separator + year);
             }
+            // The American order, month first, is written with slashes only. 05/04/2026 may mean either
+            // day, which the text cannot tell; 05.04.2026 and 05-04-2026 are always the 5th of April.
+            forms.add(mm + "/" + dd + "/" + year);
+            forms.add(month + "/" + day + "/" + year);
         }
         List<String> names = new ArrayList<>();
         for (String name : MONTHS[date.getMonthValue() - 1]) {
@@ -183,8 +188,14 @@ final class Forms {
             forms.add(ordinal + " of " + name + " " + yyyy);
             forms.add(name + " " + ordinal + ", " + yyyy);
             forms.add(name + " " + ordinal + " " + yyyy);
+            // Spanish and Portuguese: 5 de diciembre de 2026.
+            forms.add(day + " de " + name + " de " + yyyy);
+            forms.add(day + " de " + name + " " + yyyy);
             if (date.getDayOfMonth() == 1) {
                 forms.add("1er " + name + " " + yyyy);
+                forms.add("1º " + name + " " + yyyy);
+                forms.add("1° " + name + " " + yyyy);
+                forms.add("1º de " + name + " de " + yyyy);
             }
         }
         return new ArrayList<>(forms);

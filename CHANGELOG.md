@@ -6,6 +6,7 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 
 ### Added
 
+- `InvoiceRenderer` renders in French for a French locale (`Locale.FRANCE`), with dates as `31/12/2026`. Without a locale, an invoice of a seller in France or Monaco is now rendered in French instead of English.
 - The browser checker page has a description, a canonical address, link previews with their own image (Open Graph, Twitter), structured data (schema.org `WebApplication`) and, on faktur4j.snaketech.eu, `robots.txt` and `sitemap.xml`. Its header links to the GitHub repository, its footer to snake.tech, the source code and the issue tracker. The tab title follows the chosen language.
 
 ### Changed
@@ -29,6 +30,15 @@ All notable changes to faktur4j are listed here. The format follows [Keep a Chan
 - `CiiWriter` wrote a note with a subject code but no text, such as `#REG#` from UBL, without the `ram:Content` the schema requires; `CiiReader` keeps such a note.
 - `UblWriter` wrote a tax total without a tax amount for an invoice with a VAT breakdown but no totals, and a VAT total of 0.00 for an invoice with neither a VAT total nor a breakdown. It now writes the sum of the breakdown, or no tax total.
 - The readers ignore elements of other namespaces, such as UBL extensions, which could stand in for an element of the same local name.
+- `InvoiceRenderer` refuses an invoice with a character its fonts have no glyph for, such as Chinese or the rupee sign, with an `InvoiceFormatException` that names the characters, where it drew a question mark before. `replaceMissingGlyphs(true)` keeps the question marks.
+- `InvoiceRenderer` embeds a JPEG logo as the JPEG it is, instead of decoding it and embedding its pixels without loss, which made a photograph many times larger.
+- `VisibleContentCheck` checks the sign and the currency of the totals: a negative amount has to be shown with a minus or in brackets and a positive one without (a credit note may show either), and an amount right next to another currency, such as `100,00 USD` in an invoice in euros, or a whole amount next to it, such as `70 CHF`, no longer counts. A date with the month first counts only with slashes, so `04.05.2026` is no longer taken for 5 April 2026.
+- `HybridPdfInspector` leaves out text that cannot be seen: invisible text (rendering mode 3 or 7, as the OCR layer of a scan has it), text smaller than 2 points and text outside the page. A PDF could pass the visible content check with such text before. A scan with an OCR layer now gives VIS-00.
+- `VisibleContentCheck` no longer reports a name that differs only in `ß` and `SS` (`WEISS GMBH`, `Weiß GmbH`), takes the trading name for the name of the seller (VIS-03) and of the buyer (VIS-04), takes the seller's tax number where the XML also has its VAT identifier (VIS-05, German invoices have to show one of them), finds a German tax number in its regional and its 13-digit form, and knows the month names of Italian, Spanish, Dutch and Portuguese.
+- The line table of the rendered invoice fits its columns to what they hold. A line identifier longer than 10 mm, a large quantity, price or amount or a long unit ran into the next column before.
+- The rendered invoice shows the terms it left out: the subject code of a note (BT-21), the base amount of an allowance or charge without a percentage, the VAT exemption reason of a document allowance or charge, a logistics service charge and a line, the type code of an item attribute, the codes of a line note, the type of a third party payment, the MIME type of an attachment, the payment means code next to its text, a document type code it has no name for, and the VAT total (BT-110) where it differs from the one VAT breakdown. A seller name too long for the letterhead is set smaller and then shortened with "...", like the trading name and the return address, where they were cut without a sign before.
+- `HybridPdfWriter` gives the attachments of a PDF/A-2 input what PDF/A-3 asks of every embedded file: a relationship (`Unspecified`), a place among the associated files of the document, and a MIME type and file name where they are missing. The result failed veraPDF before (ISO 19005-3, 6.8). Its Javadoc and the README say which differences between PDF/A-1 and PDF/A-3 it cannot repair.
+- `HybridPdfWriter` removes the `bytes` and `encoding` attributes from the `xpacket` header of the XMP metadata, which PDF/A-1 allows and PDF/A-3 forbids, and it also replaces a Factur-X or ZUGFeRD extension schema written in the short attribute form of RDF, which it left as a second schema before.
 
 ## [1.2.1] - 2026-12-07
 

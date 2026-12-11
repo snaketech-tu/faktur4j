@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -40,6 +41,10 @@ final class XmpPacket {
     private static final String SCHEMA = "http://www.aiim.org/pdfa/ns/schema#";
     private static final String PROPERTY = "http://www.aiim.org/pdfa/ns/property#";
     private static final String XMLNS = XMLConstants.XMLNS_ATTRIBUTE_NS_URI;
+
+    /** The attributes of the opening xpacket wrapper that PDF/A forbids, with the space before them. */
+    private static final Pattern FORBIDDEN_WRAPPER_ATTRIBUTES = Pattern.compile(
+            "\\s+(?:bytes|encoding)\\s*=\\s*(?:\"[^\"]*\"|'[^']*')");
 
     /** The namespaces of Factur-X and of the ZUGFeRD versions before it; stale entries are replaced. */
     private static final Set<String> INVOICE_NAMESPACES = new HashSet<String>(Arrays.asList(
@@ -151,13 +156,25 @@ final class XmpPacket {
         }
     }
 
+    /**
+     * Makes sure the packet has its xpacket wrapper, and that the opening one has neither the
+     * attribute {@code bytes} nor {@code encoding}: XMP deprecates them and PDF/A-2 and PDF/A-3
+     * forbid them (ISO 19005-2 and 19005-3, 6.6.2.1).
+     */
     private void ensureWrapper() {
         boolean begins = false;
         boolean ends = false;
         for (Node node = document.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (node instanceof ProcessingInstruction && "xpacket".equals(((ProcessingInstruction) node).getTarget())) {
-                String data = ((ProcessingInstruction) node).getData();
-                begins |= data.startsWith("begin");
+                ProcessingInstruction instruction = (ProcessingInstruction) node;
+                String data = instruction.getData();
+                if (data.startsWith("begin")) {
+                    begins = true;
+                    String allowed = FORBIDDEN_WRAPPER_ATTRIBUTES.matcher(data).replaceAll("");
+                    if (!allowed.equals(data)) {
+                        instruction.setData(allowed);
+                    }
+                }
                 ends |= data.startsWith("end");
             }
         }
@@ -187,23 +204,34 @@ final class XmpPacket {
         }
     }
 
+    /**
+     * Removes the extension schemas of the invoice namespaces. A schema names its namespace in an
+     * element ({@code <pdfaSchema:namespaceURI>}) or, in the short form of RDF, in an attribute of
+     * the schema resource; both are found.
+     */
     private void removeInvoiceSchemas() {
-        NodeList uris = document.getElementsByTagNameNS(SCHEMA, "namespaceURI");
+        NodeList elements = document.getElementsByTagNameNS("*", "*");
         List<Node> stale = new ArrayList<Node>();
-        for (int i = 0; i < uris.getLength(); i++) {
-            Node uri = uris.item(i);
-            if (INVOICE_NAMESPACES.contains(uri.getTextContent().trim())) {
-                Node item = uri.getParentNode();
+        for (int i = 0; i < elements.getLength(); i++) {
+            Element element = (Element) elements.item(i);
+            boolean invoice = SCHEMA.equals(element.getNamespaceURI()) && "namespaceURI".equals(element.getLocalName())
+                    && INVOICE_NAMESPACES.contains(element.getTextContent().trim());
+            invoice |= element.hasAttributeNS(SCHEMA, "namespaceURI")
+                    && INVOICE_NAMESPACES.contains(element.getAttributeNS(SCHEMA, "namespaceURI").trim());
+            if (invoice) {
+                Node item = element;
                 while (item != null && !(RDF.equals(item.getNamespaceURI()) && "li".equals(item.getLocalName()))) {
                     item = item.getParentNode();
                 }
-                if (item != null) {
+                if (item != null && !stale.contains(item)) {
                     stale.add(item);
                 }
             }
         }
         for (Node item : stale) {
-            item.getParentNode().removeChild(item);
+            if (item.getParentNode() != null) {
+                item.getParentNode().removeChild(item);
+            }
         }
     }
 

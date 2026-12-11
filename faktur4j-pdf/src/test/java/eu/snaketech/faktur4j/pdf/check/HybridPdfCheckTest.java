@@ -57,9 +57,9 @@ class HybridPdfCheckTest {
     }
 
     @Test
-    void everySampleDrawnByFaktur4jPassesInGermanAndEnglish() {
+    void everySampleDrawnByFaktur4jPassesInEveryLanguage() {
         for (Map.Entry<String, Invoice> sample : SampleInvoices.valid().entrySet()) {
-            for (Locale locale : new Locale[] {Locale.GERMANY, Locale.UK}) {
+            for (Locale locale : new Locale[] {Locale.GERMANY, Locale.UK, Locale.FRANCE}) {
                 byte[] drawn = InvoiceRenderer.create().locale(locale).render(sample.getValue());
                 byte[] hybrid = HybridPdfWriter.create().embed(drawn, CiiWriter.create().toBytes(sample.getValue()));
 

@@ -71,7 +71,9 @@ The browser checker reads the PDF with pdf.js, which does not show the relations
 
 ### VIS-00 to VIS-13: the visible invoice
 
-`VisibleContentCheck` compares the text of the visible PDF with the XML: a value the XML has that the pages do not show, or show with another value, is reported. Amounts and dates are recognised in the usual ways of writing them (`1.234,56`, `1,234.56`, `05.12.2026`, `5. Dezember 2026`, `December 5, 2026` and more). A whole amount found only as a bare number such as `70`, which may as well be a quantity or a year, gives a warning instead of an error. A PDF without text, such as a scan, gives only the warning VIS-00.
+`VisibleContentCheck` compares the text of the visible PDF with the XML: a value the XML has that the pages do not show, or show with another value, is reported. Amounts and dates are recognised in the usual ways of writing them (`1.234,56`, `1,234.56`, `05.12.2026`, `5. Dezember 2026`, `December 5, 2026`, `5 de diciembre de 2026` and more, with the month names of German, English, French, Italian, Spanish, Dutch and Portuguese). A date with the month first counts only with slashes (`12/05/2026`). An amount has to be shown with its sign (`-100,00`, `(100,00)` or `100,00-` for a negative one; a credit note may show either sign), and an amount right next to another currency than the invoice's does not count. Amounts of zero are not looked up. A name counts if the party's name or its trading name is shown, the seller's VAT identifier or its tax number, a German tax number in its regional or its 13-digit form. A whole amount found only as a bare number such as `70`, which may as well be a quantity or a year, gives a warning instead of an error. A PDF without text, such as a scan, gives only the warning VIS-00, and the check is valid; treat VIS-00 as a failure where the visible PDF has to be proven to match.
+
+`HybridPdfInspector` hands the check only the text a reader can see: invisible text (rendering mode 3 or 7, such as the OCR layer of a scan), text smaller than 2 points and text outside the page are left out. Text hidden behind an image or drawn in the colour of the background still counts; finding it would need the page rendered.
 
 All of these are checked by the command line tool, the REST server and the browser checker.
 
@@ -81,9 +83,9 @@ All of these are checked by the command line tool, the REST server and the brows
 | VIS-00 | The visible document has text at all | warning |
 | VIS-01 | BT-1 invoice number | error |
 | VIS-02 | BT-2 issue date | error |
-| VIS-03 | BT-27 seller name | error |
-| VIS-04 | BT-44 buyer name | error |
-| VIS-05 | BT-31 seller VAT identifier, or else BT-32 tax registration | error |
+| VIS-03 | BT-27 seller name, or else BT-28 seller trading name | error |
+| VIS-04 | BT-44 buyer name, or else BT-45 buyer trading name | error |
+| VIS-05 | BT-31 seller VAT identifier or BT-32 seller tax registration | error |
 | VIS-06 | BT-109 total without VAT | error |
 | VIS-07 | BT-110 total VAT | error |
 | VIS-08 | BT-112 total with VAT | error |

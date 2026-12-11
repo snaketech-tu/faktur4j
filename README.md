@@ -355,14 +355,16 @@ A few rules of the XRechnung extension exist in one syntax only. `check(invoice,
 
 ```java
 byte[] pdf = InvoiceRenderer.create()
-        .locale(Locale.GERMANY)          // German texts; every other locale gives English
+        .locale(Locale.GERMANY)          // German texts; French for Locale.FRANCE, else English
         .logo(logoPngOrJpeg)             // optional
         .render(invoice);
 ```
 
 - The result is PDF/A-3b with embedded fonts, so `HybridPdfWriter` takes it as it is.
-- Without a locale, an invoice of a seller in Germany, Austria, Switzerland or Liechtenstein is rendered in German and every other in English.
-- The font is Liberation Sans, which comes with PDFBox. `fonts(regular, bold)` sets TrueType fonts of your own. A character the font has no glyph for is drawn as a question mark.
+- Without a locale, an invoice of a seller in Germany, Austria, Switzerland or Liechtenstein is rendered in German, one of a seller in France or Monaco in French and every other in English.
+- The font is Liberation Sans, which comes with PDFBox; it has Latin, Greek and Cyrillic letters but no Chinese, Japanese, Arabic or Indian ones, nor the rupee, lira or rouble signs. `fonts(regular, bold)` sets TrueType fonts of your own. An invoice with a character the fonts have no glyph for is refused with an `InvoiceFormatException` that names the characters; `replaceMissingGlyphs(true)` draws them as question marks instead.
+- The columns of the line table are as wide as what they hold, and text that is too long for its place is wrapped. Only the letterhead, the return address, the trading name and an address of more than 30 lines are shortened, with "...", and the footer and the text below the lines show the names of the seller in full.
+- It has one fixed design. It cannot draw your own letterhead or stationery, has no GiroCode or other payment QR code and no fold or punch marks, and is laid out after DIN 5008 without claiming to follow it to the millimetre. For any of that, create the visible PDF with the tool you already use and let `HybridPdfWriter` attach the invoice.
 - The same invoice always gives the same file if `creationTime` is set.
 
 ### Hybrid PDFs
@@ -372,6 +374,7 @@ For a hybrid invoice the visible PDF comes from the library, which renders it fr
 `HybridPdfWriter` takes a PDF/A-1, PDF/A-2 or PDF/A-3 file, attaches the XML as Factur-X and ZUGFeRD ask for it, describes it in the metadata and marks the result as PDF/A-3. An invoice that is already embedded is replaced; other attachments stay.
 
 - A PDF that does not claim to be PDF/A is refused with a `NotPdfAException`. Encrypted files and PDF/A-4 are refused as well.
+- PDF/A-3 input changes in nothing but the invoice and its metadata. Attachments of PDF/A-2 input become associated files with the relationship `Unspecified`, as PDF/A-3 asks. PDF/A-1 is not a subset of PDF/A-3: a few PDF/A-1 files break rules that came with PDF/A-2 in their fonts or page content (a string longer than 32767 bytes, the `.notdef` glyph), which the writer cannot repair, so check the result of PDF/A-1 input.
 - The writer trusts the claim of the input. `PdfAValidator` in `faktur4j-verapdf` checks the result with veraPDF where the input is not known to be sound.
 - `HybridPdfReader` finds the invoice by its file name (`factur-x.xml`, `xrechnung.xml`, `zugferd-invoice.xml`), also in files that are not quite valid PDF/A.
 - `HybridPdfCheck` checks a hybrid invoice you received as a whole: how the XML is embedded, its business rules, and whether the visible PDF shows the same invoice number, dates, parties, totals and IBAN as the XML. The PDF and the XML are two views of one invoice and must not contradict each other.
@@ -399,7 +402,7 @@ The JSON invoice format is the model as JSON, with the same names as the Java ac
 - CII has room for one preceding invoice reference (BG-3) in EN16931 and XRechnung. `CiiWriter` refuses an invoice with more; write it as UBL, or in the Factur-X profile BASIC WL, BASIC or EXTENDED, whose schemas allow several.
 - BASIC and BASIC WL have no rounding amount (BT-114), so `CiiWriter` refuses an invoice with one for them. A UBL credit note holds the payment due date (BT-9) inside the payment instructions (BG-16), so `UblWriter` refuses a credit note with a due date and no payment instructions.
 - The official UBL and CII artefacts of EN16931 differ in a few VAT category rules (BR-x-01, BR-x-08). `BusinessRules.en16931()` and `xrechnung()` follow the UBL artefacts there, also for an invoice checked with `Syntax.CII`; the Factur-X profiles, which exist only in CII, follow the CII artefacts.
-- `InvoiceRenderer` draws the visible invoice in German or English.
+- `InvoiceRenderer` draws the visible invoice in German, French or English.
 - The browser checker cannot see the relationship and the MIME type of the embedded XML, so it skips HYB-09 to HYB-11. The command line tool and the REST server check them.
 
 ## Modules

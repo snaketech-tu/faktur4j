@@ -87,6 +87,67 @@ class HybridPdfTest {
     }
 
     @Test
+    void anAttachmentOfPdfA2BecomesAnAssociatedFileOfPdfA3() throws Exception {
+        byte[] input = SamplePdfs.pdfA2WithAttachment("delivery-note.pdf");
+        assertThat(PdfAValidator.create().validate(input).failures()).isEmpty();
+
+        byte[] hybrid = writer.embed(input, XML);
+
+        PdfAReport report = PdfAValidator.create().validate(hybrid);
+        assertThat(report.failures()).isEmpty();
+        assertThat(report.flavour()).isEqualTo("3b");
+        try (PDDocument document = Loader.loadPDF(hybrid)) {
+            Map<String, PDComplexFileSpecification> files = EmbeddedFiles.all(document.getDocumentCatalog());
+            assertThat(files).containsOnlyKeys("delivery-note.pdf", "xrechnung.xml");
+            PDComplexFileSpecification note = files.get("delivery-note.pdf");
+            assertThat(note.getCOSObject().getNameAsString("AFRelationship")).isEqualTo("Unspecified");
+            assertThat(note.getEmbeddedFile().getSubtype()).isEqualTo("application/pdf");
+            COSArray associated = document.getDocumentCatalog().getCOSObject().getCOSArray(COSName.getPDFName("AF"));
+            assertThat(associated.size()).isEqualTo(2);
+            assertThat(associated.getObject(0)).isSameAs(note.getCOSObject());
+        }
+        // Embedding again changes nothing about the attachment.
+        try (PDDocument document = Loader.loadPDF(writer.embed(hybrid, XML))) {
+            assertThat(document.getDocumentCatalog().getCOSObject().getCOSArray(COSName.getPDFName("AF")).size())
+                    .isEqualTo(2);
+        }
+    }
+
+    @Test
+    void aMissingNameAndMimeTypeOfAnAttachmentAreFilledIn() throws Exception {
+        byte[] input;
+        try (PDDocument document = Loader.loadPDF(SamplePdfs.pdfA2WithAttachment("terms.txt"))) {
+            PDComplexFileSpecification file = EmbeddedFiles.all(document.getDocumentCatalog()).get("terms.txt");
+            file.getCOSObject().removeItem(COSName.UF);
+            file.getCOSObject().removeItem(COSName.F);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            document.save(out);
+            input = out.toByteArray();
+        }
+
+        try (PDDocument document = Loader.loadPDF(writer.embed(input, XML))) {
+            PDComplexFileSpecification file = EmbeddedFiles.all(document.getDocumentCatalog()).get("terms.txt");
+            assertThat(file.getFile()).isEqualTo("terms.txt");
+            assertThat(file.getFileUnicode()).isEqualTo("terms.txt");
+            assertThat(file.getEmbeddedFile().getSubtype()).isEqualTo("application/octet-stream");
+        }
+        assertThat(HybridPdfWriter.mimeType("Data.XML")).isEqualTo("text/xml");
+    }
+
+    @Test
+    void theXpacketHeaderLosesTheAttributesPdfAForbids() {
+        String xmp = new String(metadata(SamplePdfs.pdfA(1)).toBytes(), StandardCharsets.UTF_8)
+                .replace("id=\"W5M0MpCehiHzreSzNTczkc9d\"",
+                        "id=\"W5M0MpCehiHzreSzNTczkc9d\" bytes=\"4096\" encoding='UTF-8'");
+        assertThat(xmp).contains("bytes=");
+
+        byte[] hybrid = writer.embed(SamplePdfs.withMetadata(xmp), XML);
+
+        assertThat(new String(metadata(hybrid).toBytes(), StandardCharsets.UTF_8))
+                .contains("id=\"W5M0MpCehiHzreSzNTczkc9d\"").doesNotContain("bytes=").doesNotContain("encoding=");
+    }
+
+    @Test
     void metadataWrittenAsElementsIsUnderstood() {
         byte[] hybrid = writer.embed(SamplePdfs.pdfAWithElementMetadata(), XML);
 

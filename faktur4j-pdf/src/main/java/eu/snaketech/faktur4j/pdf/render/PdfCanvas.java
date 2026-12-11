@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -17,8 +19,8 @@ import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
  * Draws text, lines and images on A4 pages, top down.
  *
  * <p>The canvas keeps a cursor: {@link #y()} is the distance of the next thing to draw from the
- * bottom of the page, and it goes down as content is added. Text that the font has no glyph for is
- * replaced, so that any invoice can be drawn.
+ * bottom of the page, and it goes down as content is added. A character that the font has no glyph
+ * for is drawn as a question mark and noted, see {@link #missingCharacters()}.
  */
 final class PdfCanvas {
 
@@ -66,6 +68,7 @@ final class PdfCanvas {
     private final PDFont bold;
     private final Map<Integer, Boolean> regularGlyphs = new HashMap<Integer, Boolean>();
     private final Map<Integer, Boolean> boldGlyphs = new HashMap<Integer, Boolean>();
+    private final Set<Integer> missing = new TreeSet<Integer>();
     private float bottom;
     private PDPageContentStream content;
     private PageStart pageStart;
@@ -275,7 +278,8 @@ final class PdfCanvas {
 
     /**
      * Makes text drawable: tabs and unusual spaces become spaces, control characters and half
-     * surrogate pairs go, and a character that the font has no glyph for becomes a question mark.
+     * surrogate pairs go, and a character that the font has no glyph for becomes a question mark
+     * and is noted as missing.
      */
     String clean(String text, Style style) {
         if (text == null) {
@@ -295,6 +299,7 @@ final class PdfCanvas {
                 replacement = "";
             } else if (!hasGlyph(font, known, c)) {
                 replacement = REPLACEMENT;
+                missing.add(c);
             }
             if (replacement != null) {
                 if (cleaned == null) {
@@ -307,6 +312,11 @@ final class PdfCanvas {
             i += length;
         }
         return cleaned == null ? text : cleaned.toString();
+    }
+
+    /** The characters of the text drawn so far that the fonts have no glyph for, by code point. */
+    Set<Integer> missingCharacters() {
+        return missing;
     }
 
     private static boolean hasGlyph(PDFont font, Map<Integer, Boolean> known, int codePoint) {

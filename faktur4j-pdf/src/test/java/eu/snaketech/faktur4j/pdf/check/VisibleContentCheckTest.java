@@ -10,12 +10,14 @@ import eu.snaketech.faktur4j.core.rules.Severity;
 import eu.snaketech.faktur4j.core.rules.ValidationResult;
 import eu.snaketech.faktur4j.core.samples.SampleInvoices;
 import eu.snaketech.faktur4j.core.types.Amount;
+import eu.snaketech.faktur4j.pdf.check.VisibleText.Sign;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class VisibleContentCheckTest {
@@ -39,9 +41,6 @@ class VisibleContentCheckTest {
         return text.toString();
     }
 
-    private static String german(Amount amount) {
-        return amount.toPlainString().replace('.', ',');
-    }
 
     private static List<String> rules(ValidationResult result) {
         List<String> rules = new ArrayList<>();
@@ -123,21 +122,23 @@ class VisibleContentCheckTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"1070 €", "1070 EUR", "EUR 1 070", "€1070", "1070 Euro", "1'070 CHF", "Fr. 1070",
-        "SFr. 1070", "1070 kr", "1 070 zł"})
-    void wholeAmountsMayBeShownWithoutDecimalsNextToACurrency(String shown) {
+    @CsvSource(delimiter = '|', value = {"1070 €|EUR", "1070 EUR|EUR", "EUR 1 070|EUR", "€1070|EUR", "1070 Euro|EUR",
+        "1'070 CHF|CHF", "Fr. 1070|CHF", "SFr. 1070|CHF", "1070 kr|SEK", "1070 kr.|DKK", "1 070 zł|PLN",
+        "1070 SEK|SEK", "$1070|USD", "1070 RSD|RSD", "1070 €|"})
+    void wholeAmountsMayBeShownWithoutDecimalsNextToTheirCurrency(String shown, String currency) {
         assertThat(VisibleText.of("Steuerbetrag " + shown)
-                .containsNextToCurrency(Forms.wholeAmount(new BigDecimal("1070")), "EUR")).as(shown).isTrue();
+                .containsAmount(Forms.wholeAmount(new BigDecimal("1070")), Sign.POSITIVE, currency, true))
+                .as(shown).isTrue();
         assertThat(VisibleText.of("Steuerbetrag " + shown).containsNumber(Forms.amount(new BigDecimal("1070"))))
                 .as(shown).isFalse();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"1070", "1070 Stück", "Hausnummer 1070", "1070 %", "Europa 1070", "1070 Eure",
-        "1,070 €/kWh", "1.070 EUR"})
-    void wholeAmountsWithoutDecimalsNeedACurrency(String shown) {
-        assertThat(VisibleText.of(shown).containsNextToCurrency(Forms.wholeAmount(new BigDecimal("1070")), "EUR"))
-                .as(shown).isFalse();
+        "1,070 €/kWh", "1.070 EUR", "1070 CHF", "Fr. 1070", "1070 kr", "$1070", "1070 USD"})
+    void wholeAmountsWithoutDecimalsNeedTheirCurrency(String shown) {
+        assertThat(VisibleText.of(shown).containsAmount(Forms.wholeAmount(new BigDecimal("1070")), Sign.POSITIVE,
+                "EUR", true)).as(shown).isFalse();
     }
 
     @Test
@@ -145,10 +146,96 @@ class VisibleContentCheckTest {
         assertThat(Forms.wholeAmount(new BigDecimal("21.30"))).isEmpty();
         assertThat(Forms.wholeAmount(new BigDecimal("-1070.00"))).contains("1070", "1 070", "1'070")
                 .doesNotContain("1.070", "1,070");
-        assertThat(VisibleText.of("1070 SEK").containsNextToCurrency(Forms.wholeAmount(new BigDecimal("1070")),
-                "SEK")).isTrue();
-        assertThat(VisibleText.of("1070 SEK").containsNextToCurrency(Forms.wholeAmount(new BigDecimal("1070")),
-                null)).isFalse();
+        // Without a currency of the invoice, any currency counts.
+        assertThat(VisibleText.of("1070 SEK").containsAmount(Forms.wholeAmount(new BigDecimal("1070")),
+                Sign.POSITIVE, null, true)).isTrue();
+        assertThat(VisibleText.of("1070 lightyears").containsAmount(Forms.wholeAmount(new BigDecimal("1070")),
+                Sign.POSITIVE, null, true)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-100,00", "- 100,00", "(100,00)", "100,00-", "\u2212100,00", "\u2013100.00", "-€ 100,00",
+        "-€100,00", "€ -100,00", "EUR -100,00", "(100,00 €)", "(€ 100,00)", "-100,00 EUR", "Summe:-100,00EUR",
+        "- € 100,00"})
+    void aNegativeAmountIsFoundOnlyWithItsSign(String shown) {
+        VisibleText text = VisibleText.of("Gesamt " + shown + " netto");
+        List<String> forms = Forms.amount(new BigDecimal("-100"));
+        assertThat(text.containsAmount(forms, Sign.NEGATIVE, "EUR", false)).as(shown).isTrue();
+        assertThat(text.containsAmount(forms, Sign.EITHER, "EUR", false)).as(shown).isTrue();
+        if (!shown.startsWith("- ")) {
+            assertThat(text.containsAmount(forms, Sign.POSITIVE, "EUR", false)).as(shown).isFalse();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"100,00", "100.00 EUR", "€ 100,00", "Summe: 100,00", "(Netto 100,00 €, 19 %)",
+        "100,00-200,00", "Pos. 1 - 100,00"})
+    void aPositiveAmountIsFoundWithoutASign(String shown) {
+        VisibleText text = VisibleText.of("Gesamt " + shown);
+        List<String> forms = Forms.amount(new BigDecimal("100"));
+        assertThat(text.containsAmount(forms, Sign.POSITIVE, "EUR", false)).as(shown).isTrue();
+        if (!shown.contains("- ")) {
+            assertThat(text.containsAmount(forms, Sign.NEGATIVE, "EUR", false)).as(shown).isFalse();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"100,00 USD", "USD 100,00", "$ 100.00", "100,00 CHF", "£100.00", "100,00 kr"})
+    void anAmountInAnotherCurrencyDoesNotCount(String shown) {
+        List<String> forms = Forms.amount(new BigDecimal("100"));
+        assertThat(VisibleText.of("Total " + shown).containsAmount(forms, Sign.POSITIVE, "EUR", false))
+                .as(shown).isFalse();
+        assertThat(VisibleText.of("Total " + shown + ", 100,00").containsAmount(forms, Sign.POSITIVE, "EUR", false))
+                .as(shown).isTrue();
+        assertThat(VisibleText.of("Total " + shown).containsAmount(forms, Sign.POSITIVE, null, false))
+                .as(shown).isTrue();
+    }
+
+    @Test
+    void theSignOfTheTotalsIsChecked() {
+        Invoice negative = negated(INVOICE);
+        String positiveText = text(INVOICE, german(INVOICE.issueDate()), german(INVOICE.totals().totalWithVat()));
+
+        assertThat(rules(VisibleContentCheck.create().check(negative, positiveText)))
+                .containsExactly("VIS-06", "VIS-07", "VIS-08", "VIS-09");
+        String negativeText = text(negative, german(negative.issueDate()), german(negative.totals().totalWithVat()));
+        assertThat(VisibleContentCheck.create().check(negative, negativeText).issues()).isEmpty();
+        // An invoice with positive totals that are shown negative contradicts itself as well.
+        assertThat(rules(VisibleContentCheck.create().check(INVOICE, negativeText)))
+                .containsExactly("VIS-06", "VIS-07", "VIS-08", "VIS-09");
+    }
+
+    @Test
+    void aCreditNoteMayShowItsAmountsWithEitherSign() {
+        Invoice creditNote = INVOICE.toBuilder().typeCode("381").build();
+        String text = text(creditNote, german(creditNote.issueDate()), "-" + german(INVOICE.totals().totalWithVat()));
+
+        assertThat(VisibleContentCheck.create().check(creditNote, text.replace("Netto ", "Netto -")).issues())
+                .isEmpty();
+        assertThat(VisibleContentCheck.create().check(creditNote, text(creditNote, german(creditNote.issueDate()),
+                german(INVOICE.totals().totalWithVat()))).issues()).isEmpty();
+    }
+
+    @Test
+    void totalsInAnotherCurrencyAreReported() {
+        String due = german(INVOICE.totals().amountDueForPayment());
+        String text = text(INVOICE, german(INVOICE.issueDate()), german(INVOICE.totals().totalWithVat()))
+                .replace(" EUR", " USD").replace("Zu zahlen " + due, "Zu zahlen " + due + " USD");
+
+        assertThat(rules(VisibleContentCheck.create().check(INVOICE, text))).containsExactly("VIS-08", "VIS-09");
+        assertThat(VisibleContentCheck.create().check(INVOICE, text.replace("USD", "EUR")).issues()).isEmpty();
+    }
+
+    private static Invoice negated(Invoice invoice) {
+        return invoice.toBuilder().totals(invoice.totals().toBuilder()
+                .totalWithoutVat(invoice.totals().totalWithoutVat().negate())
+                .totalVat(invoice.totals().totalVat().negate())
+                .totalWithVat(invoice.totals().totalWithVat().negate())
+                .amountDueForPayment(invoice.totals().amountDueForPayment().negate()).build()).build();
+    }
+
+    private static String german(Amount amount) {
+        return amount.toPlainString().replace('.', ',');
     }
 
     @Test
@@ -177,8 +264,8 @@ class VisibleContentCheckTest {
     void shortenedFormsStillNeedTheRightDigits(String shown) {
         assertThat(VisibleText.of(shown).containsNumber(Forms.amount(new BigDecimal("21.3")))).as(shown).isFalse();
         assertThat(VisibleText.of(shown).containsNumber(Forms.amount(new BigDecimal("1070")))).as(shown).isFalse();
-        assertThat(VisibleText.of(shown).containsNextToCurrency(Forms.wholeAmount(new BigDecimal("1070")), "EUR"))
-                .as(shown).isFalse();
+        assertThat(VisibleText.of(shown).containsAmount(Forms.wholeAmount(new BigDecimal("1070")), Sign.POSITIVE,
+                "EUR", true)).as(shown).isFalse();
     }
 
     @ParameterizedTest
@@ -207,10 +294,37 @@ class VisibleContentCheckTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"15.12.2026", "05.12.2025", "05.12.20261", "06.12.2026", "2026-12-50"})
+    @ValueSource(strings = {"15.12.2026", "05.12.2025", "05.12.20261", "06.12.2026", "2026-12-50", "12.05.2026",
+        "12-05-2026", "12.5.26"})
     void otherDatesAreNotTaken(String shown) {
         assertThat(VisibleText.of("Datum " + shown).containsNumber(Forms.date(LocalDate.of(2026, 12, 5))))
                 .as(shown).isFalse();
+    }
+
+    @Test
+    void aDateWithTheMonthFirstIsOnlyTakenWithSlashes() {
+        LocalDate fifthOfApril = LocalDate.of(2026, 4, 5);
+        assertThat(VisibleText.of("Datum 04.05.2026").containsNumber(Forms.date(fifthOfApril))).isFalse();
+        assertThat(VisibleText.of("Datum 04-05-2026").containsNumber(Forms.date(fifthOfApril))).isFalse();
+        assertThat(VisibleText.of("Datum 05.04.2026").containsNumber(Forms.date(fifthOfApril))).isTrue();
+        // With slashes the order cannot be told: 04/05/2026 is the 5th of April in the United States.
+        assertThat(VisibleText.of("Date 04/05/2026").containsNumber(Forms.date(fifthOfApril))).isTrue();
+        assertThat(VisibleText.of("Date 05/04/2026").containsNumber(Forms.date(fifthOfApril))).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"5 dicembre 2026", "5 dic. 2026", "5 de diciembre de 2026", "5 dic 2026", "5 december 2026",
+        "5 dec. 2026", "5 de dezembro de 2026", "5 dez. 2026", "5 décembre 2026"})
+    void monthNamesOfTheLargerEuropeanLanguagesAreKnown(String shown) {
+        assertThat(VisibleText.of("Data " + shown).containsNumber(Forms.date(LocalDate.of(2026, 12, 5))))
+                .as(shown).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"5 marzo 2027", "5 mrt 2027", "5 maart 2027", "5 de março de 2027", "5 de marzo de 2027"})
+    void marchIsKnownInEveryLanguage(String shown) {
+        assertThat(VisibleText.of(shown).containsNumber(Forms.date(LocalDate.of(2027, 3, 5)))).as(shown).isTrue();
+        assertThat(VisibleText.of(shown).containsNumber(Forms.date(LocalDate.of(2027, 5, 5)))).as(shown).isFalse();
     }
 
     @Test
@@ -253,6 +367,79 @@ class VisibleContentCheckTest {
         assertThat(text.containsLetters("Societe Generale")).isTrue();
         assertThat(text.containsToken("société")).isTrue();
         assertThat(text.containsLetters("Möller")).isFalse();
+    }
+
+    @Test
+    void theSharpSIsTheSameAsTwoEsses() {
+        assertThat(VisibleText.of("WEISS GMBH").containsLetters("Wei\u00df GmbH")).isTrue();
+        assertThat(VisibleText.of("Wei\u00df GmbH").containsLetters("WEISS GMBH")).isTrue();
+        assertThat(VisibleText.of("WEI\u1e9e GMBH").containsLetters("Weiss GmbH")).isTrue();
+        assertThat(VisibleText.of("\u0152uvre \u00c6sir").containsLetters("oeuvre aesir")).isTrue();
+        assertThat(VisibleText.of("WEIS GMBH").containsLetters("Wei\u00df GmbH")).isFalse();
+    }
+
+    @Test
+    void aTradingNameStandsForTheName() {
+        Invoice invoice = INVOICE.toBuilder()
+                .seller(INVOICE.seller().toBuilder().name("Acme Holding Europe GmbH").tradingName("ACME").build())
+                .buyer(INVOICE.buyer().toBuilder().name("Kunde Beteiligungs AG").tradingName("Kundenmarkt").build())
+                .build();
+        String text = text(INVOICE, german(INVOICE.issueDate()), german(INVOICE.totals().totalWithVat()))
+                .replace(INVOICE.seller().name(), "ACME").replace(INVOICE.buyer().name(), "Kundenmarkt");
+
+        assertThat(VisibleContentCheck.create().check(invoice, text).issues()).isEmpty();
+        ValidationResult neither = VisibleContentCheck.create().check(invoice, text.replace("ACME", "Other"));
+        assertThat(neither.issues()).extracting(Issue::message).containsExactly(
+                "The seller name 'Acme Holding Europe GmbH' (trading name 'ACME') is not shown in the visible document.");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "21/815/08150|Steuernummer 1121081508150",
+        "1121081508150|St.-Nr. 21/815/08150",
+        "181/815/08155|Steuernummer: 9181081508155",
+        "9181081508155|Steuernr. 181/815/08155",
+        "013 815 08153|Steuernummer 2613081508153",
+        "2613081508153|Steuernummer 013 815 08153",
+        "133/8150/8159|5133081508159",
+        "22/815/0815/4|2722081508154",
+        "21/815/08150|Steuernummer 21 815 08150",
+    })
+    void aGermanTaxNumberIsFoundInBothForms(String inXml, String shown) {
+        assertThat(VisibleText.of(shown).containsTaxNumber(inXml)).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "21/815/08150|Steuernummer 1121081508151",
+        "21/815/08150|Steuernummer 1122081508150",
+        "1121081508150|St.-Nr. 21/815/08151",
+        "21/815/08150|Steuernummer 1121181508150",
+        "ATU12345678|ATU 1234 5679",
+        "12345|Nr. 12346",
+    })
+    void anotherTaxNumberIsNotTaken(String inXml, String shown) {
+        assertThat(VisibleText.of(shown).containsTaxNumber(inXml)).isFalse();
+    }
+
+    @Test
+    void eitherTheVatIdentifierOrTheTaxNumberOfTheSellerIsEnough() {
+        Invoice both = INVOICE.toBuilder().seller(INVOICE.seller().toBuilder()
+                .taxRegistrationIdentifier("21/815/08150").build()).build();
+        String text = text(INVOICE, german(INVOICE.issueDate()), german(INVOICE.totals().totalWithVat()));
+        String withTaxNumber = text.replace(INVOICE.seller().vatIdentifier(), "1121081508150");
+
+        assertThat(VisibleContentCheck.create().check(both, text).issues()).isEmpty();
+        assertThat(VisibleContentCheck.create().check(both, withTaxNumber).issues()).isEmpty();
+        ValidationResult neither = VisibleContentCheck.create().check(both,
+                text.replace(INVOICE.seller().vatIdentifier(), "nothing"));
+        assertThat(neither.issues()).extracting(Issue::path).containsExactly("BT-31");
+        assertThat(neither.issues().get(0).message()).contains("(or tax registration identifier 21/815/08150)");
+        Invoice taxNumberOnly = INVOICE.toBuilder().seller(INVOICE.seller().toBuilder().vatIdentifier(null)
+                .taxRegistrationIdentifier("21/815/08150").build()).build();
+        assertThat(VisibleContentCheck.create().check(taxNumberOnly, text).issues()).extracting(Issue::path)
+                .containsExactly("BT-32");
+        assertThat(VisibleContentCheck.create().check(taxNumberOnly, withTaxNumber).issues()).isEmpty();
     }
 
     @Test
