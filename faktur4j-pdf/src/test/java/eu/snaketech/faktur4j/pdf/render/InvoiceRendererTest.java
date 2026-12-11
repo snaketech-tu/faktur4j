@@ -5,14 +5,29 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import eu.snaketech.faktur4j.cii.CiiReader;
 import eu.snaketech.faktur4j.cii.CiiWriter;
+import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
+import eu.snaketech.faktur4j.core.model.AdditionalDocument;
+import eu.snaketech.faktur4j.core.model.Attachment;
+import eu.snaketech.faktur4j.core.model.DocumentAllowanceCharge;
 import eu.snaketech.faktur4j.core.model.Identifier;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.InvoiceLine;
 import eu.snaketech.faktur4j.core.model.InvoiceNote;
+import eu.snaketech.faktur4j.core.model.ItemAttribute;
 import eu.snaketech.faktur4j.core.model.ItemInformation;
+import eu.snaketech.faktur4j.core.model.LineVatInformation;
+import eu.snaketech.faktur4j.core.model.LogisticsServiceCharge;
+import eu.snaketech.faktur4j.core.model.MimeCode;
 import eu.snaketech.faktur4j.core.model.PostalAddress;
+import eu.snaketech.faktur4j.core.model.PriceDetails;
 import eu.snaketech.faktur4j.core.model.Seller;
+import eu.snaketech.faktur4j.core.model.ThirdPartyPayment;
+import eu.snaketech.faktur4j.core.model.VatCategory;
 import eu.snaketech.faktur4j.core.samples.SampleInvoices;
+import eu.snaketech.faktur4j.core.types.Amount;
+import eu.snaketech.faktur4j.core.types.Percentage;
+import eu.snaketech.faktur4j.core.types.Quantity;
+import eu.snaketech.faktur4j.core.types.UnitPrice;
 import eu.snaketech.faktur4j.pdf.HybridPdfReader;
 import eu.snaketech.faktur4j.pdf.HybridPdfWriter;
 import eu.snaketech.faktur4j.verapdf.PdfAReport;
@@ -249,7 +264,8 @@ class InvoiceRendererTest {
                         .name(longText.toString()).description(longText.toString()).build()).build()))
                 .build();
 
-        byte[] pdf = keep("long-text", RENDERER.render(invoice));
+        assertThatThrownBy(() -> RENDERER.render(invoice)).isInstanceOf(InvoiceFormatException.class);
+        byte[] pdf = keep("long-text", RENDERER.replaceMissingGlyphs(true).render(invoice));
         String text = text(pdf);
 
         assertValidPdfA3b("long-text", pdf);
@@ -261,6 +277,179 @@ class InvoiceRendererTest {
         assertThat(text).doesNotContain("#SKONTO#");
         assertThat(text.replaceAll("\\s+", "")).contains(longWord.toString());
         assertThat(text).contains("word399");
+    }
+
+    @Test
+    void aCharacterTheFontsCannotDrawIsNotLostSilently() throws IOException {
+        Invoice chinese = STANDARD.toBuilder().buyer(STANDARD.buyer().toBuilder()
+                .name("\u5317\u4EAC\u8D38\u6613\u6709\u9650\u516C\u53F8").build())
+                .addNote(InvoiceNote.of("Prices in \u20B9 and \u20BA")).build();
+
+        assertThatThrownBy(() -> RENDERER.render(chinese)).isInstanceOf(InvoiceFormatException.class)
+                .hasMessageStartingWith("The invoice has characters that the fonts have no glyph for: "
+                        + "\u20B9 (U+20B9), \u20BA (U+20BA), \u4EAC (U+4EAC), ")
+                .hasMessageEndingWith(", ... Set fonts that have them with InvoiceRenderer.fonts, or draw them as "
+                        + "question marks with InvoiceRenderer.replaceMissingGlyphs(true).");
+        OutputStream untouched = new OutputStream() {
+            @Override
+            public void write(int b) {
+                throw new AssertionError("Nothing may be written.");
+            }
+        };
+        assertThatThrownBy(() -> RENDERER.render(chinese, untouched)).isInstanceOf(InvoiceFormatException.class);
+
+        String replaced = text(RENDERER.replaceMissingGlyphs(true).render(chinese));
+        assertThat(replaced).contains("????????", "Prices in ? and ?");
+        assertThat(RENDERER.replaceMissingGlyphs(true).replaceMissingGlyphs(false).render(STANDARD))
+                .isEqualTo(RENDERER.render(STANDARD));
+        // Greek, Cyrillic and the euro are in the font.
+        assertThat(text(RENDERER.render(STANDARD.toBuilder().addNote(InvoiceNote.of("\u03A9 \u0416 \u20AC")).build())))
+                .contains("\u03A9 \u0416 \u20AC");
+    }
+
+    @Test
+    void noTextIsDrawnOverOtherText() throws IOException {
+        InvoiceLine wide = STANDARD.lines().get(0).toBuilder()
+                .identifier("2026-0001-000123")
+                .quantity(Quantity.of("1234567.8901"))
+                .unitCode("XLONGUNITCODE")
+                .price(PriceDetails.builder().netPrice(UnitPrice.of("123456789.1234")).build())
+                .vat(LineVatInformation.of(VatCategory.STANDARD_RATE, Percentage.of("19.25")))
+                .netAmount(Amount.of("1234567890123.45"))
+                .build();
+        List<InvoiceLine> lines = new ArrayList<InvoiceLine>();
+        for (int i = 0; i < 40; i++) {
+            lines.add(wide.toBuilder().identifier(wide.identifier() + "-" + i).build());
+        }
+        StringBuilder address = new StringBuilder();
+        for (int i = 0; i < 45; i++) {
+            address.append("Zeile ").append(i).append('\n');
+        }
+        Invoice invoice = STANDARD.toBuilder()
+                .lines(lines)
+                .addAllowance(DocumentAllowanceCharge.builder().amount(Amount.of("9876543210987.65"))
+                        .vatCategory(VatCategory.STANDARD_RATE).vatRate(Percentage.of("19.25"))
+                        .reason("Rabatt").build())
+                .buyer(STANDARD.buyer().toBuilder().postalAddress(STANDARD.buyer().postalAddress().toBuilder()
+                        .addressLine1(address.toString()).build()).build())
+                .build();
+
+        for (Locale locale : new Locale[] {Locale.GERMANY, Locale.UK, Locale.FRANCE}) {
+            byte[] pdf = keep("wide-" + locale.getLanguage(), RENDERER.locale(locale).render(invoice));
+
+            assertValidPdfA3b("wide", pdf);
+            assertNoGlyphsOverlap(pdf);
+            assertThat(text(pdf).replaceAll("\\s+", "")).contains("XLONGUN", "ITCODE", "Zeile28...")
+                    .doesNotContain("Zeile29");
+        }
+        // Numbers of a size real invoices have get the room they need and are not wrapped.
+        InvoiceLine large = wide.toBuilder().quantity(Quantity.of("12345.678"))
+                .price(PriceDetails.builder().netPrice(UnitPrice.of("123456.1234")).build())
+                .netAmount(Amount.of("1524157763.20")).build();
+        byte[] pdf = RENDERER.render(STANDARD.toBuilder().lines(java.util.Arrays.asList(large, large)).build());
+        assertNoGlyphsOverlap(pdf);
+        assertThat(text(pdf)).contains("12.345,678", "123.456,1234", "1.524.157.763,20");
+        for (Map.Entry<String, Invoice> sample : SampleInvoices.valid().entrySet()) {
+            assertNoGlyphsOverlap(RENDERER.render(sample.getValue()));
+        }
+        assertNoGlyphsOverlap(RENDERER.render(SampleInvoices.everything()));
+    }
+
+    /** Fails if two glyphs on a page cover each other. */
+    private static void assertNoGlyphsOverlap(byte[] pdf) throws IOException {
+        List<List<TextPosition>> pages = new ArrayList<List<TextPosition>>();
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            new PDFTextStripper() {
+                @Override
+                protected void startPage(org.apache.pdfbox.pdmodel.PDPage page) {
+                    pages.add(new ArrayList<TextPosition>());
+                }
+
+                @Override
+                protected void processTextPosition(TextPosition glyph) {
+                    if (!glyph.getUnicode().trim().isEmpty()) {
+                        pages.get(pages.size() - 1).add(glyph);
+                    }
+                }
+            }.getText(document);
+        }
+        for (List<TextPosition> glyphs : pages) {
+            for (int i = 0; i < glyphs.size(); i++) {
+                for (int j = i + 1; j < glyphs.size(); j++) {
+                    TextPosition a = glyphs.get(i);
+                    TextPosition b = glyphs.get(j);
+                    boolean across = a.getXDirAdj() + a.getWidthDirAdj() - 0.1f > b.getXDirAdj()
+                            && b.getXDirAdj() + b.getWidthDirAdj() - 0.1f > a.getXDirAdj();
+                    boolean down = top(a) < bottom(b) && top(b) < bottom(a);
+                    assertThat(across && down).as("'%s' at %.1f, %.1f and '%s' at %.1f, %.1f", a.getUnicode(),
+                            a.getXDirAdj(), a.getYDirAdj(), b.getUnicode(), b.getXDirAdj(), b.getYDirAdj()).isFalse();
+                }
+            }
+        }
+    }
+
+    /** The top of a glyph, measured from the top of the page: its cap height above the baseline. */
+    private static float top(TextPosition glyph) {
+        return glyph.getYDirAdj() - 0.72f * glyph.getFontSizeInPt();
+    }
+
+    private static float bottom(TextPosition glyph) {
+        return glyph.getYDirAdj() + 0.2f * glyph.getFontSizeInPt();
+    }
+
+    @Test
+    void longNamesAreShortenedVisiblyWhereTheFooterShowsThemInFull() throws IOException {
+        StringBuilder name = new StringBuilder();
+        for (int i = 0; i < 30; i++) {
+            name.append("Firmenname").append(i).append(' ');
+        }
+        Invoice invoice = STANDARD.toBuilder().seller(STANDARD.seller().toBuilder().name(name.toString().trim())
+                .tradingName(name.toString().trim().toUpperCase(Locale.ROOT)).build()).build();
+
+        byte[] pdf = keep("long-seller", RENDERER.render(invoice));
+
+        assertValidPdfA3b("long-seller", pdf);
+        assertNoGlyphsOverlap(pdf);
+        String text = text(pdf).replaceAll("\\s+", " ");
+        assertThat(text).contains("...", "Firmenname29", "FIRMENNAME29");
+    }
+
+    @Test
+    void theTermsThatWereLeftOutBeforeAreShown() throws IOException {
+        Invoice standard = STANDARD;
+        InvoiceLine line = standard.lines().get(0).toBuilder()
+                .note("Vertragsgemäß").noteSubjectCode("AAI").noteContentCode("ST1")
+                .vat(LineVatInformation.of(VatCategory.STANDARD_RATE, Percentage.of("19"))
+                        .withExemption("Steuerfrei nach Paragraf 4", "VATEX-EU-132"))
+                .item(standard.lines().get(0).item().toBuilder()
+                        .addAttribute(ItemAttribute.of("Farbe", "Rot").withTypeCode("COL")).build())
+                .build();
+        Invoice invoice = standard.toBuilder()
+                .typeCode("393")
+                .lines(java.util.Arrays.asList(line))
+                .addNote(InvoiceNote.of("Lieferung frei Haus", "AAK"))
+                .addAllowance(DocumentAllowanceCharge.builder().amount(Amount.of("5.00"))
+                        .baseAmount(Amount.of("100.00")).reason("Treue").vatCategory(VatCategory.EXEMPT)
+                        .vatRate(Percentage.of("0")).vatExemptionReason("Befreit").vatExemptionReasonCode("VATEX-EU-79-C")
+                        .build())
+                .addLogisticsServiceCharge(LogisticsServiceCharge.of("Fracht", Amount.of("7.00"), VatCategory.EXEMPT,
+                        Percentage.of("0")).withVatExemption("Frei", "VATEX-EU-F"))
+                .addThirdPartyPayment(ThirdPartyPayment.of("Gutschein", Amount.of("3.00"), "Bonus"))
+                .addAdditionalDocument(AdditionalDocument.builder().reference("ANL-1")
+                        .attachment(Attachment.of(new byte[] {1}, MimeCode.PDF, "anlage.pdf")).build())
+                .paymentInstructions(standard.paymentInstructions().toBuilder().paymentMeansText("Bank").build())
+                .totals(standard.totals().toBuilder().totalVat(Amount.of("99.99")).build())
+                .build();
+
+        byte[] pdf = keep("terms", RENDERER.render(invoice));
+
+        assertValidPdfA3b("terms", pdf);
+        String text = text(pdf).replaceAll("\\s+", " ");
+        assertThat(text).contains("AAK: Lieferung frei Haus", "Dokumentart 393", "AAI, ST1: Vertragsgem\u00e4\u00df",
+                "Steuerfrei nach Paragraf 4 (VATEX-EU-132)", "Farbe: Rot (COL)",
+                "Nachlass: Treue, Basisbetrag 100,00, Befreit (VATEX-EU-79-C)", "Zuschlag: Fracht, Frei (VATEX-EU-F)",
+                "Bonus (Gutschein)", "anlage.pdf (application/pdf)", "Bank (" + standard.paymentInstructions()
+                        .paymentMeansTypeCode() + ")", "Umsatzsteuer 99,99 EUR");
     }
 
     @Test

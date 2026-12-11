@@ -362,7 +362,9 @@ byte[] pdf = InvoiceRenderer.create()
 
 - The result is PDF/A-3b with embedded fonts, so `HybridPdfWriter` takes it as it is.
 - Without a locale, an invoice of a seller in Germany, Austria, Switzerland or Liechtenstein is rendered in German, one of a seller in France or Monaco in French and every other in English.
-- The font is Liberation Sans, which comes with PDFBox. `fonts(regular, bold)` sets TrueType fonts of your own. A character the font has no glyph for is drawn as a question mark.
+- The font is Liberation Sans, which comes with PDFBox; it has Latin, Greek and Cyrillic letters but no Chinese, Japanese, Arabic or Indian ones, nor the rupee, lira or rouble signs. `fonts(regular, bold)` sets TrueType fonts of your own. An invoice with a character the fonts have no glyph for is refused with an `InvoiceFormatException` that names the characters; `replaceMissingGlyphs(true)` draws them as question marks instead.
+- The columns of the line table are as wide as what they hold, and text that is too long for its place is wrapped. Only the letterhead, the return address, the trading name and an address of more than 30 lines are shortened, with "...", and the footer and the text below the lines show the names of the seller in full.
+- It has one fixed design. It cannot draw your own letterhead or stationery, has no GiroCode or other payment QR code and no fold or punch marks, and is laid out after DIN 5008 without claiming to follow it to the millimetre. For any of that, create the visible PDF with the tool you already use and let `HybridPdfWriter` attach the invoice.
 - The same invoice always gives the same file if `creationTime` is set.
 
 ### Hybrid PDFs

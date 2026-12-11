@@ -1,5 +1,6 @@
 package eu.snaketech.faktur4j.pdf.render;
 
+import eu.snaketech.faktur4j.core.io.InvoiceFormatException;
 import eu.snaketech.faktur4j.core.model.Invoice;
 import eu.snaketech.faktur4j.core.model.PostalAddress;
 import java.awt.Color;
@@ -50,7 +51,12 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
  *
  * <p>The result shows every business term of the invoice that is set, so it can be the visible part
  * of a hybrid invoice: hand it to {@link eu.snaketech.faktur4j.pdf.HybridPdfWriter} together with
- * the XML of the same invoice.
+ * the XML of the same invoice. The exceptions are the technical identifiers of the business process
+ * and the specification (BT-23, BT-24), and attached files (BT-125), which are named but not shown.
+ * Where the letterhead or the return address above the address window have too little room for the
+ * seller's name or address, they are shortened, ending in "...", as the footer shows the seller in
+ * full; so is a buyer address longer than the 30 lines of the address window. A column of the line
+ * table is as wide as what it holds, within a limit, and wraps what is wider.
  *
  * <pre>{@code
  * byte[] pdf = InvoiceRenderer.create().render(invoice);
@@ -59,10 +65,19 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
  *
  * <p>The renderer does not calculate and does not check the business rules; it shows the invoice
  * as it is, also an incomplete one. The texts are German, French or English and numbers and
- * dates follow the locale, see {@link #locale(Locale)}. The fonts are embedded. Without fonts of your own the
- * renderer uses Liberation Sans, which covers Latin, Greek and Cyrillic; a character that the font
- * has no glyph for is shown as a question mark, and text that runs from right to left or needs
- * shaping is not supported.
+ * dates follow the locale, see {@link #locale(Locale)}. The fonts are embedded. Without fonts of
+ * your own the renderer uses Liberation Sans, which comes with PDFBox and covers Latin, Greek and
+ * Cyrillic, but not, for example, Chinese, Japanese or Arabic. An invoice with a character that the
+ * fonts have no glyph for is refused, so that the visible invoice cannot differ from the XML
+ * unnoticed; set {@link #fonts(byte[], byte[]) fonts} that have it, or let such characters be drawn as
+ * question marks with {@link #replaceMissingGlyphs(boolean)}. Text that runs from right to left or
+ * needs shaping is not supported.
+ *
+ * <p>The layout is one fixed design in colour and grey: a logo, no letterhead of your own, no QR
+ * code for payment (such as the GiroCode of the EPC) and no marks for folding and punching. It is
+ * modelled on DIN 5008 (the address field fits the window of a C5/6 or DL envelope) but does not
+ * claim to follow it. Where an invoice needs more, draw it with the tool you design documents with,
+ * as PDF/A, and hand that to {@code HybridPdfWriter}.
  *
  * <p>Instances are immutable and can be shared between threads.
  */
@@ -75,7 +90,7 @@ public final class InvoiceRenderer {
     private static final Set<String> GERMAN_SPEAKING = new HashSet<String>(Arrays.asList("DE", "AT", "CH", "LI"));
     /** The countries whose invoices are rendered in French unless a locale is set. */
     private static final Set<String> FRENCH_SPEAKING = new HashSet<String>(Arrays.asList("FR", "MC"));
-    private static final InvoiceRenderer DEFAULT = new InvoiceRenderer(null, null, null, null, null);
+    private static final InvoiceRenderer DEFAULT = new InvoiceRenderer(null, null, null, null, null, false);
 
     private final Locale locale;
     private final byte[] regularFont;
@@ -85,14 +100,16 @@ public final class InvoiceRenderer {
 
     private final Logo logo;
     private final Instant creationTime;
+    private final boolean replaceMissingGlyphs;
 
     private InvoiceRenderer(Locale locale, byte[] regularFont, byte[] boldFont, Logo logo,
-            Instant creationTime) {
+            Instant creationTime, boolean replaceMissingGlyphs) {
         this.locale = locale;
         this.regularFont = regularFont;
         this.boldFont = boldFont;
         this.logo = logo;
         this.creationTime = creationTime;
+        this.replaceMissingGlyphs = replaceMissingGlyphs;
     }
 
     /**
@@ -121,7 +138,7 @@ public final class InvoiceRenderer {
      */
     public InvoiceRenderer locale(Locale newLocale) {
         Objects.requireNonNull(newLocale, "Locale must not be null");
-        return new InvoiceRenderer(newLocale, regularFont, boldFont, logo, creationTime);
+        return new InvoiceRenderer(newLocale, regularFont, boldFont, logo, creationTime, replaceMissingGlyphs);
     }
 
     /**
@@ -145,7 +162,8 @@ public final class InvoiceRenderer {
         } catch (IOException | RuntimeException e) {
             throw new IllegalArgumentException("The font cannot be used: " + e.getMessage(), e);
         }
-        return new InvoiceRenderer(locale, regular.clone(), bold == null ? null : bold.clone(), logo, creationTime);
+        return new InvoiceRenderer(locale, regular.clone(), bold == null ? null : bold.clone(), logo, creationTime,
+                replaceMissingGlyphs);
     }
 
     /**
@@ -159,7 +177,8 @@ public final class InvoiceRenderer {
      * @throws IllegalArgumentException if the image cannot be read or is larger than that
      */
     public InvoiceRenderer logo(byte[] image) {
-        return new InvoiceRenderer(locale, regularFont, boldFont, image == null ? null : decode(image), creationTime);
+        return new InvoiceRenderer(locale, regularFont, boldFont, image == null ? null : decode(image), creationTime,
+                replaceMissingGlyphs);
     }
 
     /**
@@ -172,7 +191,24 @@ public final class InvoiceRenderer {
      */
     public InvoiceRenderer creationTime(Instant time) {
         Objects.requireNonNull(time, "Creation time must not be null");
-        return new InvoiceRenderer(locale, regularFont, boldFont, logo, time.truncatedTo(ChronoUnit.SECONDS));
+        return new InvoiceRenderer(locale, regularFont, boldFont, logo, time.truncatedTo(ChronoUnit.SECONDS),
+                replaceMissingGlyphs);
+    }
+
+    /**
+     * Returns a renderer like this one that draws a character its fonts have no glyph for as a
+     * question mark ({@code true}), or that refuses an invoice with such a character
+     * ({@code false}, the default).
+     *
+     * <p>A question mark in place of a name or an amount makes the visible invoice differ from the
+     * XML, which {@code VisibleContentCheck} then reports. Replacing is meant for invoices whose
+     * free texts may hold a character no font of yours has, such as an emoji in a note.
+     *
+     * @param replace whether to replace such characters
+     * @return the renderer
+     */
+    public InvoiceRenderer replaceMissingGlyphs(boolean replace) {
+        return new InvoiceRenderer(locale, regularFont, boldFont, logo, creationTime, replace);
     }
 
     /**
@@ -181,6 +217,8 @@ public final class InvoiceRenderer {
      * @param invoice the invoice
      * @return the PDF, valid PDF/A-3b
      * @throws NullPointerException if the invoice is {@code null}
+     * @throws InvoiceFormatException if the invoice has a character that the fonts have no glyph
+     *         for, unless {@link #replaceMissingGlyphs(boolean)} lets it be replaced
      */
     public byte[] render(Invoice invoice) {
         ByteArrayOutputStream out = new ByteArrayOutputStream(64 * 1024);
@@ -194,6 +232,8 @@ public final class InvoiceRenderer {
      * @param invoice the invoice
      * @param out where to write the PDF; it is not closed
      * @throws NullPointerException if an argument is {@code null}
+     * @throws InvoiceFormatException if the invoice has a character that the fonts have no glyph
+     *         for, unless {@link #replaceMissingGlyphs(boolean)} lets it be replaced; nothing is written
      * @throws UncheckedIOException if the stream cannot be written
      */
     public void render(Invoice invoice, OutputStream out) {
@@ -209,6 +249,9 @@ public final class InvoiceRenderer {
             PdfCanvas canvas = new PdfCanvas(document, regular, bold);
             PDImageXObject image = logo == null ? null : logo.draw(document);
             new InvoiceLayout(invoice, labels, new RenderFormats(chosen), document, canvas).draw(image);
+            if (!replaceMissingGlyphs && !canvas.missingCharacters().isEmpty()) {
+                throw new InvoiceFormatException(missingGlyphs(canvas.missingCharacters()));
+            }
 
             String title = xmlText(InvoiceLayout.title(invoice, labels));
             String author = invoice.seller() == null ? null : xmlText(invoice.seller().name());
@@ -221,6 +264,26 @@ public final class InvoiceRenderer {
         } catch (IOException e) {
             throw new UncheckedIOException("The invoice cannot be rendered: " + e.getMessage(), e);
         }
+    }
+
+    /** The message for characters the fonts cannot draw, naming the first few of them. */
+    static String missingGlyphs(Set<Integer> characters) {
+        StringBuilder named = new StringBuilder();
+        int count = 0;
+        for (int character : characters) {
+            if (count == 8) {
+                named.append(", ...");
+                count++;
+                break;
+            }
+            named.append(count == 0 ? "" : ", ").append(new String(Character.toChars(character)))
+                    .append(String.format(Locale.ROOT, " (U+%04X)", character));
+            count++;
+        }
+        return "The invoice has characters that the fonts have no glyph for: " + named
+                + (count > 8 ? "" : ".") + " Set fonts that "
+                + "have them with InvoiceRenderer.fonts, or draw them as question marks with "
+                + "InvoiceRenderer.replaceMissingGlyphs(true).";
     }
 
     private static Locale defaultLocale(Invoice invoice) {

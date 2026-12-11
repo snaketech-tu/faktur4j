@@ -59,7 +59,7 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
  * the payment details and a footer with the details of the seller on every page.
  *
  * <p>Every business term of the invoice that is set is shown, so that the page tells the same as
- * the XML it is embedded with.
+ * the XML it is embedded with; see {@link InvoiceRenderer} for the few exceptions.
  */
 final class InvoiceLayout {
 
@@ -90,15 +90,19 @@ final class InvoiceLayout {
     private static final float LOGO_WIDTH = mm(60);
     private static final float LOGO_HEIGHT = mm(22);
 
-    // The columns of the line table, as distances of their edges from the left margin.
-    private static final float POSITION_LEFT = LEFT;
-    private static final float DESCRIPTION_LEFT = LEFT + mm(10);
-    private static final float DESCRIPTION_WIDTH = mm(64);
-    private static final float QUANTITY_RIGHT = LEFT + mm(92);
-    private static final float UNIT_LEFT = LEFT + mm(94);
-    private static final float PRICE_RIGHT = LEFT + mm(127);
-    private static final float VAT_RIGHT = LEFT + mm(140);
-    private static final float AMOUNT_RIGHT = RIGHT;
+    // The columns of the line table are as wide as what they hold; the description takes the rest.
+    // Only where that would leave the description narrower than DESCRIPTION_MIN are the columns
+    // kept within these widths, and wider content is wrapped within its column. The position and
+    // the unit are always kept within them.
+    private static final float COLUMN_GAP = mm(2);
+    private static final float POSITION_MIN = mm(5);
+    private static final float POSITION_MAX = mm(16);
+    private static final float QUANTITY_MAX = mm(20);
+    private static final float UNIT_MAX = mm(16);
+    private static final float PRICE_MAX = mm(24);
+    private static final float VAT_MAX = mm(12);
+    private static final float AMOUNT_MAX = mm(28);
+    private static final float DESCRIPTION_MIN = mm(37);
     /** A line with no more text than this is not split over two pages. */
     private static final float KEEP_TOGETHER = mm(30);
 
@@ -116,6 +120,10 @@ final class InvoiceLayout {
             "#SKONTO#TAGE=([0-9]+)#PROZENT=([0-9]+\\.[0-9]{2})(?:#BASISBETRAG=(-?[0-9]+\\.[0-9]{2}))?#");
     private static final Pattern IBAN = Pattern.compile("[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}");
     private static final String SEPARATOR = " \u00B7 ";
+    /** Ends text that is shortened; three full stops, which every font has. */
+    private static final String ELLIPSIS = "...";
+    /** The letterhead in a smaller size, for a name that does not fit two lines of {@link #LETTERHEAD}. */
+    private static final Style LETTERHEAD_SMALL = new Style(9f, true, 0f);
 
     private final Invoice invoice;
     private final RenderLabels labels;
@@ -125,6 +133,8 @@ final class InvoiceLayout {
     private final String currency;
     /** The details of the seller that are too long for the footer. */
     private final List<String> sellerDetailsForBody = new ArrayList<String>();
+    /** The columns of the line table, fitted to the invoice when the table is drawn. */
+    private Columns columns;
 
     InvoiceLayout(Invoice invoice, RenderLabels labels, RenderFormats formats, PDDocument document,
             PdfCanvas canvas) {
@@ -159,7 +169,9 @@ final class InvoiceLayout {
         canvas.text(title(invoice, labels), LEFT, TITLE);
         canvas.down(TITLE.lineHeight() + GAP);
         for (InvoiceNote note : invoice.notes()) {
-            canvas.paragraph(note.text(), LEFT, CONTENT_WIDTH, BODY);
+            canvas.paragraph(note.subjectCode() == null || note.subjectCode().trim().isEmpty() ? note.text()
+                    : note.subjectCode().trim() + ": " + (note.text() == null ? "" : note.text()),
+                    LEFT, CONTENT_WIDTH, BODY);
             canvas.down(GAP);
         }
         lineTable();
@@ -189,11 +201,22 @@ final class InvoiceLayout {
         }
         Seller seller = invoice.seller();
         if (seller != null) {
+            // A long name is written smaller, and shortened only where even that does not fit; the
+            // footer shows it in full.
+            Style style = LETTERHEAD;
             List<String> name = canvas.wrap(seller.name(), LETTERHEAD, nameWidth);
-            canvas.lines(first(name, 2), LEFT, LETTERHEAD);
-            canvas.down(LETTERHEAD.lineHeight() * Math.min(name.size(), 2));
+            int lines = 2;
+            if (name.size() > lines) {
+                style = LETTERHEAD_SMALL;
+                lines = 3;
+                name = canvas.wrap(seller.name(), style, nameWidth);
+            }
+            name = shortened(name, lines, style, nameWidth);
+            canvas.lines(name, LEFT, style);
+            canvas.down(style.lineHeight() * name.size());
             if (seller.tradingName() != null && !seller.tradingName().equals(seller.name())) {
-                canvas.lines(first(canvas.wrap(seller.tradingName(), BODY, nameWidth), 1), LEFT, BODY);
+                canvas.lines(shortened(canvas.wrap(seller.tradingName(), BODY, nameWidth), 1, BODY, nameWidth),
+                        LEFT, BODY);
             }
         }
     }
@@ -209,14 +232,16 @@ final class InvoiceLayout {
                 add(sender, address.addressLine1());
                 add(sender, join(" ", address.postCode(), address.city()));
             }
-            canvas.lines(first(canvas.wrap(join(SEPARATOR, sender), LABEL, ADDRESS_WIDTH), 1), LEFT, LABEL);
+            // The return address; the footer has the address in full.
+            canvas.lines(shortened(canvas.wrap(join(SEPARATOR, sender), LABEL, ADDRESS_WIDTH), 1, LABEL,
+                    ADDRESS_WIDTH), LEFT, LABEL);
         }
         canvas.down(LABEL.lineHeight() + GAP);
         List<String> recipient = new ArrayList<String>();
         for (String line : buyerLines()) {
             recipient.addAll(canvas.wrap(line, ADDRESS, ADDRESS_WIDTH));
         }
-        recipient = first(recipient, ADDRESS_LINES);
+        recipient = shortened(recipient, ADDRESS_LINES, ADDRESS, ADDRESS_WIDTH);
         canvas.lines(recipient, LEFT, ADDRESS);
         float addressEnd = canvas.y() - ADDRESS.lineHeight() * recipient.size();
 
@@ -271,6 +296,11 @@ final class InvoiceLayout {
     /** The label and value pairs of the block next to the address. */
     private List<String[]> references() {
         List<String[]> entries = new ArrayList<String[]>();
+        String typeCode = invoice.typeCode() == null ? null : invoice.typeCode().trim();
+        if (typeCode != null && !typeCode.isEmpty() && labels.forCode("type.", typeCode, null) == null) {
+            // The title says only "Invoice" or "Credit note" for a type it has no name for.
+            entry(entries, "info.typeCode", typeCode);
+        }
         entry(entries, "info.number", invoice.number());
         entry(entries, "info.date", formats.date(invoice.issueDate()));
         entry(entries, "info.dueDate", formats.date(invoice.paymentDueDate()));
@@ -337,6 +367,7 @@ final class InvoiceLayout {
     // ---- lines (BG-25), document level allowances and charges (BG-20, BG-21) ----
 
     private void lineTable() throws IOException {
+        columns = new Columns();
         canvas.down(GAP);
         canvas.ensure(COLUMN.lineHeight() + KEEP_TOGETHER);
         tableHeader();
@@ -351,56 +382,193 @@ final class InvoiceLayout {
             documentAllowanceCharge(charge, true);
         }
         for (LogisticsServiceCharge charge : invoice.logisticsServiceCharges()) {
-            documentRow(allowanceCharge("charge", charge.description(), null, null, null), charge.vatCategory(),
+            documentRow(join(", ", allowanceCharge("charge", charge.description(), null, null, null),
+                    exemption(charge.vatExemptionReason(), charge.vatExemptionReasonCode())), charge.vatCategory(),
                     charge.vatRate(), formats.money(charge.amount()));
         }
         canvas.onPageStart(null);
     }
 
+    /**
+     * The edges of the columns of the line table. Each column is as wide as the widest text it
+     * holds, within its limit, and the description takes the rest, so that long identifiers, units
+     * and amounts do not run into their neighbours.
+     */
+    private final class Columns {
+        final float positionWidth;
+        final float descriptionLeft;
+        final float descriptionWidth;
+        final float quantityRight;
+        final float quantityWidth;
+        final float unitLeft;
+        final float unitWidth;
+        final float priceRight;
+        final float priceWidth;
+        final float vatRight;
+        final float vatWidth;
+        final float amountWidth;
+
+        Columns() throws IOException {
+            List<String> positions = new ArrayList<String>();
+            List<String> quantities = new ArrayList<String>();
+            List<String> units = new ArrayList<String>();
+            List<String> prices = new ArrayList<String>();
+            List<String> rates = new ArrayList<String>();
+            List<String> amounts = new ArrayList<String>();
+            for (InvoiceLine line : invoice.lines()) {
+                positions.add(line.identifier());
+                quantities.add(formats.plain(line.quantity()));
+                units.add(unit(line.unitCode()));
+                prices.add(netPrice(line));
+                rates.add(lineVat(line));
+                amounts.add(lineAmount(line));
+            }
+            for (DocumentAllowanceCharge entry : invoice.allowances()) {
+                rates.add(vatShort(entry.vatCategory(), entry.vatRate()));
+                amounts.add(negative(entry.amount()));
+            }
+            for (DocumentAllowanceCharge entry : invoice.charges()) {
+                rates.add(vatShort(entry.vatCategory(), entry.vatRate()));
+                amounts.add(formats.money(entry.amount()));
+            }
+            for (LogisticsServiceCharge entry : invoice.logisticsServiceCharges()) {
+                rates.add(vatShort(entry.vatCategory(), entry.vatRate()));
+                amounts.add(formats.money(entry.amount()));
+            }
+            positionWidth = width(POSITION_MIN, POSITION_MAX, labels.get("column.position"), positions);
+            unitWidth = width(0, UNIT_MAX, labels.get("column.unit"), units);
+            float quantity = width(0, Float.MAX_VALUE, labels.get("column.quantity"), quantities);
+            float price = width(0, Float.MAX_VALUE, labels.get("column.price"), prices);
+            float vat = width(0, Float.MAX_VALUE, labels.get("column.vat"), rates);
+            float amount = width(0, Float.MAX_VALUE, amountHeader(), amounts);
+            float rest = RIGHT - LEFT - positionWidth - unitWidth - quantity - price - vat - amount
+                    - 6 * COLUMN_GAP;
+            if (rest < DESCRIPTION_MIN) {
+                quantity = Math.min(quantity, QUANTITY_MAX);
+                price = Math.min(price, PRICE_MAX);
+                vat = Math.min(vat, VAT_MAX);
+                amount = Math.min(amount, AMOUNT_MAX);
+            }
+            quantityWidth = quantity;
+            priceWidth = price;
+            vatWidth = vat;
+            amountWidth = amount;
+            vatRight = RIGHT - amountWidth - COLUMN_GAP;
+            priceRight = vatRight - vatWidth - COLUMN_GAP;
+            unitLeft = priceRight - priceWidth - COLUMN_GAP - unitWidth;
+            quantityRight = unitLeft - COLUMN_GAP;
+            descriptionLeft = LEFT + positionWidth + COLUMN_GAP;
+            descriptionWidth = quantityRight - quantityWidth - COLUMN_GAP - descriptionLeft;
+        }
+
+        /** The width of the widest text, the header in its own style, kept within the limits. */
+        private float width(float min, float max, String header, List<String> values) throws IOException {
+            float widest = canvas.width(header, COLUMN);
+            for (String value : values) {
+                widest = Math.max(widest, canvas.width(value, BODY));
+            }
+            return Math.max(min, Math.min(max, widest));
+        }
+    }
+
+    private String amountHeader() {
+        return currency == null ? labels.get("column.amount") : labels.get("column.amount") + " " + currency;
+    }
+
     private void tableHeader() throws IOException {
-        canvas.text(labels.get("column.position"), POSITION_LEFT, COLUMN);
-        canvas.text(labels.get("column.description"), DESCRIPTION_LEFT, COLUMN);
-        canvas.textRight(labels.get("column.quantity"), QUANTITY_RIGHT, COLUMN);
-        canvas.text(labels.get("column.unit"), UNIT_LEFT, COLUMN);
-        canvas.textRight(labels.get("column.price"), PRICE_RIGHT, COLUMN);
-        canvas.textRight(labels.get("column.vat"), VAT_RIGHT, COLUMN);
-        canvas.textRight(currency == null ? labels.get("column.amount")
-                : labels.get("column.amount") + " " + currency, AMOUNT_RIGHT, COLUMN);
-        canvas.down(COLUMN.lineHeight() + mm(0.8f));
+        Columns c = columns;
+        List<String> position = canvas.wrap(labels.get("column.position"), COLUMN, c.positionWidth);
+        List<String> description = canvas.wrap(labels.get("column.description"), COLUMN, c.descriptionWidth);
+        List<String> quantity = canvas.wrap(labels.get("column.quantity"), COLUMN, c.quantityWidth);
+        List<String> unit = canvas.wrap(labels.get("column.unit"), COLUMN, c.unitWidth);
+        List<String> price = canvas.wrap(labels.get("column.price"), COLUMN, c.priceWidth);
+        List<String> vat = canvas.wrap(labels.get("column.vat"), COLUMN, c.vatWidth);
+        List<String> amount = canvas.wrap(amountHeader(), COLUMN, c.amountWidth);
+        int rows = rows(position, description, quantity, unit, price, vat, amount);
+        for (int i = 0; i < rows; i++) {
+            cell(position, i, LEFT, false, COLUMN);
+            cell(description, i, c.descriptionLeft, false, COLUMN);
+            cell(quantity, i, c.quantityRight, true, COLUMN);
+            cell(unit, i, c.unitLeft, false, COLUMN);
+            cell(price, i, c.priceRight, true, COLUMN);
+            cell(vat, i, c.vatRight, true, COLUMN);
+            cell(amount, i, RIGHT, true, COLUMN);
+            canvas.down(COLUMN.lineHeight());
+        }
+        canvas.down(mm(0.8f));
         canvas.rule(LEFT, RIGHT, RULE, RULE_GRAY);
         canvas.down(mm(1.4f));
     }
 
     private void line(InvoiceLine line) throws IOException {
+        Columns c = columns;
         ItemInformation item = line.item();
-        List<String> name = canvas.wrap(item == null ? null : item.name(), BODY, DESCRIPTION_WIDTH);
+        List<String> name = canvas.wrap(item == null ? null : item.name(), BODY, c.descriptionWidth);
         List<String> details = new ArrayList<String>();
         for (String detail : lineDetails(line)) {
-            details.addAll(canvas.wrap(detail, SMALL, DESCRIPTION_WIDTH));
+            details.addAll(canvas.wrap(detail, SMALL, c.descriptionWidth));
         }
-        float height = Math.max(1, name.size()) * BODY.lineHeight() + details.size() * SMALL.lineHeight();
-        canvas.ensure(Math.min(height, KEEP_TOGETHER));
+        List<String> position = canvas.wrap(line.identifier(), BODY, c.positionWidth);
+        List<String> quantity = canvas.wrap(formats.plain(line.quantity()), BODY, c.quantityWidth);
+        List<String> unit = canvas.wrap(unit(line.unitCode()), BODY, c.unitWidth);
+        List<String> price = canvas.wrap(netPrice(line), BODY, c.priceWidth);
+        List<String> vat = canvas.wrap(lineVat(line), BODY, c.vatWidth);
+        List<String> amount = canvas.wrap(lineAmount(line), BODY, c.amountWidth);
+        // The rows that hold the cells beside the name; they stay on one page.
+        int rows = rows(position, quantity, unit, price, vat, amount);
+        float height = Math.max(name.size(), rows) * BODY.lineHeight() + details.size() * SMALL.lineHeight();
+        canvas.ensure(Math.max(Math.min(height, KEEP_TOGETHER), rows * BODY.lineHeight()));
 
         // Drawn in reading order, so that text copied from the page comes out in that order.
-        canvas.text(line.identifier(), POSITION_LEFT, BODY);
-        if (!name.isEmpty()) {
-            canvas.text(name.get(0), DESCRIPTION_LEFT, BODY);
+        for (int i = 0; i < rows; i++) {
+            cell(position, i, LEFT, false, BODY);
+            cell(name, i, c.descriptionLeft, false, BODY);
+            cell(quantity, i, c.quantityRight, true, BODY);
+            cell(unit, i, c.unitLeft, false, BODY);
+            cell(price, i, c.priceRight, true, BODY);
+            cell(vat, i, c.vatRight, true, BODY);
+            cell(amount, i, RIGHT, true, BODY);
+            canvas.down(BODY.lineHeight());
         }
-        canvas.textRight(formats.plain(line.quantity()), QUANTITY_RIGHT, BODY);
-        canvas.text(unit(line.unitCode()), UNIT_LEFT, BODY);
-        PriceDetails price = line.price();
-        canvas.textRight(formats.money(price == null ? null : price.netPrice()), PRICE_RIGHT, BODY);
-        if (line.vat() != null) {
-            canvas.textRight(vatShort(line.vat().category(), line.vat().rate()), VAT_RIGHT, BODY);
-        }
-        String amount = formats.money(line.netAmount());
-        // The amount of a group, information or sub invoice line does not count, so it is shown in brackets.
-        canvas.textRight(SubInvoiceLines.counts(invoice, line) || amount == null ? amount : "(" + amount + ")", AMOUNT_RIGHT,
-                BODY);
-        canvas.down(BODY.lineHeight());
-        flow(rest(name), DESCRIPTION_LEFT, BODY);
-        flow(details, DESCRIPTION_LEFT, SMALL);
+        flow(name.subList(Math.min(rows, name.size()), name.size()), c.descriptionLeft, BODY);
+        flow(details, c.descriptionLeft, SMALL);
         rowEnd();
+    }
+
+    private String netPrice(InvoiceLine line) {
+        PriceDetails price = line.price();
+        return formats.money(price == null ? null : price.netPrice());
+    }
+
+    private String lineVat(InvoiceLine line) {
+        return line.vat() == null ? "" : vatShort(line.vat().category(), line.vat().rate());
+    }
+
+    /** The amount of a group, information or sub invoice line does not count, so it is shown in brackets. */
+    private String lineAmount(InvoiceLine line) {
+        String amount = formats.money(line.netAmount());
+        return SubInvoiceLines.counts(invoice, line) || amount.isEmpty() ? amount : "(" + amount + ")";
+    }
+
+    /** The number of rows the tallest of some cells needs, at least one. */
+    @SafeVarargs
+    private static int rows(List<String>... cells) {
+        int rows = 1;
+        for (List<String> cell : cells) {
+            rows = Math.max(rows, cell.size());
+        }
+        return rows;
+    }
+
+    /** Draws one row of a cell, if the cell has that many, left aligned at x or right aligned to it. */
+    private void cell(List<String> lines, int row, float x, boolean right, Style style) throws IOException {
+        if (row < lines.size()) {
+            if (right) {
+                canvas.textRight(lines.get(row), x, style);
+            } else {
+                canvas.text(lines.get(row), x, style);
+            }
+        }
     }
 
     /** What a line tells besides its name, each entry a text of its own below the name. */
@@ -430,8 +598,10 @@ final class InvoiceLayout {
             add(details, labelled("line.classification", join(", ", classifications)));
             add(details, labelled("line.origin", formats.country(item.originCountry())));
             for (ItemAttribute attribute : item.attributes()) {
-                add(details, attribute.value() == null ? attribute.name()
-                        : attribute.name() + ": " + attribute.value());
+                String described = attribute.value() == null ? attribute.name()
+                        : attribute.name() + ": " + attribute.value();
+                add(details, attribute.typeCode() == null || attribute.typeCode().trim().isEmpty() ? described
+                        : described + " (" + attribute.typeCode().trim() + ")");
             }
         }
         PriceDetails price = line.price();
@@ -456,40 +626,56 @@ final class InvoiceLayout {
         add(details, labelled("line.orderLine", line.orderLineReference()));
         add(details, labelled("line.object", identifier(line.objectIdentifier())));
         add(details, labelled("line.accountingReference", line.buyerAccountingReference()));
-        add(details, line.note());
+        if (line.vat() != null) {
+            add(details, exemption(line.vat().exemptionReason(), line.vat().exemptionReasonCode()));
+        }
+        String noteCodes = join(", ", line.noteSubjectCode(), line.noteContentCode());
+        add(details, noteCodes == null ? line.note() : noteCodes + ": " + (line.note() == null ? "" : line.note()));
         return details;
     }
 
     private void documentAllowanceCharge(DocumentAllowanceCharge entry, boolean charge) throws IOException {
-        documentRow(allowanceCharge(charge ? "charge" : "allowance", entry.reason(), entry.reasonCode(),
-                entry.percentage(), entry.baseAmount()), entry.vatCategory(), entry.vatRate(),
+        documentRow(join(", ", allowanceCharge(charge ? "charge" : "allowance", entry.reason(), entry.reasonCode(),
+                entry.percentage(), entry.baseAmount()), exemption(entry.vatExemptionReason(),
+                entry.vatExemptionReasonCode())), entry.vatCategory(), entry.vatRate(),
                 charge ? formats.money(entry.amount()) : negative(entry.amount()));
     }
 
+    /** A row of the table with a text over the description, quantity, unit and price, a rate and an amount. */
     private void documentRow(String text, VatCategory category, Percentage rate, String amount)
             throws IOException {
-        List<String> lines = canvas.wrap(text, BODY, QUANTITY_RIGHT - DESCRIPTION_LEFT + mm(30));
-        canvas.ensure(lines.size() * BODY.lineHeight());
-        canvas.text(lines.get(0), DESCRIPTION_LEFT, BODY);
-        if (category != null) {
-            canvas.textRight(vatShort(category, rate), VAT_RIGHT, BODY);
+        Columns c = columns;
+        List<String> lines = canvas.wrap(text, BODY, c.priceRight - c.descriptionLeft);
+        List<String> vat = canvas.wrap(category == null ? null : vatShort(category, rate), BODY, c.vatWidth);
+        List<String> amounts = canvas.wrap(amount, BODY, c.amountWidth);
+        int rows = rows(vat, amounts);
+        canvas.ensure(Math.max(lines.size(), rows) * BODY.lineHeight());
+        for (int i = 0; i < rows; i++) {
+            cell(lines, i, c.descriptionLeft, false, BODY);
+            cell(vat, i, c.vatRight, true, BODY);
+            cell(amounts, i, RIGHT, true, BODY);
+            canvas.down(BODY.lineHeight());
         }
-        canvas.textRight(amount, AMOUNT_RIGHT, BODY);
-        canvas.down(BODY.lineHeight());
-        flow(rest(lines), DESCRIPTION_LEFT, BODY);
+        flow(lines.subList(Math.min(rows, lines.size()), lines.size()), c.descriptionLeft, BODY);
         rowEnd();
     }
 
-    /** For example "Allowance: Loyalty (95), 10 % of 100.00". */
+    /** For example "Allowance: Loyalty (95), 10 % of 100.00", or "..., base amount 100.00" without a percentage. */
     private String allowanceCharge(String key, String reason, String reasonCode, Percentage percentage,
             Amount base) {
         String what = join(" ", reason, reasonCode == null ? null : reason == null ? reasonCode
                 : "(" + reasonCode + ")");
-        String calculation = percentage == null ? null
+        String calculation = percentage == null
+                ? base == null ? null : labels.get("baseAmount", formats.money(base))
                 : base == null ? formats.percent(percentage)
                 : labels.get("percentOf", formats.percent(percentage), formats.money(base));
         String described = join(", ", what, calculation);
         return described == null ? labels.get(key) : labels.get(key) + ": " + described;
+    }
+
+    /** A VAT exemption reason and its code, as "Reason (VATEX-EU-79-C)"; {@code null} without either. */
+    private static String exemption(String reason, String code) {
+        return join(" ", reason, code == null ? null : reason == null ? code : "(" + code + ")");
     }
 
     private void flow(List<String> lines, float x, Style style) throws IOException {
@@ -524,7 +710,8 @@ final class InvoiceLayout {
             rows.add(new String[] {vatLabel(breakdown), formats.money(breakdown.taxAmount(), currency)});
         }
         if (totals != null) {
-            if (breakdowns.size() != 1) {
+            // With one rate the VAT of the breakdown is the total; a total that differs from it is shown too.
+            if (breakdowns.size() != 1 || !sameAmount(totals.totalVat(), breakdowns.get(0).taxAmount())) {
                 row(rows, "totals.vat", formats.money(totals.totalVat(), currency));
             }
             if (invoice.vatAccountingCurrency() != null && totals.totalVatInAccountingCurrency() != null) {
@@ -540,8 +727,10 @@ final class InvoiceLayout {
             // The third party payments of the XRechnung extension raise the amount due (BR-DEX-09).
             for (ThirdPartyPayment payment : invoice.thirdPartyPayments()) {
                 if (payment.amount() != null) {
-                    rows.add(new String[] {labels.get("totals.thirdParty", payment.description() == null ? ""
-                            : payment.description()), formats.money(payment.amount(), currency)});
+                    String described = join(" ", payment.description(), payment.type() == null ? null
+                            : payment.description() == null ? payment.type() : "(" + payment.type() + ")");
+                    rows.add(new String[] {labels.get("totals.thirdParty", described == null ? "" : described),
+                        formats.money(payment.amount(), currency)});
                 }
             }
         }
@@ -635,8 +824,9 @@ final class InvoiceLayout {
         List<String[]> entries = new ArrayList<String[]>();
         PaymentInstructions payment = invoice.paymentInstructions();
         if (payment != null) {
-            entry(entries, "payment.means", payment.paymentMeansText() != null ? payment.paymentMeansText()
-                    : labels.forCode("means.", payment.paymentMeansTypeCode(), payment.paymentMeansTypeCode()));
+            String code = payment.paymentMeansTypeCode();
+            entry(entries, "payment.means", payment.paymentMeansText() == null ? labels.forCode("means.", code, code)
+                    : code == null ? payment.paymentMeansText() : payment.paymentMeansText() + " (" + code + ")");
             for (CreditTransfer transfer : payment.creditTransfers()) {
                 entry(entries, "payment.account", join(SEPARATOR, account(transfer.accountIdentifier()),
                         labelled("payment.bank", transfer.serviceProviderIdentifier()),
@@ -758,9 +948,14 @@ final class InvoiceLayout {
     private void documents() throws IOException {
         List<String> lines = new ArrayList<String>();
         for (AdditionalDocument document : invoice.additionalDocuments()) {
-            String attached = document.attachment() == null ? null
-                    : labels.get("documents.attached", document.attachment().filename() == null ? ""
-                            : document.attachment().filename()).trim();
+            String attached = null;
+            if (document.attachment() != null) {
+                String mimeCode = document.attachment().mimeCode() == null ? null
+                        : document.attachment().mimeCode().code();
+                String file = join(" ", document.attachment().filename(), mimeCode == null ? null
+                        : document.attachment().filename() == null ? mimeCode : "(" + mimeCode + ")");
+                attached = labels.get("documents.attached", file == null ? "" : file).trim();
+            }
             add(lines, join(SEPARATOR, document.reference(), document.description(), document.externalLocation(),
                     attached));
         }
@@ -863,6 +1058,10 @@ final class InvoiceLayout {
         return value == null ? "" : formats.negated(value);
     }
 
+    private static boolean sameAmount(Amount a, Amount b) {
+        return a == null ? b == null : b != null && a.toBigDecimal().compareTo(b.toBigDecimal()) == 0;
+    }
+
     private static boolean nonZero(DecimalValue<?> value) {
         return value != null && !value.isZero();
     }
@@ -919,7 +1118,20 @@ final class InvoiceLayout {
         return lines.size() <= 1 ? new ArrayList<String>() : lines.subList(1, lines.size());
     }
 
-    private static <T> List<T> first(List<T> list, int count) {
-        return list.size() <= count ? list : new ArrayList<T>(list.subList(0, count));
+    /**
+     * The first lines of a text, as many as there is room for; if some are left out, the last line
+     * kept ends in an ellipsis, so that the cut can be seen.
+     */
+    private List<String> shortened(List<String> lines, int count, Style style, float width) throws IOException {
+        if (lines.size() <= count) {
+            return lines;
+        }
+        List<String> kept = new ArrayList<String>(lines.subList(0, count));
+        String last = kept.get(count - 1);
+        while (!last.isEmpty() && canvas.width(last + ELLIPSIS, style) > width) {
+            last = last.substring(0, last.offsetByCodePoints(last.length(), -1));
+        }
+        kept.set(count - 1, last.trim() + ELLIPSIS);
+        return kept;
     }
 }
