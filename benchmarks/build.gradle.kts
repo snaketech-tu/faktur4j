@@ -5,7 +5,7 @@ plugins {
 }
 
 // The one place where a dependency on mustangproject is allowed: it is measured here, not used.
-val mustangVersion = "2.26.0"
+val mustangVersion = "2.27.0"
 val jmhVersion = "1.37"
 
 dependencies {
